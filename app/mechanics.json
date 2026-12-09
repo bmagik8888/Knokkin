@@ -1,0 +1,1305 @@
+{
+ "version": 1,
+ "values": [
+  {
+   "name": "808 sounds",
+   "group": "parameters",
+   "value": 18,
+   "source": "table 0x1806126f0 (train, choices 0..17)"
+  },
+  {
+   "name": "density default",
+   "group": "parameters",
+   "value": 40,
+   "unit": "%",
+   "source": "table 0x180612728"
+  },
+  {
+   "name": "slide default",
+   "group": "parameters",
+   "value": 0,
+   "unit": "%",
+   "source": "table 0x180612760"
+  },
+  {
+   "name": "tail default",
+   "group": "parameters",
+   "value": 100,
+   "unit": "%",
+   "source": "table 0x180612798"
+  },
+  {
+   "name": "drive default",
+   "group": "parameters",
+   "value": 0,
+   "unit": "%",
+   "source": "table 0x1806127d0"
+  },
+  {
+   "name": "volume default",
+   "group": "parameters",
+   "value": 0,
+   "unit": "dB",
+   "source": "table 0x180612808"
+  },
+  {
+   "name": "volume min",
+   "group": "parameters",
+   "value": -24,
+   "unit": "dB",
+   "source": "table 0x180612808"
+  },
+  {
+   "name": "volume max",
+   "group": "parameters",
+   "value": 6,
+   "unit": "dB",
+   "source": "table 0x180612808"
+  },
+  {
+   "name": "rolls default",
+   "group": "parameters",
+   "value": 30,
+   "unit": "%",
+   "source": "table 0x180612840"
+  },
+  {
+   "name": "ticks per bar",
+   "group": "writer",
+   "value": 96,
+   "source": "index.html gen script (TPB)"
+  },
+  {
+   "name": "lowest note",
+   "group": "writer",
+   "value": 22,
+   "unit": "MIDI",
+   "source": "index.html gen script (LOW)"
+  },
+  {
+   "name": "highest note",
+   "group": "writer",
+   "value": 40,
+   "unit": "MIDI",
+   "source": "index.html gen script (HIGH)"
+  },
+  {
+   "name": "hits per bar",
+   "group": "writer",
+   "value": "1 + 8*(density/100)^2 + 0.9*(1-fast)",
+   "source": "index.html gen script write()"
+  },
+  {
+   "name": "fast lane",
+   "group": "writer",
+   "value": "clamp((bpm-100)/24,0,1)",
+   "source": "index.html gen script write()"
+  },
+  {
+   "name": "slide chance",
+   "group": "writer",
+   "value": "(slide/100)^2.6, halved under 120 BPM",
+   "source": "index.html gen script write()"
+  },
+  {
+   "name": "octave jump chance",
+   "group": "writer",
+   "value": 0.2,
+   "source": "index.html gen script write()"
+  },
+  {
+   "name": "midi ppq",
+   "group": "export",
+   "value": 96,
+   "source": "index.html gen script midi()"
+  },
+  {
+   "name": "midi velocity",
+   "group": "export",
+   "value": 100,
+   "source": "index.html gen script midi()"
+  },
+  {
+   "name": "default bpm",
+   "group": "engine",
+   "value": 140,
+   "unit": "BPM",
+   "source": "function 0x180530410 (0x1806deb88)"
+  },
+  {
+   "name": "glide time at slide 0",
+   "group": "engine",
+   "value": 0.01,
+   "unit": "s",
+   "source": "function 0x1805313c0 ((slide*0.25/100+0.03)/3)"
+  },
+  {
+   "name": "glide time at slide 100",
+   "group": "engine",
+   "value": 0.0933,
+   "unit": "s",
+   "source": "function 0x1805313c0"
+  },
+  {
+   "name": "glide needs level above",
+   "group": "engine",
+   "value": 0.05,
+   "source": "function 0x1805313c0 (0x1805eb9a4)"
+  },
+  {
+   "name": "release time",
+   "group": "engine",
+   "value": 0.006,
+   "unit": "s",
+   "source": "function 0x180530170 (0x1806deb68)"
+  },
+  {
+   "name": "param smoothing",
+   "group": "engine",
+   "value": 0.01,
+   "unit": "s",
+   "source": "function 0x180530170 (0x1805ded50)"
+  },
+  {
+   "name": "tail time",
+   "group": "engine",
+   "value": "3t^2/(1-t^8)+0.06 s",
+   "source": "function 0x180530410"
+  },
+  {
+   "name": "drive pre-gain",
+   "group": "engine",
+   "value": "1+5*drive/100",
+   "source": "function 0x180530410"
+  },
+  {
+   "name": "drive make-up",
+   "group": "engine",
+   "value": "0.4/pre+0.6",
+   "source": "function 0x180530410"
+  },
+  {
+   "name": "drive mix",
+   "group": "engine",
+   "value": "min(10*drive/100,1)",
+   "source": "function 0x180530410"
+  },
+  {
+   "name": "drive curve",
+   "group": "engine",
+   "value": "tanh with antiderivative anti-aliasing",
+   "source": "function 0x1805319c0"
+  },
+  {
+   "name": "sample root note",
+   "group": "engine",
+   "value": 24.2,
+   "unit": "MIDI",
+   "source": "table 0x1806dea80 (23.96..24.44)"
+  },
+  {
+   "name": "window width",
+   "group": "screen",
+   "value": 1140,
+   "unit": "px",
+   "source": "function 0x1803a1250 (0x474)"
+  },
+  {
+   "name": "bar locks",
+   "group": "screen",
+   "value": "a locked bar survives NEW LINE and knob rewrites",
+   "source": "index.html drawMap/locks"
+  },
+  {
+   "name": "808 sound recordings",
+   "group": "content",
+   "value": "synthesized replacements plus your own WAVs",
+   "estimated": true
+  },
+  {
+   "name": "capture longest",
+   "group": "capture",
+   "value": 30,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "capture tempo range",
+   "group": "capture",
+   "value": "85..170 BPM",
+   "estimated": true
+  },
+  {
+   "name": "own 808 level",
+   "group": "content",
+   "value": 0.82,
+   "estimated": true
+  },
+  {
+   "name": "own 808 pitch window start",
+   "group": "content",
+   "value": 0.15,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "rhythm templates",
+   "group": "content",
+   "value": "own set of one-bar rhythms",
+   "estimated": true
+  },
+  {
+   "name": "theme skins",
+   "group": "themes",
+   "value": 160,
+   "unit": "themes",
+   "estimated": true,
+   "source": "our own design; original has one palette, no theme strings (105 + 44 in round 7 + Redline)"
+  },
+  {
+   "name": "theme families",
+   "group": "themes",
+   "value": 13,
+   "estimated": true,
+   "source": "our own design (Holidays, Cartoon, Sports, Nature, Space, Retro, Urban, Food, Elements, Studio, Music, Gaming, Hood Cars)"
+  },
+  {
+   "name": "default theme",
+   "group": "themes",
+   "value": "Redline (charcoal, red, brass)",
+   "estimated": true,
+   "source": "our own house skin; original face is charcoal and #ff3030 red"
+  },
+  {
+   "name": "theme motifs",
+   "group": "themes",
+   "value": 38,
+   "estimated": true,
+   "source": "our own simple shape motifs"
+  },
+  {
+   "name": "random theme button",
+   "group": "themes",
+   "value": "any skin in the bank; R key",
+   "estimated": true,
+   "source": "the person's request; our own feature"
+  },
+  {
+   "name": "app name",
+   "group": "brand",
+   "value": "OBSIDIAN by EightFold Audio",
+   "estimated": true,
+   "source": "renamed at the person's request"
+  },
+  {
+   "name": "signature badge",
+   "group": "brand",
+   "value": "8FA hexagon monogram (header and window icon)",
+   "estimated": true,
+   "source": "drawn from lines at the person's request"
+  },
+  {
+   "name": "piano roll pitch range",
+   "group": "piano roll",
+   "value": "12..108",
+   "unit": "MIDI",
+   "estimated": true,
+   "source": "our own; the original has no roll tools (ev_c8f2294d...)"
+  },
+  {
+   "name": "piano roll snap options",
+   "group": "piano roll",
+   "value": "none,1/32,1/16T,1/16,1/8T,1/8,1/4,1/2,bar",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "piano roll default snap",
+   "group": "piano roll",
+   "value": 6,
+   "unit": "ticks",
+   "estimated": true,
+   "source": "our own default (1/16)"
+  },
+  {
+   "name": "piano roll tools",
+   "group": "piano roll",
+   "value": "draw,paint,select,slice,erase,mute",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "chord stamps",
+   "group": "piano roll",
+   "value": 13,
+   "estimated": true,
+   "source": "octave..add9; our own list"
+  },
+  {
+   "name": "chord voices",
+   "group": "piano roll",
+   "value": 7,
+   "estimated": true,
+   "source": "our own; the lowest note of a stack stays on the original's two-voice 808 path"
+  },
+  {
+   "name": "chord voice gain",
+   "group": "piano roll",
+   "value": 0.8,
+   "estimated": true,
+   "source": "our own setting"
+  },
+  {
+   "name": "strum offset",
+   "group": "piano roll",
+   "value": 2,
+   "unit": "ticks per note",
+   "estimated": true,
+   "source": "our own setting"
+  },
+  {
+   "name": "humanize velocity range",
+   "group": "piano roll",
+   "value": 16,
+   "unit": "\u00c2\u00b1",
+   "estimated": true,
+   "source": "our own setting"
+  },
+  {
+   "name": "scales in chooser",
+   "group": "piano roll",
+   "value": 30,
+   "estimated": true,
+   "source": "our own list of the usual DAW scale-highlighting set; FL Studio not studied here"
+  },
+  {
+   "name": "scale default",
+   "group": "piano roll",
+   "value": "loop key (minor or major)",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "in-scale snapping",
+   "group": "piano roll",
+   "value": "nearest scale note, ties down",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "stock 808s",
+   "group": "sounds",
+   "value": 40,
+   "estimated": true,
+   "source": "our own synthesized 808s (original ships 18 recordings, table 0x1806126f0)"
+  },
+  {
+   "name": "stock bass sounds",
+   "group": "sounds",
+   "value": 32,
+   "estimated": true,
+   "source": "our own synthesized bass patches"
+  },
+  {
+   "name": "sound list tabs",
+   "group": "sounds",
+   "value": "808s, BASS, YOURS",
+   "estimated": true,
+   "source": "the person's request"
+  },
+  {
+   "name": "car body styles",
+   "group": "trunk car",
+   "value": "BOX, BUBBLE, DONK, GLASSHOUSE, SLAB, VIC",
+   "estimated": true,
+   "source": "street car styles from the person's pictures; our own drawing"
+  },
+  {
+   "name": "rim sizes",
+   "group": "trunk car",
+   "value": "22,24,26,28,30",
+   "unit": "inch",
+   "estimated": true,
+   "source": "the person's request (28 default)"
+  },
+  {
+   "name": "sub meter fall time",
+   "group": "trunk car",
+   "value": 0.15,
+   "unit": "s",
+   "estimated": true,
+   "source": "our own setting (0.99985 per sample)"
+  },
+  {
+   "name": "designer page name",
+   "group": "designer",
+   "value": "BASS DESIGNER: line writer, tone shaper, FX rack",
+   "estimated": true,
+   "source": "renamed from Bass Dragon at the person's request"
+  },
+  {
+   "name": "hood car skins",
+   "group": "themes",
+   "value": 10,
+   "estimated": true,
+   "source": "our own palettes"
+  },
+  {
+   "name": "note velocity range",
+   "group": "piano roll",
+   "value": "1..127",
+   "estimated": true,
+   "source": "MIDI range"
+  },
+  {
+   "name": "note pan law",
+   "group": "piano roll",
+   "value": "L*min(1,1-pan), R*min(1,1+pan)",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "theme persistence",
+   "group": "themes",
+   "value": "%APPDATA%\\EightFoldAudio\\theme.txt",
+   "estimated": true,
+   "source": "our own feature"
+  },
+  {
+   "name": "dragon genre rows",
+   "group": "dragon",
+   "value": 31,
+   "estimated": true,
+   "source": "30 families + fusion, read from the Bass Dragon screenshots; progressions and multipliers are ours"
+  },
+  {
+   "name": "dragon line lengths",
+   "group": "dragon",
+   "value": "4 or 8 bars",
+   "estimated": true,
+   "source": "Bass Dragon screenshots"
+  },
+  {
+   "name": "dragon key choices",
+   "group": "dragon",
+   "value": "12 roots, minor or major",
+   "estimated": true,
+   "source": "Bass Dragon screenshots"
+  },
+  {
+   "name": "unison max voices",
+   "group": "dragon",
+   "value": 8,
+   "estimated": true,
+   "source": "our own stack; original engine has two voices (0x180531670, 0x180530410)"
+  },
+  {
+   "name": "unison default voices",
+   "group": "dragon",
+   "value": 1,
+   "estimated": true,
+   "source": "our own default, matching the original's single voice"
+  },
+  {
+   "name": "unison detune default",
+   "group": "dragon",
+   "value": 12,
+   "unit": "cents",
+   "estimated": true,
+   "source": "our own setting; range 0..50"
+  },
+  {
+   "name": "unison spread default",
+   "group": "dragon",
+   "value": 55,
+   "unit": "%",
+   "estimated": true,
+   "source": "our own setting"
+  },
+  {
+   "name": "unison voice gain",
+   "group": "dragon",
+   "value": "1/sqrt(n) * (0.6+0.4*level/100)",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "amp envelope attack",
+   "group": "dragon",
+   "value": 0,
+   "unit": "ms",
+   "estimated": true,
+   "source": "our own range 0..200; engine amp stage"
+  },
+  {
+   "name": "amp envelope decay",
+   "group": "dragon",
+   "value": 300,
+   "unit": "ms",
+   "estimated": true,
+   "source": "our own range 1..2000; engine decay coefficient"
+  },
+  {
+   "name": "amp envelope sustain",
+   "group": "dragon",
+   "value": 100,
+   "unit": "%",
+   "estimated": true,
+   "source": "our own range 0..100; engine sustain level"
+  },
+  {
+   "name": "amp envelope release",
+   "group": "dragon",
+   "value": 6,
+   "unit": "ms",
+   "estimated": true,
+   "source": "the original's release time, exposed 1..400 ms"
+  },
+  {
+   "name": "dragon growl rate",
+   "group": "dragon",
+   "value": "18..62 Hz",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "dragon fold gain",
+   "group": "dragon",
+   "value": "1+2.4*dragon/100",
+   "estimated": true,
+   "source": "our own design"
+  },
+  {
+   "name": "fx slots",
+   "group": "dragon",
+   "value": 9,
+   "estimated": true,
+   "source": "Mangle, Destroy, Bitcrush, Phase, Chorus, Flange, Echo, Space, Verb; from the Bass Dragon screenshots"
+  },
+  {
+   "group": "stage",
+   "name": "stage render size",
+   "source": "person's OX8-BRIEF.md (assets/doors.jpg, nine car renders)",
+   "value": "1568x672"
+  },
+  {
+   "group": "stage",
+   "name": "stage body renders",
+   "source": "OX8-BRIEF.md section 2 body table",
+   "value": 9
+  },
+  {
+   "group": "stage",
+   "name": "body own paint hues",
+   "source": "OX8-BRIEF.md body table (BOX, BOAT, FASTBACK, SEDAN, VERT, WIDE, DONK, WAGON, TRUCK)",
+   "value": "178, 16, 288, 356, 76, 52, 316, 34, 190"
+  },
+  {
+   "group": "stage",
+   "name": "skin body choice",
+   "source": "OX8-BRIEF.md section 2",
+   "value": "nearest paint hue; paint saturation under 0.22 keeps BOX SEDAN"
+  },
+  {
+   "group": "stage",
+   "name": "candy skins",
+   "source": "OX8-BRIEF.md section 2 (Candy 808, Bubblegum, Toon, Kool-Aid, Mango, Sunday Funnies, Crayon Box, Banana Pudding)",
+   "value": "candy.jpg ungraded"
+  },
+  {
+   "group": "stage",
+   "name": "grading hue turn",
+   "source": "OX8-BRIEF.md section 2 grading block",
+   "value": "clamp(((paintHue-bodyHue+540) mod 360)-180, -42, 42)"
+  },
+  {
+   "group": "stage",
+   "source": "brief 0.62+0.72*paintSat, scaled into this darker stage",
+   "name": "grading saturation",
+   "estimated": true,
+   "value": "0.72+0.55*paintSat"
+  },
+  {
+   "group": "stage",
+   "source": "brief 0.66+0.62*paintLight, scaled into this darker stage",
+   "name": "grading brightness",
+   "estimated": true,
+   "value": "0.98+0.26*paintLight"
+  },
+  {
+   "group": "stage",
+   "source": "brief 1.18, tuned down slightly for the smaller stage",
+   "name": "grading contrast",
+   "estimated": true,
+   "value": 1.14
+  },
+  {
+   "group": "stage",
+   "source": "our PAINT control, added on top of the skin hue",
+   "name": "manual paint range",
+   "estimated": true,
+   "value": "-60..60 degrees"
+  },
+  {
+   "group": "stage",
+   "source": "our layout",
+   "name": "stage photo fit",
+   "estimated": true,
+   "value": "whole picture, centred in a 746x300 stage (round 14: 90% height, cut out on a scene)"
+  },
+  {
+   "group": "stage",
+   "source": "measured on assets/doors.jpg",
+   "name": "stage hotspot anchors",
+   "estimated": true,
+   "value": "subs .29/.455, lid .175/.255, door .775/.63, wheel .60/.80, body .46/.385, tail .335/.53, front .93/.60"
+  },
+  {
+   "group": "stage",
+   "source": "OX8-BRIEF.md section 2 (night-street render behind the sheets)",
+   "name": "stage backdrop",
+   "estimated": true,
+   "value": "hero.jpg at 60% size, 78% skin veil"
+  },
+  {
+   "group": "stage",
+   "source": "our own design",
+   "name": "stage pulse glow",
+   "estimated": true,
+   "value": "2 sub glows + tail bloom, alpha 0.05..0.22 with level"
+  },
+  {
+   "group": "stage",
+   "source": "our own design (round 14); no Unity/Unreal installed, so drawn with GDI+",
+   "name": "stage scenes",
+   "estimated": true,
+   "value": "hood, club, walmart lot, road, studio; picked by theme family and remembered per skin"
+  },
+  {
+   "group": "stage",
+   "source": "our design, tuned on assets/doors.jpg and assets/cars/*.jpg",
+   "name": "stage cutout",
+   "estimated": true,
+   "value": "flood fill from the border at colour step sum < 10, disk-3 opening, largest piece, cached mask"
+  },
+  {
+   "group": "stage",
+   "source": "our design (round 14), replaces the clamped global hue turn for the stage car",
+   "name": "cut-out paint weighting",
+   "estimated": true,
+   "value": "hue within 70 degrees of the body's own hue, smoothstep, saturation gate 0.09..0.23; interior/chrome/glass untouched"
+  },
+  {
+   "group": "stage",
+   "source": "our design",
+   "name": "stage scene cast",
+   "estimated": true,
+   "value": "hood warm 22%, club magenta 30%, lot cool 20%, road amber 26%, studio none; strongest in shadows"
+  },
+  {
+   "group": "stage",
+   "source": "our design",
+   "name": "stage photo fit (round 14)",
+   "estimated": true,
+   "value": "90% of stage height, 1.2% from the top, ground strip kept under the tyres"
+  },
+  {
+   "group": "stage",
+   "source": "our design",
+   "name": "trunk rattle",
+   "estimated": true,
+   "value": "40 bands, amplitude 0.0046*stageWidth*(0.35+level), rear weight 0.30..1, lid ghost alpha 0.38"
+  },
+  {
+   "group": "new line",
+   "source": "our design (round 14)",
+   "name": "knob roll on new line",
+   "estimated": true,
+   "value": "rolls 18..76 x genre, slide 0..46 x genre, drive 0..58 x (0.55+0.55 x density), density 16..70 x genre; locked knobs keep their value"
+  },
+  {
+   "group": "new line",
+   "source": "our design (round 14)",
+   "name": "knob lock storage",
+   "estimated": true,
+   "value": "%APPDATA%\\EightFoldAudio\\knoblocks.txt (four digits)"
+  },
+  {
+   "group": "window size",
+   "name": "layout size",
+   "value": "760 x 470 at 100%",
+   "source": "app layout (MainForm W, H)",
+   "estimated": true
+  },
+  {
+   "group": "window size",
+   "name": "zoom steps",
+   "value": "60, 75, 90, 100, 115, 130, 150, 175, 200, 250 %",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "group": "window size",
+   "name": "smallest zoom",
+   "value": 60,
+   "unit": "%",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "group": "window size",
+   "name": "zoom keys",
+   "value": "Ctrl + bigger, Ctrl - smaller, Ctrl 0 = 100%; any edge drags freely",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "group": "window size",
+   "name": "size memory",
+   "value": "%APPDATA%\\EightFoldAudio\\size.txt (width,height,x,y)",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "group": "car cut-out",
+   "name": "tyre rubber test",
+   "value": "brightest channel < 78 and channel spread < 15, lower 55% of the photo",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "group": "car cut-out",
+   "name": "solid tyre regrowth",
+   "value": 3,
+   "unit": "% of photo height",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "group": "brand",
+   "name": "plugin name",
+   "value": "KNOKKIN'",
+   "source": "the person's request (round 16)"
+  },
+  {
+   "group": "skins",
+   "name": "car per skin",
+   "value": "bodies within 75 deg of the skin colour (any for grey), picked by a hash of the skin name; a new skin resets BODY and PAINT",
+   "source": "the person's request (round 16)",
+   "estimated": true
+  },
+  {
+   "group": "skins",
+   "name": "background per skin and car",
+   "value": "hash(skin|car): mirror, mood (clear night, blue hour, golden hour, rain, fog, neon), sky hue, 3-6 own lights",
+   "source": "the person's request (round 16)",
+   "estimated": true
+  },
+  {
+   "group": "skins",
+   "name": "street per skin",
+   "value": "Hood Cars/Music/Studio keep their family street; others hash(skin) % 4",
+   "source": "our design (round 16)",
+   "estimated": true
+  },
+  {
+   "group": "rattle",
+   "name": "moving part",
+   "value": "trunk only (per-car rectangle); 14 x 12 tiles, zero at the edges, lid x1.6",
+   "source": "the person's request (round 16)",
+   "estimated": true
+  },
+  {
+   "group": "rattle",
+   "name": "trunk amplitude",
+   "value": 0.0055,
+   "unit": "x stage width x (0.25 + level)",
+   "source": "our design (round 16)",
+   "estimated": true
+  },
+  {
+   "group": "controls",
+   "name": "random 808 die",
+   "value": "between the 808 picker and the 8FA badge; any sound except the current one",
+   "source": "the person's request (round 16)"
+  },
+  {
+   "group": "controls",
+   "name": "random theme die",
+   "value": "on the car stage beside SCENE; any skin from the whole bank",
+   "source": "the person's request (round 16)"
+  },
+  {
+   "group": "controls",
+   "name": "stereo deck",
+   "value": "the old bass designer page as a car head unit: LCD (genre, key, length, spectrum), rubber LED buttons, 14 tone knobs, 9 FX presets",
+   "source": "the person's request (round 16)"
+  },
+  {
+   "group": "genres",
+   "name": "West Coast",
+   "value": "i iv bVII bVI (minor), density 1.12, rolls 0.65, slide 1.40, swing 20",
+   "source": "the person's request (round 17); our own numbers",
+   "estimated": true
+  },
+  {
+   "group": "genres",
+   "name": "Rage / Plugg / Detroit / Boom Bap",
+   "value": "1.30/1.45/1.20 \u00b7 0.75/0.80/1.05 \u00b7 1.35/1.20/0.70 \u00b7 0.95/0.35/0.40 (density/rolls/slide)",
+   "source": "808 Finder 2 genre list (person's pictures); our own numbers",
+   "estimated": true
+  },
+  {
+   "group": "scale lock",
+   "name": "everything in scale",
+   "value": "written, heard, imported MIDI, MIDI export and WAV export all snap to the nearest scale note (ties down); piano roll IN SCALE starts on",
+   "source": "the person's request (round 17); self-test: 371 exported notes, 0 outside"
+  },
+  {
+   "group": "sounds",
+   "name": "new families",
+   "value": "DONK 8, REESE 8, SUBS 8 (own synthesis), each a tab in the bank",
+   "source": "the person's request (round 17)"
+  },
+  {
+   "group": "detector",
+   "name": "method",
+   "value": "2x 2-pole low-pass, decimate 8, YIN 28-260 Hz on 512-sample windows every 64; notes split on energy jumps or pitch jumps; 70 ms attack ignored for pitch; 1/16 grid",
+   "source": "our own (NeuralNote-style controls); self-test 9/9 notes matched",
+   "estimated": true
+  },
+  {
+   "group": "detector",
+   "name": "defaults",
+   "value": "LP 280 Hz, SENS 60, SPLIT 50, MIN 90 ms, BENDS on",
+   "source": "our design (round 17)",
+   "estimated": true
+  },
+  {
+   "group": "patterns",
+   "name": "modes",
+   "value": "CREATIVE (one note per chord), COMPLEX (genre writer), SUB HOLD/BARS/HALF/BEATS/PUSH; FOLLOW roots or heard bass; SPIN",
+   "source": "808 Finder 2 features (person's pictures); our own rules"
+  },
+  {
+   "group": "patterns",
+   "name": "grid and range",
+   "value": "quantize OFF/1/16/1/8/1/4/BAR (default 1/16); 808 range A#0..E2+6 (22..46); octave -2..+2; note names FL C5 / STD C4 / ABL C3",
+   "source": "808 Finder 2 features (person's pictures); our own defaults",
+   "estimated": true
+  },
+  {
+   "group": "car cut-out",
+   "name": "matte (round 18)",
+   "value": "backdrop walk + studio model (16 px cells, 400 fills) + holes >= 350 px within 20 + measured tyre ellipses + ground and sill lines + 1 px pull-in, 3x3 soften, cyan despill 85% edge / 50% body",
+   "source": "our design (round 18); checked by eye with --mattes on all 9 cars",
+   "estimated": true
+  },
+  {
+   "group": "car cut-out",
+   "name": "teal cars",
+   "value": "Box Sedan and Truck only wear skins within 35 degrees of their teal",
+   "source": "our design (round 18)",
+   "estimated": true
+  },
+  {
+   "group": "car cut-out",
+   "name": "floor shadow fade",
+   "value": 6,
+   "unit": "% of photo height, quadratic, 80% max, blurred h/70",
+   "source": "our design (round 15)",
+   "estimated": true
+  },
+  {
+   "name": "Hip Hop tempo range",
+   "group": "genre tempo",
+   "value": "85-100 BPM (new lines start at 92)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "West Coast tempo range",
+   "group": "genre tempo",
+   "value": "88-100 BPM (new lines start at 94)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Trap tempo range",
+   "group": "genre tempo",
+   "value": "130-150 BPM (new lines start at 140)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Drill tempo range",
+   "group": "genre tempo",
+   "value": "138-145 BPM (new lines start at 142)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Phonk tempo range",
+   "group": "genre tempo",
+   "value": "125-145 BPM (new lines start at 135)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "R&B tempo range",
+   "group": "genre tempo",
+   "value": "60-90 BPM (new lines start at 75)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Pop tempo range",
+   "group": "genre tempo",
+   "value": "100-130 BPM (new lines start at 118)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "House tempo range",
+   "group": "genre tempo",
+   "value": "118-128 BPM (new lines start at 124)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Tech House tempo range",
+   "group": "genre tempo",
+   "value": "124-128 BPM (new lines start at 126)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Techno tempo range",
+   "group": "genre tempo",
+   "value": "125-140 BPM (new lines start at 132)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Trance tempo range",
+   "group": "genre tempo",
+   "value": "135-142 BPM (new lines start at 138)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Drum & Bass tempo range",
+   "group": "genre tempo",
+   "value": "170-176 BPM (new lines start at 174)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Dubstep tempo range",
+   "group": "genre tempo",
+   "value": "138-142 BPM (new lines start at 140)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Future Bass tempo range",
+   "group": "genre tempo",
+   "value": "130-160 BPM (new lines start at 150)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Jersey Club tempo range",
+   "group": "genre tempo",
+   "value": "130-145 BPM (new lines start at 140)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Garage tempo range",
+   "group": "genre tempo",
+   "value": "130-136 BPM (new lines start at 132)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Grime tempo range",
+   "group": "genre tempo",
+   "value": "138-142 BPM (new lines start at 140)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Afrobeats tempo range",
+   "group": "genre tempo",
+   "value": "95-115 BPM (new lines start at 105)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Dancehall tempo range",
+   "group": "genre tempo",
+   "value": "90-110 BPM (new lines start at 100)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Reggaeton tempo range",
+   "group": "genre tempo",
+   "value": "88-100 BPM (new lines start at 95)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Latin tempo range",
+   "group": "genre tempo",
+   "value": "90-120 BPM (new lines start at 100)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Funk tempo range",
+   "group": "genre tempo",
+   "value": "100-120 BPM (new lines start at 110)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Disco tempo range",
+   "group": "genre tempo",
+   "value": "110-125 BPM (new lines start at 120)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Soul tempo range",
+   "group": "genre tempo",
+   "value": "70-100 BPM (new lines start at 85)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Gospel tempo range",
+   "group": "genre tempo",
+   "value": "70-100 BPM (new lines start at 84)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Jazz tempo range",
+   "group": "genre tempo",
+   "value": "80-140 BPM (new lines start at 110)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Lo-Fi tempo range",
+   "group": "genre tempo",
+   "value": "70-90 BPM (new lines start at 80)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Ambient tempo range",
+   "group": "genre tempo",
+   "value": "60-90 BPM (new lines start at 70)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Rock & Metal tempo range",
+   "group": "genre tempo",
+   "value": "100-160 BPM (new lines start at 130)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Country tempo range",
+   "group": "genre tempo",
+   "value": "85-120 BPM (new lines start at 100)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Synthwave tempo range",
+   "group": "genre tempo",
+   "value": "80-118 BPM (new lines start at 100)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Rage tempo range",
+   "group": "genre tempo",
+   "value": "140-165 BPM (new lines start at 150)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Plugg tempo range",
+   "group": "genre tempo",
+   "value": "140-160 BPM (new lines start at 150)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Detroit tempo range",
+   "group": "genre tempo",
+   "value": "95-110 BPM (new lines start at 100)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "Boom Bap tempo range",
+   "group": "genre tempo",
+   "value": "85-95 BPM (new lines start at 90)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "??? Fusion tempo range",
+   "group": "genre tempo",
+   "value": "80-170 BPM (new lines start at 128)",
+   "estimated": true,
+   "note": "common production convention; Bayse has no genre list"
+  },
+  {
+   "name": "startup line",
+   "group": "front",
+   "value": "empty until CAPTURE, LOAD or KNOKK",
+   "estimated": true,
+   "note": "the person's request (round 20)"
+  },
+  {
+   "name": "main write button",
+   "group": "front",
+   "value": "KNOKK",
+   "estimated": true
+  },
+  {
+   "name": "sound bank name",
+   "group": "front",
+   "value": "KNOKK BANK; WEAR IT keeps the bank open, ESC returns",
+   "estimated": true
+  },
+  {
+   "name": "genre lock",
+   "group": "genre",
+   "value": "locked genre ignores the dice",
+   "estimated": true
+  },
+  {
+   "name": "genre pick without a loop",
+   "group": "genre",
+   "value": "tempo moves to the genre's typical BPM",
+   "estimated": true
+  },
+  {
+   "name": "background scene",
+   "group": "look",
+   "value": "chosen by the theme's name (no separate scene control)",
+   "estimated": true,
+   "source": "Streets.For"
+  },
+  {
+   "name": "default loop length",
+   "group": "length",
+   "value": 8,
+   "unit": "bars",
+   "estimated": true,
+   "note": "the person's request, round 22"
+  },
+  {
+   "name": "loop length choices",
+   "group": "length",
+   "value": "1, 2, 4, 8, 16, 32, 64 bars (MIDI files up to 256)",
+   "estimated": true
+  },
+  {
+   "name": "MIDI import",
+   "group": "length",
+   "value": "whole file; the loop grows to its length",
+   "estimated": true
+  },
+  {
+   "name": "sounds per bank section",
+   "group": "sounds",
+   "value": 55,
+   "estimated": true,
+   "note": "the person asked for at least 53"
+  },
+  {
+   "name": "neural sample rate",
+   "group": "neural note",
+   "value": 22050,
+   "unit": "Hz",
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "neural window",
+   "group": "neural note",
+   "value": 43844,
+   "unit": "samples",
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "neural overlap",
+   "group": "neural note",
+   "value": 30,
+   "unit": "frames",
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "neural frames per second",
+   "group": "neural note",
+   "value": 86,
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "onset threshold (NOTE SENS 50%)",
+   "group": "neural note",
+   "value": 0.5,
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "frame threshold (SPLIT SENS 70%)",
+   "group": "neural note",
+   "value": 0.3,
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "minimum note length",
+   "group": "neural note",
+   "value": 127.7,
+   "unit": "ms",
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "energy tolerance",
+   "group": "neural note",
+   "value": 11,
+   "unit": "frames",
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "alignment offset",
+   "group": "neural note",
+   "value": 0.0018,
+   "unit": "s",
+   "source": "basic-pitch inference.py / note_creation.py (Spotify, Apache-2.0), as run by NeuralNote v1"
+  },
+  {
+   "name": "NOTE SENS / SPLIT SENS mapping",
+   "group": "neural note",
+   "value": "threshold = 1 - sensitivity",
+   "estimated": true,
+   "note": "NeuralNote's controls; mapping as NeuralNote v1 describes them"
+  },
+  {
+   "name": "Baton Rouge tempo range",
+   "group": "genre tempo",
+   "value": "140-165 BPM (new lines start at 150)",
+   "estimated": true,
+   "note": "the person's request, round 27; progression i bVI iv v, density 1.15, rolls 1.35, slide 1.25"
+  }
+ ]
+}

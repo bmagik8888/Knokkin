@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KNOKKIN' — export the 158 streets</title>
+<style>
+  html, body { margin: 0; background: #06080a; color: #e8f0f0; }
+  body {
+    font: 13px/1.6 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .08em;
+    padding: 28px;
+  }
+  h1 { font-size: 15px; letter-spacing: .24em; margin: 0 0 6px; }
+  h1 em { color: #59e0d4; font-style: normal; }
+  .sub { color: #7e8f92; font-size: 11px; letter-spacing: .14em; }
+  .bar { height: 8px; margin: 18px 0 10px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #59e0d4, #ffcf8a); }
+  .log { max-height: 460px; overflow: auto; padding: 12px; border: 1px solid rgba(120,200,200,.14); border-radius: 8px; background: #080d11; font-size: 11px; color: #9fb0b3; }
+  .log b { color: #e8f0f0; font-weight: 500; }
+  .log .ok { color: #7dffc8; }
+  .log .err { color: #ff8f7a; }
+</style>
+</head>
+<body>
+<h1>KNOKKIN' · <em>EXPORT</em></h1>
+<div class="sub" id="sub">158 THEMES · 1392 × 752 JPG · assets/scenes/export/ · CLEAN STREETS, WEATHER AT RUN TIME · 24 KEEP OWN PHOTOS</div>
+<div class="bar"><i id="fill"></i></div>
+<div class="log" id="log"></div>
+
+<script src="js/knokkin-themes.js?v=45"></script>
+<script src="js/knokkin-scenes.js?v=45"></script>
+<script>
+(function () {
+  'use strict';
+
+  var THEMES = window.KNOKKIN_THEMES;
+  var S = window.KNOKKIN_SCENES;
+  var W = 1392, H = 752;
+  var log = document.getElementById('log');
+  var fill = document.getElementById('fill');
+
+  var cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+
+  /* These themes keep their own photograph: a real street with its own weather in the picture. They are never
+     painted from a place photo, so this page leaves their files alone. */
+  var OWN_PHOTO = {};
+  ('April Fools,Boxing Day,Christmas,Cinco de Mayo,Day of the Dead,Diwali,Earth Day,Easter,Father\'s Day,Groundhog,' +
+   'Halloween,Hanukkah,Independence,Juneteenth,Kwanzaa,Lantern Festival,Lunar New Year,Mardi Gras,Mother\'s Day,' +
+   'New Year\'s Eve,New Year,St Patrick,Thanksgiving,Valentine').split(',').forEach(function (n) { OWN_PHOTO[n] = 1; });
+
+
+  /* one theme, one file, named after the theme: New Year.jpg. The street is exported clean: the plugin and the
+     mockup stage draw the falling weather at run time, so a frozen drop never sits behind a moving one. */
+  function render(t, i) {
+    var m = S.match(t);
+    S.paint(cv, t, m.place, { weather: false });
+    return new Promise(function (resolve, reject) {
+      cv.toBlob(function (blob) {
+        if (!blob) { reject(new Error('no blob')); return; }
+        var file = t.n + '.jpg';
+        fetch('/__save?name=' + encodeURIComponent(file), { method: 'POST', body: blob })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.status + ' ' + file);
+            log.innerHTML += '<div class="ok">' + file + ' · ' + m.place + ' · ' + m.weather + ' · clean</div>';
+            resolve();
+          })
+          .catch(reject);
+      }, 'image/jpeg', 0.92);
+    });
+  }
+
+  window.exportState = { done: 0, total: THEMES.length, running: true, error: null };
+  document.getElementById('sub').textContent = THEMES.length + ' THEMES · ' + W + ' × ' + H + ' JPG · assets/scenes/export/ · CLEAN STREETS, WEATHER AT RUN TIME · ' + Object.keys(OWN_PHOTO).length + ' KEEP OWN PHOTOS';
+
+  S.load(function () {
+    var i = 0;
+    function next() {
+      if (i >= THEMES.length) {
+        window.exportState.running = false;
+        log.innerHTML += '<div><b>done · ' + THEMES.length + ' files</b></div>';
+        return;
+      }
+      var t = THEMES[i];
+      if (OWN_PHOTO[t.n]) {
+        log.innerHTML += '<div>' + t.n + ' · own photograph, kept</div>';
+        i++;
+        window.exportState.done = i;
+        fill.style.width = (i / THEMES.length * 100).toFixed(1) + '%';
+        next();
+        return;
+      }
+      render(t, i).then(function () {
+        i++;
+        window.exportState.done = i;
+        fill.style.width = (i / THEMES.length * 100).toFixed(1) + '%';
+        next();
+      }).catch(function (e) {
+        window.exportState.error = String(e);
+        window.exportState.running = false;
+        log.innerHTML += '<div class="err">failed: ' + e + '</div>';
+      });
+    }
+    next();
+  });
+})();
+</script>
+</body>
+</html>

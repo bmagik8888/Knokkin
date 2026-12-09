@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OX8 — 808 engine (studio render)</title>
+<link rel="stylesheet" href="css/real.css">
+</head>
+<body>
+<div class="win" id="win">
+
+  <div class="photo"><div class="pblur" id="pblur"></div><img id="photo" src="assets/doors.jpg" alt=""></div>
+  <div class="grade"></div>
+  <div class="grain"></div>
+
+  <header class="top">
+    <div class="brand">
+      <div class="logo">8</div>
+      <div class="bname"><b>OX8</b><span>808 ENGINE · CHARLESTON SC</span></div>
+    </div>
+
+    <div class="psel">
+      <button class="stp" id="prev">&#8249;</button>
+      <div class="pname"><b id="pname">OX8</b><span id="pcat">ORIGINAL · 12" · 2</span></div>
+      <button class="stp" id="next">&#8250;</button>
+    </div>
+
+    <div class="meta">DEMO <i>·</i> F MINOR <i>·</i> 8 BARS <i>·</i> <b>140 BPM</b></div>
+
+    <nav class="btns">
+      <button id="bThemes">THEMES</button>
+      <button id="bDragon">DRAGON</button>
+      <button id="bBank">808s <em>94</em></button>
+      <button id="bPlay">PLAY</button>
+    </nav>
+  </header>
+
+  <section class="deck">
+    <div class="knobs" id="knobRow"></div>
+
+    <div class="roll">
+      <div class="rollhead"><span>OX8 LINE</span><span id="rollKey">F MINOR · 8 BARS</span></div>
+      <div class="lanes" id="lanes"></div>
+      <div class="playhead" id="playhead"></div>
+    </div>
+
+    <div class="side">
+      <button class="nl" id="newLine"><b>NEW LINE</b><span>generate</span></button>
+      <div class="reads">
+        <div><span>TAIL</span><b>100%</b></div>
+        <div><span>VOLUME</span><b>0.0 dB</b></div>
+        <div><span>SUB</span><b id="readSub">C1</b></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="pads" id="pads"></div>
+    <div class="scope"><svg id="scope" viewBox="0 0 300 40" preserveAspectRatio="none"></svg><span>808 SCOPE · 41.2 HZ</span></div>
+    <div class="fmeta"><span>NOW WEARING</span><b id="wearing">OX8</b></div>
+    <div class="fmeta"><span>BODY</span><b id="body">BOX SEDAN</b></div>
+  </footer>
+
+  <!-- ================= 808 BANK ================= -->
+  <div class="sheet bank" id="bank">
+    <div class="sheetTop">
+      <b>808 BANK</b>
+      <div class="bankPills"><span class="pill">808s · 94</span><span class="pill">BASS · 32</span><span class="pill">YOURS · 0</span></div>
+      <button class="x" id="bankClose">ESC</button>
+    </div>
+    <div class="bankWrap">
+      <div class="bankGrid" id="bankGrid"></div>
+      <aside class="bankSide">
+        <div class="bpPhoto"><img id="bpImg" src="assets/hero.jpg" alt=""></div>
+        <b id="bpName">OX8</b>
+        <span id="bpCat">ORIGINAL · 12" · 2</span>
+        <div class="bpChips" id="bpChips"></div>
+        <div class="bpMeta"><span>TAIL</span><b>100%</b><span>DEPTH</span><b id="bpDepth">C1</b><span>SUBS</span><b id="bpSubs">DUO</b><span>BODY</span><b id="bpBody">BOX SEDAN</b></div>
+        <button class="nl" id="bpWear"><b>WEAR IT</b><span>load this 808</span></button>
+      </aside>
+    </div>
+    <div class="sheetFoot">808s tuned to C1 with a pitch drop · arrows step through the list</div>
+  </div>
+
+  <!-- ================= THEME BANK ================= -->
+  <div class="sheet themes" id="themes">
+    <div class="sheetTop">
+      <b>THEME BANK</b>
+      <div class="cats" id="cats"></div>
+      <div class="tpages"><button id="tPrev">PREV</button><button id="tNext">NEXT</button></div>
+    </div>
+    <div class="themeGrid" id="themeGrid"></div>
+    <div class="sheetFoot"><span id="tFoot">94 CARS · PAGE 1/5</span><button id="tRandom">RANDOM</button></div>
+  </div>
+
+  <!-- ================= DRAGON ================= -->
+  <div class="sheet dragon" id="dragon">
+    <div class="sheetTop">
+      <b>BASS DRAGON</b>
+      <div class="dmeta">GENERATIVE BASS ENGINE · OX8</div>
+      <button class="x" id="dragonClose">ESC</button>
+    </div>
+    <div class="dbody">
+      <div class="dleft">
+        <label>GENRE</label>
+        <select id="dGenre"></select>
+        <label>KEY</label>
+        <select id="dKey"></select>
+        <div class="seg" id="dLen"><span data-n="4">4 BARS</span><span data-n="8" class="on">8 BARS</span></div>
+        <button class="nl big" id="dGen"><b>GENERATE LINE</b><span>write a new bassline</span></button>
+        <div class="dtoggles"><span class="tg on">LEGATO · SLIDES</span><span class="tg">FILTER · OFF</span></div>
+      </div>
+      <div class="dright">
+        <div class="dhead">SOUND · UNISON STACK &amp; ENGINE BAY</div>
+        <div class="engine" id="engine"></div>
+        <div class="dhead">9 FX · CLICK TO SWITCH</div>
+        <div class="fx" id="fx"></div>
+      </div>
+    </div>
+    <div class="dline">
+      <span>LINE PREVIEW · WHAT GENERATE LINE WRITES INTO THE TRUNK</span>
+      <div class="lanes" id="dlanes"></div>
+    </div>
+  </div>
+
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/real.js"></script>
+</body>
+</html>

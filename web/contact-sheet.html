@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KNOKKIN' — contact sheet, 158 themes</title>
+<style>
+  :root { --ink: #e8f0f0; --dim: #7e8f92; --acc: #ffcf8a; --teal: #59e0d4; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #05080b; color: var(--ink); }
+  body {
+    font: 12px/1.4 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .06em;
+    padding: 16px 18px 30px;
+  }
+  header {
+    display: flex; align-items: flex-end; gap: 20px; flex-wrap: wrap;
+    padding-bottom: 12px; margin-bottom: 14px;
+    border-bottom: 1px solid rgba(120, 200, 200, .16);
+  }
+  h1 { font-size: 15px; letter-spacing: .28em; margin: 0; font-weight: 600; }
+  h1 em { color: var(--teal); font-style: normal; }
+  .sub { color: var(--dim); font-size: 10.5px; letter-spacing: .16em; margin-top: 4px; }
+  .key { margin-left: auto; display: flex; gap: 12px; color: var(--dim); font-size: 9.5px; letter-spacing: .12em; }
+  .key b { color: var(--ink); font-weight: 500; }
+
+  .fam {
+    grid-column: 1 / -1;
+    margin: 16px 0 2px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(120, 200, 200, .12);
+    font-size: 10px; letter-spacing: .24em; color: var(--teal);
+  }
+  .fam:first-child { margin-top: 0; }
+
+  main { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px 10px; }
+  figure { margin: 0; }
+  .frame { border: 1px solid rgba(120, 200, 200, .14); border-radius: 3px; overflow: hidden; background: #000; line-height: 0; }
+  canvas { display: block; width: 100%; height: auto; }
+  figcaption { padding: 4px 1px 0; line-height: 1.35; }
+  figcaption b { display: block; font-size: 9.5px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  figcaption span { display: block; font-size: 8px; color: var(--dim); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  figcaption span i { font-style: normal; color: var(--acc); }
+  #save {
+    font: inherit; letter-spacing: .16em; font-size: 10px; cursor: pointer;
+    color: var(--ink); background: rgba(89, 224, 212, .10);
+    border: 1px solid rgba(120, 200, 200, .35); border-radius: 4px; padding: 6px 10px;
+  }
+  #save:hover { background: rgba(89, 224, 212, .22); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>KNOKKIN' · CONTACT <em>SHEET</em></h1>
+    <div class="sub" id="sub">158 THEMES · PLACE AND WEATHER UNDER EACH</div>
+  </div>
+  <div class="key">
+    <span><b>PLACE</b> from family and name</span>
+    <span><b>WEATHER</b> from name</span>
+    <button id="save">SAVE SHEET PNG</button>
+  </div>
+</header>
+
+<main id="grid"></main>
+
+<script src="js/knokkin-themes.js"></script>
+<script src="js/knokkin-scenes.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var THEMES = window.KNOKKIN_THEMES;
+  var S = window.KNOKKIN_SCENES;
+  var grid = document.getElementById('grid');
+
+  // every family in one block, in the order the families first appear, so a theme added later joins its own block
+  // instead of opening a second one at the bottom of the sheet
+  var order = [], byFam = {};
+  THEMES.forEach(function (t, i) {
+    if (!byFam[t.f]) { byFam[t.f] = []; order.push(t.f); }
+    byFam[t.f].push({ t: t, i: i });
+  });
+
+  var html = '';
+  order.forEach(function (fam) {
+    html += '<div class="fam">' + fam.toUpperCase() + '</div>';
+    byFam[fam].forEach(function (row) {
+      var t = row.t, m = S.match(t);
+      html += '<figure data-i="' + row.i + '">' +
+        '<div class="frame"><canvas width="320" height="173"></canvas></div>' +
+        '<figcaption><b>' + t.n + '</b><span><i>' + m.place + '</i> · ' + m.weather + '</span></figcaption>' +
+        '</figure>';
+    });
+  });
+  grid.innerHTML = html;
+
+  /* each tile shows the theme's own exported JPG, the same file the plugin uses, so the sheet is the plugin's
+     truth; if a file is missing the scene is drawn here as a fallback */
+  var shots = [];
+  S.load(function () {
+    Array.from(grid.querySelectorAll('figure')).forEach(function (f) {
+      var t = THEMES[+f.dataset.i], cv = f.querySelector('canvas');
+      var url = 'assets/scenes/export/' + encodeURIComponent(t.n) + '.jpg';
+      shots.push(new Promise(function (done) {
+        function fallback() { S.paint(cv, t, S.match(t).place); done(); }
+        fetch(url).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.blob();
+        }).then(function (b) {
+          return createImageBitmap(b, { resizeWidth: cv.width, resizeHeight: cv.height, resizeQuality: 'high' });
+        }).then(function (bmp) {
+          cv.getContext('2d').drawImage(bmp, 0, 0);
+          bmp.close && bmp.close();
+          done();
+        }).catch(fallback);
+      }));
+    });
+    window.sheetReady = Promise.all(shots);
+  });
+
+  /* One picture of the whole sheet: the page is too tall to photograph in one shot, so the page draws itself
+     into a canvas at the size it has on screen, then posts it to the dev server as contact-sheet.png. */
+  function saveSheet() {
+    return Promise.resolve(window.sheetReady).then(function () { return drawSheet(); });
+  }
+
+  function drawSheet() {
+    var body = document.body;
+    var W = Math.ceil(body.scrollWidth), H = Math.ceil(body.scrollHeight);
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var g = cv.getContext('2d');
+    g.fillStyle = '#05080b'; g.fillRect(0, 0, W, H);
+    g.textBaseline = 'top';
+
+    function rect(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top + window.scrollY, w: r.width, h: r.height }; }
+    function label(el, color, inset) {
+      var r = rect(el), c = getComputedStyle(el);
+      g.font = c.fontStyle + ' ' + c.fontWeight + ' ' + c.fontSize + ' ' + c.fontFamily;
+      g.fillStyle = color || c.color;
+      var pad = inset ? parseFloat(c.paddingLeft) || 0 : 0;
+      g.fillText(el.textContent.trim(), r.x + pad, r.y + (inset ? parseFloat(c.paddingTop) || 0 : 0), r.w - pad);
+    }
+
+    label(document.querySelector('h1'), '#e8f0f0');
+    label(document.getElementById('sub'), '#7e8f92');
+    Array.from(document.querySelectorAll('.key span')).forEach(function (s) { label(s, '#7e8f92'); });
+    var hr = rect(document.querySelector('header'));
+    g.fillStyle = 'rgba(120,200,200,0.16)'; g.fillRect(hr.x, hr.y + hr.h - 1, hr.w, 1);
+
+    Array.from(document.querySelectorAll('.fam')).forEach(function (h) {
+      var r = rect(h);
+      label(h, '#59e0d4', true);
+      g.fillStyle = 'rgba(120,200,200,0.12)'; g.fillRect(r.x, r.y + r.h - 1, r.w, 1);
+    });
+
+    Array.from(grid.querySelectorAll('figure')).forEach(function (f) {
+      var pic = f.querySelector('canvas'), r = rect(pic);
+      g.drawImage(pic, r.x, r.y, r.w, r.h);
+      g.strokeStyle = 'rgba(120,200,200,0.14)'; g.lineWidth = 1;
+      g.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+      var cap = f.querySelector('figcaption');
+      label(cap.querySelector('b'), '#e8f0f0', true);
+      label(cap.querySelector('span'), '#7e8f92', true);
+    });
+
+    return new Promise(function (resolve, reject) {
+      cv.toBlob(function (blob) {
+        if (!blob) { reject(new Error('no blob')); return; }
+        fetch('/__save?name=contact-sheet.png', { method: 'POST', body: blob })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return blob.size; })
+          .then(resolve, reject);
+      }, 'image/png');
+    });
+  }
+
+  document.getElementById('save').onclick = function () {
+    var b = document.getElementById('save');
+    b.textContent = 'SAVING...';
+    saveSheet().then(function (size) {
+      b.textContent = 'SAVED · ' + Math.round(size / 1024) + ' KB';
+    }).catch(function (e) {
+      b.textContent = 'FAILED · ' + e;
+    });
+  };
+  window.saveSheet = saveSheet;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Subline</AssemblyName>
+    <RootNamespace>Subline</RootNamespace>
+    <AssemblyTitle>KNOKKIN'</AssemblyTitle>
+    <Product>KNOKKIN' — 808 bass engine (8FA)</Product>
+    <Company>EightFold Audio (8FA)</Company>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- A copy of the app that is still open locks its .exe and .dll, so a rebuild couldn't replace them.
+       Windows lets a running program's files be renamed, so move them aside before the new ones are copied
+       (the open copy keeps running from the renamed files; leftovers are cleared on a later build). -->
+  <Target Name="MoveLockedOutputAside" AfterTargets="CoreCompile">
+    <ItemGroup>
+      <_OldAside Include="$(OutDir)*.old-*" />
+      <_Locked Include="$(OutDir)$(AssemblyName).exe;$(OutDir)$(AssemblyName).dll" Condition="Exists('$(OutDir)$(AssemblyName).exe') Or Exists('$(OutDir)$(AssemblyName).dll')" />
+    </ItemGroup>
+    <!-- quietly: a leftover still used by an open copy just stays until a later build -->
+    <Exec Command="del /q &quot;%(_OldAside.FullPath)&quot; 2&gt;nul" Condition="'@(_OldAside)' != ''" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" />
+    <Move SourceFiles="@(_Locked)" DestinationFiles="@(_Locked->'%(FullPath).old-$([System.DateTime]::Now.Ticks)')" Condition="Exists('%(_Locked.FullPath)')" ContinueOnError="true" />
+  </Target>
+
+  <ItemGroup>
+    <Compile Remove="bin\**;obj\**;shots\**;dist\**" />
+    <None Remove="bin\**;obj\**;shots\**;dist\**" />
+  </ItemGroup>
+
+  <!-- The photographic stage (the person's own OX8 car renders) travels next to the program. -->
+  <ItemGroup>
+    <Content Include="assets\**\*.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="assets\**\*.csv" CopyToOutputDirectory="PreserveNewest" />
+    <!-- NEURAL NOTE: Spotify's Basic Pitch model (Apache-2.0), the model NeuralNote v1 ran -->
+    <Content Include="assets\**\*.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="assets\**\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+  </ItemGroup>
+
+</Project>

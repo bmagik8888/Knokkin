@@ -1,0 +1,159 @@
+file,theme,family,place,weather
+New Year.jpg,New Year,Holidays,DOWNTOWN,CLEAR
+Lunar New Year.jpg,Lunar New Year,Holidays,DOWNTOWN,CLEAR
+Valentine.jpg,Valentine,Holidays,SUBURB,WET
+St Patrick.jpg,St Patrick,Holidays,DOWNTOWN,WET
+Easter.jpg,Easter,Holidays,SUBURB,WET
+April Fools.jpg,April Fools,Holidays,DOWNTOWN,WET
+Mother's Day.jpg,Mother's Day,Holidays,SUBURB,WET
+Father's Day.jpg,Father's Day,Holidays,SUBURB,WET
+Independence.jpg,Independence,Holidays,DOWNTOWN,CLEAR
+Halloween.jpg,Halloween,Holidays,DOWNTOWN,FOG
+Thanksgiving.jpg,Thanksgiving,Holidays,SUBURB,WET
+Christmas.jpg,Christmas,Holidays,SUBURB,SNOW
+Hanukkah.jpg,Hanukkah,Holidays,SUBURB,SNOW
+Kwanzaa.jpg,Kwanzaa,Holidays,SUBURB,WET
+Diwali.jpg,Diwali,Holidays,BACK ALLEY,WET
+Day of the Dead.jpg,Day of the Dead,Holidays,HILL STREET,FOG
+Boxing Day.jpg,Boxing Day,Holidays,DOWNTOWN,SNOW
+New Year's Eve.jpg,New Year's Eve,Holidays,DOWNTOWN,CLEAR
+Groundhog.jpg,Groundhog,Holidays,SUBURB,SNOW
+Mardi Gras.jpg,Mardi Gras,Holidays,DOWNTOWN,WET
+Saturday Morning.jpg,Saturday Morning,Cartoon,DOWNTOWN,WET
+Comic Book.jpg,Comic Book,Cartoon,SUBURB,WET
+Rubber Hose.jpg,Rubber Hose,Cartoon,DOWNTOWN,WET
+Anime.jpg,Anime,Cartoon,PALM BOULEVARD,CLEAR
+Pixel Quest.jpg,Pixel Quest,Cartoon,PALM BOULEVARD,CLEAR
+Toon Splash.jpg,Toon Splash,Cartoon,DOWNTOWN,WET
+Bubblegum.jpg,Bubblegum,Cartoon,NIGHT MARKET,WET
+Cel Shade.jpg,Cel Shade,Cartoon,NIGHT MARKET,WET
+Sketch.jpg,Sketch,Cartoon,PALM BOULEVARD,CLEAR
+Saturday Villain.jpg,Saturday Villain,Cartoon,PALM BOULEVARD,CLEAR
+Basketball.jpg,Basketball,Sports,DOWNTOWN,WET
+Gridiron.jpg,Gridiron,Sports,NIGHT MARKET,WET
+Baseball.jpg,Baseball,Sports,FREEWAY,WET
+Soccer.jpg,Soccer,Sports,DOWNTOWN,WET
+Hockey.jpg,Hockey,Sports,SUBURB,SNOW
+Boxing.jpg,Boxing,Sports,WAREHOUSE ROW,WET
+Skate.jpg,Skate,Sports,NIGHT MARKET,WET
+Surf.jpg,Surf,Sports,PALM BOULEVARD,CLEAR
+Tennis.jpg,Tennis,Sports,WAREHOUSE ROW,WET
+Motorsport.jpg,Motorsport,Sports,FREEWAY,WET
+Forest.jpg,Forest,Nature,SUBURB,FOG
+Ocean.jpg,Ocean,Nature,PALM BOULEVARD,WET
+Desert.jpg,Desert,Nature,FREEWAY,WET
+Arctic.jpg,Arctic,Nature,SUBURB,SNOW
+Volcano.jpg,Volcano,Nature,HILL STREET,WET
+Meadow.jpg,Meadow,Nature,SUBURB,WET
+Rain.jpg,Rain,Nature,PALM BOULEVARD,RAIN
+Aurora.jpg,Aurora,Nature,THE BRIDGE,SNOW
+Canyon.jpg,Canyon,Nature,HILL STREET,WET
+Tropical.jpg,Tropical,Nature,PALM BOULEVARD,CLEAR
+Nebula.jpg,Nebula,Space,WAREHOUSE ROW,WET
+Lunar.jpg,Lunar,Space,HILL STREET,WET
+Mars.jpg,Mars,Space,FREEWAY,WET
+Saturn.jpg,Saturn,Space,WAREHOUSE ROW,WET
+Eclipse.jpg,Eclipse,Space,THE BRIDGE,CLEAR
+Comet.jpg,Comet,Space,THE BRIDGE,CLEAR
+Black Hole.jpg,Black Hole,Space,FREEWAY,WET
+Starburst.jpg,Starburst,Space,HILL STREET,CLEAR
+Observatory.jpg,Observatory,Space,HILL STREET,WET
+Solar Flare.jpg,Solar Flare,Space,WAREHOUSE ROW,WET
+70s Sunburst.jpg,70s Sunburst,Retro,PALM BOULEVARD,CLEAR
+80s Neon.jpg,80s Neon,Retro,THE BRIDGE,CLEAR
+90s VHS.jpg,90s VHS,Retro,DOWNTOWN,RAIN
+Y2K Chrome.jpg,Y2K Chrome,Retro,FREEWAY,WET
+Arcade.jpg,Arcade,Retro,DOWNTOWN,WET
+Cassette.jpg,Cassette,Retro,HILL STREET,WET
+Disco.jpg,Disco,Retro,HILL STREET,WET
+Polaroid.jpg,Polaroid,Retro,PALM BOULEVARD,CLEAR
+Boombox.jpg,Boombox,Retro,THE BRIDGE,CLEAR
+Pinball.jpg,Pinball,Retro,BACK ALLEY,WET
+Concrete.jpg,Concrete,Urban,WAREHOUSE ROW,WET
+Graffiti.jpg,Graffiti,Urban,THE HOOD,WET
+Nightclub.jpg,Nightclub,Urban,DOWNTOWN,WET
+Subway.jpg,Subway,Urban,BACK ALLEY,RAIN
+Rooftop.jpg,Rooftop,Urban,BACK ALLEY,WET
+Vinyl.jpg,Vinyl,Urban,DOWNTOWN,WET
+Boom Bap.jpg,Boom Bap,Urban,THE HOOD,WET
+Streetlight.jpg,Streetlight,Urban,THE HOOD,WET
+Block Party.jpg,Block Party,Urban,THE HOOD,WET
+Skyline.jpg,Skyline,Urban,FREEWAY,WET
+Cherry.jpg,Cherry,Food,PALM BOULEVARD,CLEAR
+Lime.jpg,Lime,Food,DOWNTOWN,WET
+Orange.jpg,Orange,Food,DOWNTOWN,WET
+Blueberry.jpg,Blueberry,Food,NIGHT MARKET,WET
+Chocolate.jpg,Chocolate,Food,NIGHT MARKET,WET
+Vanilla.jpg,Vanilla,Food,SUBURB,WET
+Watermelon.jpg,Watermelon,Food,PALM BOULEVARD,CLEAR
+Bubble Tea.jpg,Bubble Tea,Food,HILL STREET,WET
+Fire.jpg,Fire,Elements,THE BRIDGE,CLEAR
+Water.jpg,Water,Elements,PALM BOULEVARD,RAIN
+Earth.jpg,Earth,Elements,THE BRIDGE,CLEAR
+Air.jpg,Air,Elements,THE BRIDGE,CLEAR
+Lightning.jpg,Lightning,Elements,FREEWAY,RAIN
+Ice.jpg,Ice,Elements,SUBURB,SNOW
+Magma.jpg,Magma,Elements,SUBURB,WET
+Storm.jpg,Storm,Elements,FREEWAY,RAIN
+Gold Foil.jpg,Gold Foil,Studio,WAREHOUSE ROW,WET
+Platinum.jpg,Platinum,Studio,FREEWAY,WET
+Noir.jpg,Noir,Studio,BACK ALLEY,RAIN
+Zen.jpg,Zen,Studio,SUBURB,WET
+Dream.jpg,Dream,Studio,SUBURB,FOG
+Festival.jpg,Festival,Studio,WAREHOUSE ROW,WET
+Minimal.jpg,Minimal,Studio,WAREHOUSE ROW,WET
+Candy.jpg,Candy,Studio,DOWNTOWN,WET
+Juneteenth.jpg,Juneteenth,Holidays,THE HOOD,WET
+Earth Day.jpg,Earth Day,Holidays,DOWNTOWN,WET
+Cinco de Mayo.jpg,Cinco de Mayo,Holidays,NIGHT MARKET,CLEAR
+Lantern Festival.jpg,Lantern Festival,Holidays,NIGHT MARKET,WET
+Claymation.jpg,Claymation,Cartoon,DOWNTOWN,WET
+Sunday Funnies.jpg,Sunday Funnies,Cartoon,PALM BOULEVARD,CLEAR
+Spooky Toon.jpg,Spooky Toon,Cartoon,NIGHT MARKET,FOG
+Space Cadet.jpg,Space Cadet,Cartoon,THE BRIDGE,CLEAR
+Golf.jpg,Golf,Sports,HILL STREET,WET
+Track & Field.jpg,Track & Field,Sports,WAREHOUSE ROW,WET
+Volleyball.jpg,Volleyball,Sports,PALM BOULEVARD,CLEAR
+Snowboard.jpg,Snowboard,Sports,SUBURB,SNOW
+Sakura.jpg,Sakura,Nature,HILL STREET,WET
+Swamp.jpg,Swamp,Nature,SUBURB,RAIN
+Andromeda.jpg,Andromeda,Space,FREEWAY,WET
+Supernova.jpg,Supernova,Space,THE BRIDGE,CLEAR
+Synthwave.jpg,Synthwave,Retro,PALM BOULEVARD,CLEAR
+Jukebox.jpg,Jukebox,Retro,THE BRIDGE,CLEAR
+Neon Alley.jpg,Neon Alley,Urban,BACK ALLEY,WET
+Trap House.jpg,Trap House,Urban,THE HOOD,WET
+Mango.jpg,Mango,Food,NIGHT MARKET,WET
+Mint Chip.jpg,Mint Chip,Food,HILL STREET,WET
+Crystal.jpg,Crystal,Elements,THE BRIDGE,CLEAR
+Smoke.jpg,Smoke,Elements,SUBURB,FOG
+8FA Gold.jpg,8FA Gold,Studio,DOWNTOWN,WET
+Midnight Mix.jpg,Midnight Mix,Studio,BACK ALLEY,FOG
+Trap.jpg,Trap,Music,BACK ALLEY,WET
+Drill.jpg,Drill,Music,BACK ALLEY,RAIN
+Lo-Fi.jpg,Lo-Fi,Music,BACK ALLEY,RAIN
+Phonk.jpg,Phonk,Music,BACK ALLEY,WET
+R&B.jpg,R&B,Music,NIGHT MARKET,WET
+Gospel.jpg,Gospel,Music,DOWNTOWN,WET
+Afrobeats.jpg,Afrobeats,Music,THE HOOD,WET
+Reggaeton.jpg,Reggaeton,Music,DOWNTOWN,WET
+Jazz.jpg,Jazz,Music,THE HOOD,WET
+Rage.jpg,Rage,Music,BACK ALLEY,WET
+Retro Console.jpg,Retro Console,Gaming,WAREHOUSE ROW,WET
+Speedrun.jpg,Speedrun,Gaming,FREEWAY,WET
+Boss Fight.jpg,Boss Fight,Gaming,WAREHOUSE ROW,WET
+Dungeon.jpg,Dungeon,Gaming,BACK ALLEY,FOG
+Esports.jpg,Esports,Gaming,BACK ALLEY,WET
+Headset.jpg,Headset,Gaming,DOWNTOWN,WET
+Power Up.jpg,Power Up,Gaming,DOWNTOWN,WET
+Respawn.jpg,Respawn,Gaming,BACK ALLEY,WET
+Candy Red.jpg,Candy Red,Hood Cars,THE HOOD,WET
+Box on 28s.jpg,Box on 28s,Hood Cars,THE HOOD,WET
+Bubble.jpg,Bubble,Hood Cars,THE HOOD,WET
+Donk.jpg,Donk,Hood Cars,THE HOOD,WET
+Glasshouse.jpg,Glasshouse,Hood Cars,THE HOOD,WET
+Slab.jpg,Slab,Hood Cars,THE HOOD,WET
+Swangas.jpg,Swangas,Hood Cars,THE HOOD,WET
+Pop Trunk.jpg,Pop Trunk,Hood Cars,THE HOOD,WET
+Hi-Riser.jpg,Hi-Riser,Hood Cars,THE HOOD,WET
+Chrome Lips.jpg,Chrome Lips,Hood Cars,THE HOOD,WET

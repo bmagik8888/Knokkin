@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KNOKKIN' — 808 engine (design mockup)</title>
+<link rel="stylesheet" href="css/knokkin.css?v=44">
+</head>
+<body>
+<div class="win" id="win">
+
+  <header class="bar">
+    <div class="badge">8<span>FA</span></div>
+    <div class="brand"><b>KNOKKIN'</b><span>808 ENGINE · EIGHTFOLD AUDIO</span></div>
+    <div class="hstat"><span>808</span><b id="hSound">Boulder</b><i id="hCount">1 / 40</i></div>
+    <nav class="tabs">
+      <button data-sheet="bank">808 BANK</button>
+      <button data-sheet="themes">THEMES</button>
+      <button data-sheet="deck">DECK</button>
+    </nav>
+  </header>
+
+  <main class="face">
+
+    <aside class="rail">
+      <div class="card">
+        <span class="k">SKIN</span>
+        <b class="big" id="skinName">Redline</b>
+        <div class="swatches" id="swatches"></div>
+      </div>
+
+      <div class="card">
+        <span class="k">STREET</span>
+        <div class="thumb"><img id="sceneImg" src="assets/scenes/hood.jpg" alt=""></div>
+        <b id="street">THE HOOD · WET</b>
+      </div>
+
+      <div class="card">
+        <span class="k">CAR</span>
+        <div class="pick"><button data-step="body:-1">‹</button><b id="body">BOX</b><button data-step="body:1">›</button></div>
+        <span class="k">RIMS</span>
+        <div class="pick"><button data-step="rims:-1">‹</button><b id="rims">28"</b><button data-step="rims:1">›</button></div>
+      </div>
+
+      <div class="card">
+        <span class="k">GENRE</span>
+        <div class="pick"><button data-step="genre:-1">‹</button><b id="genre">HIP HOP</b><button data-step="genre:1">›</button></div>
+        <span class="k">KEY</span>
+        <div class="pick"><button data-step="key:-1">‹</button><b id="key">F MINOR</b><button data-step="key:1">›</button></div>
+        <span class="k">TEMPO</span>
+        <div class="pick"><button data-step="bpm:-1">‹</button><b id="bpm">92 BPM</b><button data-step="bpm:1">›</button></div>
+      </div>
+    </aside>
+
+    <section class="stage" id="stage">
+      <img class="street" id="streetImg" src="assets/scenes/hood.jpg" alt="">
+      <div class="carframe"><img id="car" src="assets/cars/cut/doors.png" alt=""></div>
+      <canvas id="wx"></canvas>
+      <div class="vig"></div>
+
+      <button class="hot" style="--x:30%;--y:72%" data-sheet="bank"><i></i>KNOKK BANK</button>
+      <button class="hot" style="--x:44%;--y:68%" data-sheet="themes"><i></i>THEMES</button>
+      <button class="hot" style="--x:74%;--y:70%" data-sheet="deck"><i></i>STEREO DECK</button>
+      <button class="hot" style="--x:28%;--y:82%" id="hotPlay"><i></i>PLAY</button>
+      <button class="hot" style="--x:64%;--y:86%" id="hotNew"><i></i>NEW KNOKK</button>
+
+      <div class="plate">
+        <b id="plateName">BOX SEDAN</b>
+        <span id="plateSub">REDLINE · THE HOOD · WET</span>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <div class="card">
+        <span class="k">808</span>
+        <div class="pick"><button data-step="sound:-1">‹</button><b id="sound">Boulder</b><button data-step="sound:1">›</button></div>
+        <canvas id="scope" width="300" height="56"></canvas>
+        <div class="row"><span class="k">ROOT</span><b id="root">F1 · 43.7 HZ</b></div>
+      </div>
+
+      <div class="card">
+        <span class="k">LINE</span>
+        <b id="lineInfo">F MINOR · 4 BARS</b>
+        <button class="primary" id="newKnokk">NEW KNOKK</button>
+        <button class="ghost" id="toRoll">EDIT IN PIANO ROLL</button>
+      </div>
+
+      <div class="card">
+        <span class="k">TEMPO LESSON</span>
+        <p class="lesson" id="lesson">HIP HOP USUALLY RUNS 85-100 BPM · NOW 92</p>
+      </div>
+
+      <div class="card">
+        <span class="k">ON THE CAR</span>
+        <p class="lesson">Trunk opens the 808 bank. Lid opens the themes. Door panel opens the deck. Tail lights play. Hood writes a new line.</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="deck">
+    <div class="knobs" id="knobs"></div>
+    <div class="rollwrap">
+      <div class="rollhead"><span>KNOKKIN' LINE</span><span id="rollKey">F MINOR · 4 BARS</span></div>
+      <div class="roll" id="roll"></div>
+    </div>
+    <div class="readouts">
+      <div><span>TAIL</span><b>100%</b></div>
+      <div><span>VOLUME</span><b>0.0 dB</b></div>
+      <div><span>WEARING</span><b id="wearing">Redline</b></div>
+    </div>
+  </footer>
+
+  <!-- ============ 808 BANK ============ -->
+  <div class="sheet" id="bank">
+    <div class="sheetTop">
+      <b>808 BANK</b>
+      <div class="pills"><span>808s · 40</span><span>BASS · 40</span><span>YOURS · 0</span></div>
+      <button class="x" data-close>ESC</button>
+    </div>
+    <div class="bankWrap">
+      <div class="bankGrid" id="bankGrid"></div>
+      <aside class="bankSide">
+        <div class="bpPhoto"><img id="bpImg" src="assets/doors.jpg" alt=""></div>
+        <b id="bpName">Boulder</b>
+        <span id="bpMeta">F1 · 43.7 HZ · 1.8 S</span>
+        <canvas id="bpScope" width="260" height="48"></canvas>
+        <div class="bpMeta">
+          <div><span>ROOT</span><b id="bpRoot">F1</b></div>
+          <div><span>LENGTH</span><b id="bpLen">1.8 S</b></div>
+          <div><span>TAIL</span><b>100%</b></div>
+        </div>
+        <button class="primary" id="bpWear">WEAR IT</button>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ============ THEMES ============ -->
+  <div class="sheet" id="themes">
+    <div class="sheetTop">
+      <b>THEME BANK</b>
+      <div class="cats" id="cats"></div>
+      <button class="x" data-close>ESC</button>
+    </div>
+    <div class="themeGrid" id="themeGrid"></div>
+    <div class="sheetFoot"><span id="tFoot">158 SKINS</span><button id="tRandom">RANDOM</button></div>
+  </div>
+
+  <!-- ============ DECK ============ -->
+  <div class="sheet" id="deck">
+    <div class="sheetTop">
+      <b>STEREO DECK</b>
+      <div class="pills"><span>HEAD UNIT</span><span>14 TONE · 9 FX</span></div>
+      <button class="x" data-close>ESC</button>
+    </div>
+    <div class="deckBody">
+      <div class="head">
+        <div class="lcd">
+          <div class="lcdTop"><span id="lcdGenre">HIP HOP</span><span id="lcdKey">F MINOR</span><span id="lcdLen">4 BARS</span></div>
+          <canvas id="spectrum" width="520" height="86"></canvas>
+        </div>
+        <div class="rubber">
+          <button data-len="4">4 BARS</button>
+          <button data-len="8" class="on">8 BARS</button>
+          <button id="legato">LEGATO</button>
+          <button id="filter">FILTER</button>
+          <button class="gen" id="genLine">GENERATE LINE</button>
+        </div>
+      </div>
+      <div class="tone">
+        <span class="k">TONE</span>
+        <div class="toneKnobs" id="toneKnobs"></div>
+      </div>
+      <div class="fx">
+        <span class="k">FX RACK</span>
+        <div class="fxRow" id="fxRow"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="js/knokkin-themes.js?v=44"></script>
+<script src="js/knokkin-scenes.js?v=44"></script>
+<script src="js/knokkin.js?v=48"></script>
+</body>
+</html>

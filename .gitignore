@@ -1,0 +1,15 @@
+# build output
+app/bin/
+app/obj/
+app/dist/
+
+# screenshots and captures made while working
+app/shots/
+web/screens/
+web/frames-rain/
+web/frames-snow/
+
+# os and editor
+.DS_Store
+Thumbs.db
+*.log

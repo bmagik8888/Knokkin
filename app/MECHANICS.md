@@ -1,0 +1,399 @@
+# How the original works (and what this rebuild copies)
+
+Source: the original plug-in (a JUCE VST3, version 0.2.2). Its screen is a web page embedded in the
+program (index.html, read as text from the file) and its sound engine is native code, read with Ghidra.
+Everything below is written in our own words and our own code; nothing is pasted.
+
+## Parameters (table at 0x1806126f0, 56 bytes per row: id, name, min, max, default, centre, format)
+
+| id     | shown as | range      | default | format  |
+|--------|----------|------------|---------|---------|
+| train  | Train    | 0..17      | 0       | choice of 18 808 sounds |
+| stops  | Density  | 0..100     | 40      | percent |
+| slide  | Slide    | 0..100     | 0       | percent |
+| tail   | Tail     | 0..100     | 100     | percent (hidden on the face) |
+| drive  | Drive    | 0..100     | 0       | percent |
+| volume | Volume   | -24..+6 dB | 0       | decibels (hidden on the face) |
+| rolls  | Rolls    | 0..100     | 30      | percent |
+
+Face shows ROLLS, SLIDE, [NEW LINE die], DRIVE, DENSITY; the 808 picker top left; SAVE MIDI top right.
+Window: face laid out at 760 x 470, native window 1.5x (uiWidth default 1140, clamp 760..2280; 0x1803a1f40).
+
+## Line writer (the page's "gen" script)
+
+- Grid: 96 ticks per bar (a 16th = 6 ticks). Notes live in MIDI 22..40 (A#0..E2); roots from C1 (24),
+  A#/B may drop to A#0/B0.
+- Loop length snaps to 1, 2, 4 or 8 bars: 2^round(log2(seconds*bpm/240)), max 8.
+- BPM and key are read from the file name ("... 140 BPM F Min.wav") when present.
+- Key: the diatonic set that best covers the chroma (in-set +1, out-of-set -1.4), tonic = relative minor
+  unless the bass clearly lives elsewhere. One triad per beat, scored root 1, third .6, fifth .8, bass 3.5,
+  prior .5; a change costs .3 on a bar line, .6 mid-bar, 1 on beats 2/4 (Viterbi).
+- fast = clamp((bpm-100)/24, 0, 1).
+- Hits per bar target = 1 + 8*(density/100)^2 + 0.9*(1-fast).
+- Roll chance = rolls/100. Slide chance = (slide/100)^2.6, halved under 120 BPM.
+- Phrase of 8 bars: A B A C A B A D. A starts on the one; B sometimes empty, sometimes = A; C is a roll
+  bar on the rolls knob, else B again half the time; D is busier (+2 hits), a roll at rolls*1.5.
+- Template weight: exp(-|hits - target - nudge| / 1.1); a roll template adds 3 to the nudge.
+- Every stop is its chord's root; a roll keeps its pitch; the phrase end may jump an octave (20% chance).
+- Slides: into a change from a stop within an 8th (p*0.7), a pickup an 8th before a change (p*0.5),
+  or between close stops of different pitch (p*0.3).
+- Every stop holds to the next one (wrapping), max 255 ticks.
+- Seeded RNG (mulberry32): same seed + knobs + loop = same line. NEW LINE draws a new seed.
+- MIDI: format 0, 96 PPQ (4 MIDI ticks per grid tick), channel 1, velocity 100, tempo meta; a note into a
+  slide overlaps the next by 2 MIDI ticks, otherwise ends 2 ticks early.
+
+## Engine (render 0x180530410, trigger 0x1805313c0, voice 0x180531670, shaper 0x1805319c0, prepare 0x180530170)
+
+- Samples per tick = sr * 60 / bpm / 24 (bpm defaults to 140 when unknown).
+- Each sample is played pitched: rate = 2^((note - root)/12) * sampleRate/sr, root about 24 (C1)
+  per sound (table 0x1806dea80, 23.96..24.44), cubic (Hermite) interpolation.
+- Two voices: a new stop moves the sounding voice to the second slot (released) and starts fresh.
+- Slide: if the stop is flagged slide and the voice is still above 0.05, the pitch glides instead:
+  per-sample coefficient 1 - exp(-1/(tau*sr)), tau = (slide*0.25/100 + 0.03)/3 s.
+- Release: 1 - exp(-1/(0.006*sr)) per sample (6 ms) once the hold ends; voice dies under 1e-4.
+- Click guard fade 1 ms (sr*0.001 samples).
+- Tail: t = tail/100; if t^8 < 1, tau = 3t^2/(1 - t^8) + 0.06 s, gain *= exp(-1/(tau*sr)) each sample;
+  at 100 the sample plays as recorded.
+- Drive: d = drive/100; pre = 1 + 5d; post = 0.4/pre + 0.6; mix = min(10d, 1).
+  out = (tanh(x*pre)*post - x)*mix + x, tanh computed with first-order anti-aliasing (log cosh).
+- Volume: gain = 10^(volume/20). Parameter changes are smoothed with a 10 ms one-pole.
+- Mono output sums both channels * 0.5.
+
+## Our own content (the original's is the vendor's)
+
+- The 18 808 recordings are replaced with 18 synthesized 808s (sine body with a pitch drop, harmonic
+  "grit", a click), with our own names.
+- Your own 808s: "+ ADD YOUR 808…" in the 808 list, or a WAV dropped on the 808 box, adds it to the list
+  (remembered in %APPDATA%\Subline\my808s.txt; right-click removes it). Each is trimmed of leading silence,
+  levelled to a 0.82 peak and tuned by ear: normalised autocorrelation (25..130 Hz) over 250 ms starting
+  150 ms after its peak, the shortest clear peak within 85% of the best, refined between samples. That
+  pitch becomes its root, so the engine plays the line's notes in tune (same as the original's per-sound
+  root table). Our own feature; the original ships a fixed set of 18.
+- CAPTURE (our own; the original listens to the DAW instead): records what the computer plays (WASAPI
+  loopback of the default output, shared mode, up to 30 s; silence filled in once sound has started), then
+  finds the tempo (onset envelope in 10 ms hops, autocorrelation at 1/2/4 beats over 70..180 BPM, folded into
+  85..170), the beat grid (comb over phases), and the bar line (of the four beats, the one where the heard
+  chords change most), and analyses from there as a loop. Tested on made-up recordings starting mid-bar:
+  120 and 140 BPM found, bar lines within 15 ms.
+- The learned rhythm templates are replaced with our own small set of one-bar rhythms in the same
+  shape (role 1/2/4, roll or not, hit list).
+- Bar locks: a locked bar keeps its notes through NEW LINE and through knob rewrites (the original's face has a
+  padlock under every bar; index.html drawMap/locks). Our padlocks sit at each bar's top right.
+- The standalone app has its own transport (PLAY/STOP, BPM) because there is no DAW.
+
+## Themes (our own; the original ships one look)
+
+- The original has a single dark face: background `#050506`, panel `#0e0f12`, text `#dbdcde`, dim `#94959f`,
+  accent `#ff3030`. Its page carries no theme list (string search finds no "holiday", "cartoon" or theme bank).
+- This rebuild has 160 skins in 13 families: Holidays (24), Cartoon (14), Sports (14), Nature (12), Space (12),
+  Retro (12), Urban (12), Food (10), Elements (10), Studio (11), Music (10), Gaming (8) and Hood Cars (11).
+  Round 7 added 44; the house skin "Redline" (charcoal `#050506`, red `#ff3030`, brass `#e8c48a`) was added
+  after the reference's dark red face and is the first-run look.
+- RANDOM (the die button in the theme bank, or the R key there) wears any skin from the whole bank and turns
+  the bank to its page; SHUFFLE stays inside the family being shown.
+- Each skin is a palette (background, two inks, accent, second accent, light/dark) plus one of 35 quiet
+  backdrop motifs drawn from simple shapes. Text, panels, edges and knobs are derived from the background and
+  accent, so every skin stays legible; light skins switch the deck labels and the page scrim to their light
+  variants. Theme choice is remembered in `%APPDATA%\EightFoldAudio\theme.txt`.
+- No vendor artwork, logo or audio is used; the motifs are plain circles, stars, leaves, waves and so on.
+
+## Name and signature (our own)
+
+- The app is now called OBSIDIAN by EightFold Audio. The 8FA badge is drawn from lines: a hexagon in the
+  theme's two accents, an 8 made of two stacked rings, F and A as strokes, and an underline. It sits left of
+  the name in the header and is the window icon. The skin formerly called "OCHO Signature" is "8FA Signature"
+  (a saved choice under the old name is carried over).
+
+## Piano roll (our own; the original has none)
+
+- The original's binary has no editing tools: a search for quantize, velocity, legato, arpeggio and snap finds
+  only library text (JPEG quantization, JUCE MIDI controller names, JUCE sampler velocity ranges;
+  evidence ev_c8f2294d...). Every rule below is our design, in the manner of a DAW piano roll.
+- Notes: start and length on the 96-tick bar, pitch C0..C8 (12..108), velocity 1..127, pan -100..100,
+  fine pitch -100..100 cents, slide, mute, one of 16 colours. Chords are allowed.
+- Playback: the lowest note of each stack is the 808 line (glide and slides as before); the other notes play on
+  7 chord voices at 0.8 gain. Each note stops at its own length (release as set on the Dragon page). Pan is
+  applied per voice (gain min(1, 1-pan) left, min(1, 1+pan) right); fine pitch adds cents to the note.
+- Tools: draw (P), paint (B), select (E), slice (C), erase (D), mute (T). Right-click erases with any tool.
+  Shift-click toggles a slide; Ctrl-click adds to the selection; the right edge of a note resizes it; ALT
+  turns snap off while held. New notes take the last length used (default a 1/16).
+- Snap: none, 1/32, 1/16 triplet, 1/16, 1/8 triplet, 1/8, 1/4, 1/2, bar (3, 4, 6, 8, 12, 24, 48, 96 ticks).
+- Chord stamps: off, octave, power, major, minor, sus2, sus4, dim, aug, maj7, min7, dom7, min9, add9.
+- Operations (on the selection, or every note when none is selected): quantize (start and end to the snap),
+  chop (into snap-length pieces), glue (same pitch, touching or overlapping), legato (each note to the next
+  start; the last to its bar's end), arpeggiate (a stack becomes upward steps of one snap), strum (stack offset
+  2 ticks per note, ends kept), flip in time, flip in pitch, humanize (velocity ±16, timing ±1 tick),
+  to key (out-of-key notes down a semitone), duplicate (after itself, rounded up to a beat), slide on/off,
+  halve and double length, select all, clear, new line.
+- Keys: Delete, Ctrl+A, Ctrl+D, Ctrl+C/X/V (paste at the pointer), Ctrl+B duplicate, Ctrl+Q quantize,
+  Ctrl+L legato, Ctrl+G glue, Ctrl+U chop, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, arrows transpose
+  (Shift/Ctrl for an octave) and nudge (Shift for a bar), S slide, M mute, +/- zoom.
+- Lane under the grid: velocity, pan or fine pitch; drag to draw values, right-click resets. Wheel scrolls,
+  Shift+wheel scrolls in time, Ctrl+wheel zooms time, Ctrl+Shift+wheel zooms rows, Alt+wheel sets velocity.
+  The ruler starts playback from where you click. KEY ROWS lights the key's notes; CHORDS lights the loop's
+  chord tones beat by beat.
+- MIDI export from an edited line writes every unmuted note with its own length and velocity.
+- Scale chooser (round 8, our own list from common theory; the person asked for "all the scales in FL Studio";
+  FL Studio itself was not available to study here, so the list is the usual DAW scale-highlighting set and is
+  marked estimated): chromatic, major, minor, harmonic minor, melodic minor, major/minor pentatonic, blues,
+  major blues, dorian, phrygian, lydian, mixolydian, locrian, phrygian dominant, whole tone, diminished (W-H and
+  H-W), major and dominant bebop, arabic, hungarian minor, neapolitan major/minor, enigmatic, persian,
+  in sen, hirajoshi, egyptian, spanish 8-tone (30). Any of 12 roots; default follows the loop's key.
+- The scale lights its rows and keys (root strongest, out-of-scale rows dimmed). IN SCALE moves drawn, painted,
+  stamped and dragged notes to the nearest scale note (ties go down); arrow keys then step by scale degree
+  (Shift/Ctrl still move an octave). TO SCALE moves existing notes to the nearest scale note.
+
+## Sounds (round 8)
+
+- The list is split into tabs: 808s (40: the 24 before plus 16 new), BASS (32: synths, subs and plucks, 16 new)
+  and YOURS (the person's WAVs). The arrows and the wheel step only through sounds of the same kind; the header
+  shows which list and the position, e.g. "808s · 3 OF 40". All stock sounds are synthesized here from numbers.
+
+## Trunk car (round 9, our own drawing)
+
+- The deck's centre is no longer the die: an original vector drawing of a lifted full-size sedan seen from the
+  rear three-quarters, trunk popped with two subwoofers, tweeters and a neon-lit lid carrying two 6x9s and the
+  8FA mark. Click the car for a NEW LINE (what the die did). The paint is the skin's accent as candy paint.
+- The subs push out with the engine's output level (Engine.Meter: peak follower, ~150 ms fall); tail lights,
+  trunk light and neon brighten with it; the body rocks up to 1.4 units; the rims spin while it plays.
+- BODY cycles the street styles this look comes from: BOX (square full-size), BUBBLE (rounded 90s), DONK (early
+  70s, long hood, big chrome), GLASSHOUSE (tall roof, big glass), SLAB (candy, pop trunk, wire "elbow" rims that
+  poke out). RIMS cycles 22, 24, 26, 28 and 30 inches; bigger rims lift the body. Default BOX on 28s; the choice
+  is kept in %APPDATA%\EightFoldAudio\car.txt. A "Hood Cars" skin family (10) joins the theme bank.
+- The Bass Dragon page is renamed BASS DESIGNER (header button DESIGNER): the left side is the LINE WRITER, the
+  right the TONE SHAPER, then the FX RACK; the DRAGON knob is now GROWL (same engine stage). The TONE SHAPER
+  exposes the full four-stage amp envelope: ATTACK 0..200 ms (default 0), DECAY 1..2000 ms (default 300),
+  SUSTAIN 0..100 % (default 100) and RELEASE 1..400 ms (default 6, the original's release). Decay and sustain
+  feed the same amp stage as the engine's existing decay/sustain coefficients (Engine.cs). These four values
+  are settings from the person's Bass Dragon screens, not measurements of Bayse.
+
+## Rendered car and new face (round 10, our own)
+
+- The main face now follows the layout of the person's other mock-up: the car large across the top (a studio
+  photo look), a control strip below with the four knobs, the line with bar locks, NEW LINE, EDIT IN PIANO ROLL
+  and an 808 scope (the loaded sound's first 120 ms and its root frequency).
+- The car is rendered in 3D by our own small ray-marcher (CarRender.cs): rounded solids for body, cabin,
+  wheel arches, trunk well, open lid (68 degrees), sub box, bumpers, frame and axles, wheels with tyres, lips,
+  spokes and caps per rim design; a soft key light with soft shadows, contact shadows, ambient occlusion, a
+  cyclorama backdrop tinted by the skin, and clear-coat paint, chrome, tinted glass and rubber materials. Two
+  samples per pixel, a filmic curve and gamma. It renders on a background thread (about 2-3 s) when the body,
+  rims, skin or window size change; sub cones, lid neon, 6x9s, tail-light glow and the plate are drawn over it
+  each frame through the same camera so they pump with the 808.
+- Bodies: BOX, BUBBLE, DONK, GLASSHOUSE, SLAB and VIC (a late-90s full-size sedan in the Crown Victoria mould:
+  round body, big rear glass, body-colour bumpers, full-width tail lamp). The model name is not printed in the app.
+
+## The car is the plugin (round 11, our own)
+
+- The car fills the top of the window; a glass panel with the knobs, the line, NEW LINE and EDIT overlaps its
+  bottom, and a row under it shows the line's notes with their frequencies (A4 = 440 Hz, equal temperament),
+  an 808 scope and the skin being worn (after the layout in the person's other mock-up).
+- The car's parts are controls (a ring and a label on each part): the subs open the 808 BANK, the lid opens the
+  THEMES, the open door's speaker panel opens the DESIGNER, the near rear wheel changes the RIMS, the side
+  changes the BODY, the tail lights PLAY/STOP, the hood writes a NEW LINE. The lid's underside is an LED screen
+  that plays the line with a playhead; the door panel has two mids and a tweeter that move with the 808.
+- More real: the driver's door is open on its front hinge (66 degrees) and the cabin is hollow, with seats, dash
+  and steering wheel; the floor is polished and reflects the car; the trunk has white LEDs and a coloured wash.
+  A rough render shows in a moment and the finished one replaces it (about 10 s, then cached).
+- The 808 bank is a full page with a card (the car, the sound's root, frequency and length, its scope) and WEAR
+  IT; clicking a sound plays it. The theme bank's cards show the car rendered in each skin's paint. The designer,
+  themes and pickers have the car dimmed behind them.
+
+## Bass Dragon study (a different Unison Audio plug-in, not part of Bayse)
+
+- The original binary contains no "unison" or "dragon" text and its engine has exactly two sample voices
+  (functions 0x180531670 and 0x180530410, already documented above). Bass Dragon is therefore treated as a
+  separate product whose feature list is read from the 42 supplied sales-page and UI screenshots, and
+  re-implemented here in our own code. No vendor audio, presets or graphics are copied.
+- Feature list from the pages: 30 genre families plus a fusion setting; a key; a 4- or 8-bar line; one-button
+  generation; legato/glide; FM; a resonant filter; amplitude ADSR; swing; and a nine-slot FX rack.
+- Genre table (our own numbers, 31 rows): each genre carries a four-bar degree progression, its chord
+  qualities, a density multiplier, a roll multiplier, a slide multiplier, a swing default and an optional
+  register offset. The writer multiplies its target hits, roll chance and slide chance by these, and
+  GENERATE writes a stock progression in the chosen key and length.
+- Unison stack (our own): 1 to 8 copies of the sample per note, spread evenly from -detune/2 to +detune/2
+  cents, each panned across a stereo arc by the spread amount, gain scaled by 1/sqrt(n) and a level trim
+  (0.6 + 0.4*level/100). Unison = 1 is exactly the original's single read head per voice.
+- Dragon stage (our own): a sub-octave sine under the voice, a slow 18..62 Hz growl oscillator driven by the
+  DRAGON knob, and a tanh fold with gain 1 + 2.4*dragon/100; the folded signal is mixed back 60% at full
+  dragon. Values are settings, not measurements of the vendor plug-in.
+
+## The photographic stage (round 13)
+
+- Source: the person's own OX8 design hand-off in `C:\Users\BMagix\CraftAnything\VSTs\Knokkin'\web` — `OX8-BRIEF.md`
+  section 2 and its renders (`assets/doors.jpg`, `assets/cars/*.jpg`, `assets/candy.jpg`, `assets/hero.jpg`),
+  all 1568 x 672. The brief says the stage is "a real render, not vector art"; those renders are copied into
+  `app/assets/` (the app's own build output) and used as the car. No vendor (Cymatics) image is used.
+- Nine bodies share the same pose/hardware and differ by paint: BOX SEDAN (own hue 178), BOAT TAIL 16,
+  FASTBACK 288, MUSCLE SEDAN 356, CONVERTIBLE 76, WIDEBODY 52, DONK 316, WAGON 34, TRUCK 190. A skin wears the
+  body whose own hue is nearest its paint hue (circular distance); paints with saturation under 0.22 keep the
+  BOX SEDAN. Candy/cartoon skins wear `candy.jpg`. (brief section 2)
+- Grading a photograph (brief section 2): `shift = clamp(((paintHue - bodyHue + 540) mod 360) - 180, -42, 42)`;
+  saturation and brightness follow the paint's HSL. This rebuild applies `sat = 0.72 + 0.55*paintSat`,
+  `bri = 0.98 + 0.26*paintLight` and contrast 1.14 (the brief's 0.62+0.72/0.66+0.62/1.18 are tuned for its
+  CSS stack; these are adapted, hence estimated), turns only the hue in HSL, and caches the result per body,
+  paint and size. The PAINT control adds a manual -60..60 degree turn on top (our addition, estimated).
+- Layout: the photograph is fitted whole and centred in the 746 x 300 stage under the header, with the glass
+  deck overlapping its bottom edge (brief section 1). The car's parts keep their roles as controls, anchored by
+  fractions measured on `doors.jpg`: subs .29/.455, lid .175/.255, door pod .775/.63, rear wheel .60/.80,
+  body .46/.385, tail .335/.53, front .93/.60. Those fractions are ours (estimated) since the renders share
+  one framing.
+- Only the parts that must move are drawn over the photo: two soft accent glows on the sub cones and a red bloom
+  on the tail lamps, both scaled by the 808 level (0.05..0.22 alpha). No flat speaker artwork is overlaid, so the
+  photograph stays photographic.
+- The sheets (themes, designer, banks) sit over `hero.jpg`, the night-street render of the same car, graded to
+  the skin and dimmed 78%. Theme cards and the 808 card grade a small copy of the render, which is why a page of
+  24 cards paints without a stall. All of these numbers are in mechanics.json under the `stage` group.
+
+## Scenes, the cut-out car and the trunk rattle (round 14)
+
+- The person asked for a different background behind the car per skin ("the hood, the club, Walmart, driving on
+  the road") and for the trunk to rattle while the 808 plays. Unity and Unreal are not installed on this
+  machine (`C:\Program Files\Unity` and `C:\Program Files\Epic Games` do not exist), so the scenes are drawn by
+  the app with GDI+ from gradients, silhouettes and lights; no shop logo, brand art or vendor image is used.
+- Five scenes (`app/Scenes.cs`): THE HOOD (a block at dusk: houses, porch lights, lamps, trees, puddles), THE
+  CLUB (beams, speaker stacks, a floor crowd and close silhouettes at the lens), WALMART LOT (a generic
+  big-box facade with a cool lit sign band, window bays, poles, parking lines and far cars), THE ROAD (a sunset
+  highway: hills, treeline, poles, lane lines, speed streaks) and STUDIO (the clean backdrop the car was shot
+  in). A skin picks its scene by family: Hood Cars and most Urban skins the hood, Music/Gaming the club,
+  Sports/Food and store-like Urban skins the lot, Retro/Nature/Space the road, Cartoon/Elements/Studio the
+  studio, Holidays the hood. A pick made with the SCENE control is remembered per skin in
+  `%APPDATA%\EightFoldAudio\scenes.txt` (our design).
+- The car leaves its studio backdrop: `Stage.MaskOf` walks in from every border of the 1568x672 render and
+  removes the smooth teal gradient it can reach with a colour-continuity threshold of 10 (sum of absolute RGB
+  steps), then a disk-3 opening (one erode and one dilate) rubs off the floor reflection wisps and only the
+  largest 4-connected piece is kept; that mask is cached per file. `Stage.CarCut` draws the car, scales the
+  mask with the same cover transform, feathers the alpha and re-paints the body: where a pixel's own hue is within
+  about 70 degrees of the render's paint hue (and it has some colour) it turns toward the skin's hue, so a teal
+  render can wear red paint while its tan interior, chrome and glass keep their own colour; for colourless skins
+  the old silver grade is kept. A scene cast is then mixed in the shadows (hood warm 22%, club magenta 30%, lot
+  cool 20%, road amber 26%; studio none). The mask, the paint weighting and the cast are our design, estimated
+  from the renders.
+- `Hero` paints the scene first, then the car over it at 90% of the stage height (leaving a strip of ground
+  under the tyres) and 1.2% down from the top; the scene carries the contact shadow under the car, so the car
+  sits on the ground rather than floating.
+- Trunk rattle: while the engine plays (`Level` = engine meter, or 0.6 while a screenshot is drawn) the car is
+  drawn in 40 horizontal bands. Band displacement is `0.0046*stageWidth*(0.35+level)` scaled by a rear weight
+  (1.25 - 0.9*row, clamped 0.30..1), so the rear/lid area moves most; a ghost of the trunk-lid rectangle
+  (x .10..0.43, y .00..0.34 of the car, alpha 0.38) swings by 2.1x that amount, and rattle arcs plus dust
+  specks leave the seal (alpha 0.10..0.38 with level). The amount is our design, tuned so the car still reads
+  as a photograph in a still frame.
+- Scene life: THE ROAD and THE HOOD draw a tail-light bloom; THE CLUB adds dark head/shoulder silhouettes along
+  the bottom edge in front of the car, swaying with the level. The scene chip at the stage's top right cycles
+  the five scenes and writes the skin's pick.
+- NEW LINE and GENERATE now roll the four knobs (ROLLS 18..76% x genre roll, SLIDE 0..46% x genre slide, DRIVE
+  0..58% x (0.55 + 0.55 x genre density), DENSITY 16..70% x genre density) unless that knob's padlock is on;
+  locked knobs keep their value and the line is then rewritten from the new values. Padlock state is saved in
+  `%APPDATA%\EightFoldAudio\knoblocks.txt`. Ranges and biases are our design (estimated).
+
+## Window size and a grounded car (round 15, our own)
+
+Bayse's own editor size isn't one of the seven parameters at 0x1806126f0. This sizing is our own design (estimated).
+
+- The face is laid out at 760 x 470 and drawn at any window size (it scales evenly and centres).
+- The SIZE chip at the top right steps through 60, 75, 90, 100, 115, 130, 150, 175, 200 and 250 %. Left-click or + makes it bigger; right-click or − makes it smaller. Ctrl + / Ctrl − / Ctrl 0 (100 %) do the same. Any edge or the corner grip sizes it freely. The window never gets smaller than 60 % or bigger than the screen. The last size and position are kept in %APPDATA%\EightFoldAudio\size.txt.
+- Car cut-out: the backdrop walk used to eat black tyres where they met the floor shadow. After the car piece is chosen, it grows back into near-black, colourless pixels ("rubber": brightest channel < 78, channel spread < 15) in the lower 55 % of the photo. Pixels within 3 % of the photo height of the car become solid tyre. Pixels out to 6 % become a soft black floor shadow (quadratic fade, 80 % at most, box-blurred by h/70), painted black rather than with the studio floor.
+- A contact shadow follows the car's lowest pixel in each column: a wide pool under the body, plus dark blots where a column is the lowest point of its neighbourhood (tyres, bumper corners). It tightens by up to 8 % with the bass level.
+
+## KNOKKIN', one car and street per skin, trunk-only knock, the stereo deck (round 16, the person's requests)
+
+None of these come from Bayse (its seven parameters at 0x1806126f0 hold no skins or cars); all are our own design.
+
+- Name: the plugin is KNOKKIN' (badge, title, deck faceplate, line label, program title).
+- Car per skin: the candidate bodies are those whose own paint lies within 75 degrees of the skin's accent hue (every body for a grey or black skin). A hash of the skin's name picks one, so skins of the same colour still drive different cars. Choosing a skin resets the BODY and PAINT overrides, and the theme cards show the same car. Fixed along the way: a thumbnail used to dispose the shared car photo, which made later stage renders fail silently, so the old car stayed on screen. A failed render now retries, and the name and trunk controls follow the car actually on screen.
+- Background per skin and car: hash(skin | car) mirrors the street or not, and sets its mood (clear night, blue hour, golden hour, rain, fog or neon), a sky hue (46/255 over the top 62 %) and 3–6 lights of its own. Hood Cars, Music and Studio skins keep their family's street; the rest pick the hood, the club, the Walmart lot or the road from hash(skin) % 4. A street you pick with SCENE is still remembered per skin.
+- Knock and rattle: the body is drawn still. Only each car's trunk rectangle (read off its photo; the truck's bed is on the right) is redrawn as 14 x 12 tiles over it. A smooth field moves each tile: sin(pi u) x sin(pi v^0.75), zero at the trunk's edges, x1.6 on the lid. Amplitude is 0.0055 x stage width x (0.25 + level), with a knock term level^1.5 x sin(19t).
+- Random buttons: a die between the 808 picker and the 8FA badge picks any 808 except the current one. A THEME die on the car stage, beside SCENE, picks any skin from the whole bank.
+- STEREO DECK (it used to be BASS DESIGNER; the header button is DECK): a car head unit with a chrome bezel, brushed faceplate, screws, disc slot and REL button. A glass LCD shows the genre (tap it), the key (tap it), the length and a 24-band spectrum following the 808 level. Rubber LED buttons cover 4/8 bars, legato and filter, plus a lit GENERATE LINE. The 14 tone knobs sit on the right, the 9 effects are the numbered preset buttons, and AUX/USB ports are decoration.
+
+## West Coast and more genres, everything in scale, Donk/Reese/Sub sounds, the capture ear, pattern modes (round 17)
+
+All of these are our own design, built from the person's requests and from the features listed on 808 Finder 2's page in their pictures. That page's code, art and names were not used.
+
+- **Genres:** West Coast (i–iv–bVII–bVI minor, bouncy, long slides, few rolls, swing 20), Rage, Plugg, Detroit and Boom Bap. That makes 35 families plus Fusion.
+- **Everything in scale:** written lines, lines heard in a capture or loop, imported MIDI, and both MIDI and WAV exports land on the nearest note of the current scale (the piano roll's scale, or the loop's key), ties going down. IN SCALE in the piano roll starts on. The self-test exports every genre and reads the files back: 371 notes, 0 outside F minor.
+- **MIDI import:** LOAD and drag-and-drop accept .mid files (format 0/1, any channel, the file's tempo when there is no loop audio). Notes fold into the 808 octaves and then onto the scale: F#1, B1, E2 become F1, Bb1, Eb2 in F minor.
+- **Sounds:** DONK (8; a knock with a fast pitch drop and a pitch-tracking ringing band-pass), REESE (8; 2–3 detuned saws, a swept low-pass, drive) and SUBS (8; sine, triangle and soft-clipped, one an octave lower). Each family has its own tab in the bank.
+- **Capture ear** (NeuralNote-style controls, our own DSP detector rather than its trained network): LP (low-pass, default 280 Hz), SENS 60, SPLIT 50, MIN 90 ms, BENDS on. It applies a 2x 2-pole low-pass, decimates by 8, and runs YIN at 28–260 Hz (512-sample windows, hop 64). A note starts when sound begins, on an energy jump (ratio 1.9 − 0.7·split) or on a 3-frame pitch jump (1.3 − 0.7·split semitones). The first 70 ms of a note are ignored for pitch (the 808 punch). A glide without a new hit becomes a slide. Notes are folded into the 808 register and snapped to 1/16. On a rendered demo line it matched 9/9 notes in time and pitch. CAPTURE and LOAD now use the heard bass line (FOLLOW · BASS).
+- **Pattern** (on the stereo deck): CREATIVE (one root note per chord, sliding to nearby roots), COMPLEX (the genre writer), SUB with HOLD, BARS, HALF, BEATS or PUSH (every beat an 8th early). FOLLOW switches between ROOTS and the heard BASS line; SPIN writes a new pattern.
+- **Grid · range · names:** Q OFF, 1/16, 1/8, 1/4 or BAR (default 1/16); 808 range LO/HI (default 22..46); OCT −2..+2; note names FL C5, STD C4 or ABL C3. Each line is finished with the scale, the range, the octave and the grid, in that order.
+
+## The car cut-out, redone (round 18, the person's pictures of bad doors and tyres)
+
+Our own matting, in Matte.cs:
+1. Walk the backdrop in from the borders (colour steps < 10).
+2. Model the empty studio: average the backdrop in 16-px cells, then fill the car's cells by 400 rounds of neighbour averaging.
+3. Holes: patches of ≥ 350 px inside the outline that are within 20 (teal cars 17) of that model are removed: door gaps, open windows, the convertible's cabin.
+4. Ground: every photo's three visible tyres are measured as ellipses (Stage.Bodies Wheels, photo pixels). Below the line through the tyre bottoms, everything except the tyres is removed. Two sill lines remove the floor under the doors (near tyre shoulder to the front tyre at 45 % of its height) and under the trunk (near to rear at 10 %). Dark or teal floor is also removed upward from the ground line, up to 140 px.
+5. Tyres are kept whole, except light or teal floor caught in the outer 12 % of an ellipse's lower half.
+6. Keep the largest piece and fill pin-holes under 350 px. Pull the outline in by 1 px, soften it with a 3x3 average, and take out cyan spill at 85 % in a 4-px edge band and at 50 % elsewhere (not on the teal cars).
+
+Car choice: the two teal cars (Box Sedan, Truck) were shot against a wall of their own colour, which shows through their glass. They only wear teal skins (within 35 degrees of their hue), so their glass never turns another colour. The --mattes option writes every car's cut-out over a flat card for checking. The --cutouts <dir> option writes the same cut-outs as transparent PNGs, 840 px wide, which the web mockup hangs over its street. The page shows the car about 700 to 800 px wide, so 840 is enough to stay sharp and the whole set is about 2 MB instead of 8 at full size.
+
+
+## Round 20 - the person's changes
+
+Bayse has no genres, themes or scenes of its own (finding fnd_2), so everything here is our own and marked estimated.
+
+- **Empty line at start.** The plug-in opens with no notes so CAPTURE can come first; KNOKK, LOAD, CAPTURE or GENERATE fill it.
+- **KNOKK** replaces NEW LINE everywhere (front button, the car's hotspot, the piano roll). **KNOKK BANK** replaces 808 BANK; picking a sound or WEAR IT keeps the bank open, only ESC returns to the front.
+- **Genre on the front**: name + usual BPM range (opens the genre page), a die (random genre) and a lock (the die leaves a locked genre alone). The genre page keeps you on it after a pick and shows the genre's tempo lesson.
+- **Genre tempo** (`Gen.Tempos`): picking a genre with no loop of your own sets the tempo to its typical BPM; with a captured or loaded loop the loop's tempo stays and the status says whether it fits, works half-time or double-time, or sits outside the range. Ranges are common production conventions:
+
+| Genre | BPM range | starts at |
+|---|---|---|
+| Hip Hop | 85-100 | 92 |
+| West Coast | 88-100 | 94 |
+| Trap | 130-150 | 140 |
+| Drill | 138-145 | 142 |
+| Phonk | 125-145 | 135 |
+| R&B | 60-90 | 75 |
+| Pop | 100-130 | 118 |
+| House | 118-128 | 124 |
+| Tech House | 124-128 | 126 |
+| Techno | 125-140 | 132 |
+| Trance | 135-142 | 138 |
+| Drum & Bass | 170-176 | 174 |
+| Dubstep | 138-142 | 140 |
+| Future Bass | 130-160 | 150 |
+| Jersey Club | 130-145 | 140 |
+| Garage | 130-136 | 132 |
+| Grime | 138-142 | 140 |
+| Afrobeats | 95-115 | 105 |
+| Dancehall | 90-110 | 100 |
+| Reggaeton | 88-100 | 95 |
+| Latin | 90-120 | 100 |
+| Funk | 100-120 | 110 |
+| Disco | 110-125 | 120 |
+| Soul | 70-100 | 85 |
+| Gospel | 70-100 | 84 |
+| Jazz | 80-140 | 110 |
+| Lo-Fi | 70-90 | 80 |
+| Ambient | 60-90 | 70 |
+| Rock & Metal | 100-160 | 130 |
+| Country | 85-120 | 100 |
+| Synthwave | 80-118 | 100 |
+| Rage | 140-165 | 150 |
+| Plugg | 140-160 | 150 |
+| Detroit | 95-110 | 100 |
+| Boom Bap | 85-95 | 90 |
+| ??? Fusion | 80-170 | 128 |
+
+- **Scenes belong to themes** (`Streets.For`): no scene control any more. Each theme parks its car outside at night in a place read from its name (downtown storefronts, the hood, a palm boulevard, a stadium street, a store lot, the open road with a roadside stop) with its own weather and decorations, drawn in the style of the person's two street photos: wet asphalt with long light streaks, storefront glow, kerb lamps with light cones, haze, a little depth of field, bloom and a teal/warm grade.
+- **Seeing the weather move:** `Subline.exe --frames <dir> --theme <n>` draws the face at the times in `--at` (default `0,0.5,1` seconds), writes `frame-0.00s.png`, `frame-0.50s.png` and `frame-1.00s.png`, and exits. The face is frozen at each time, so three frames show the drops in three places.
+- **What a frame costs:** the real window (826 x 653 on this screen) paints one frame in about 20 ms; before the profiling pass below it was 25 to 26 ms. The parts, from `KNOKKIN_TIMING=1`: the strip under the car 6.2 ms, the faint sheen over the face 4.8, the stage's own text and hotspots 3.4, the stage's backdrop and car 2.6, the stage vignette and fade 1.1, the weather 0.8. The offscreen `--screenshot` window is a different story: it costs 90 ms a frame, because the first picture copied into a hidden window stalls for about 39 ms, and that stall does not happen in a window a person can see. Three things were drawn again every frame and are now drawn once at the window's size and copied: the stage vignette and the fade to the panel (7 to 8 ms), the sheen over the face (one to two), and the street and car layers (already cached). `--runtiming <file.txt> --seconds 5` shows the real window for a few seconds and writes how long each painted frame took; `KNOKKIN_TIMING=1` also records the parts of one steady frame.
+- **What the weather costs:** measured at the largest stage (1119 x 450), one weather layer takes about 1.9 ms for snow, 2.2 ms for rain, 2.4 ms for fog and 1.0 ms for a clear night, over three runs of 200 frames each. Two full-stage gradient fills and a large glow ellipse were removed to get there; before those changes snow and rain cost 9.7 and 12.1 ms. In the real face at 1860 x 1061 the snow layer adds about 5 ms to a frame, rain under 1 ms. The drops are drawn without anti-aliasing, and the haze on the road is three flat bands tinted with the theme colour instead of a big ellipse, because a flat ellipse shows its own curved edge on the street. `--weathertime <file.txt>` repeats the measurement; `KNOKKIN_NOWEATHER=1` draws the stage without the layer, to compare.
+- **The weather moves on the stage** (`SceneLife.cs`): snow falls in three depths and is carried by a gusting wind, rain falls as long streaks with fast near drops and slow far ones, fine drizzle fills the air, rings spread where the rain lands, fog slides past in bands, and a mist lies on the road. The 808 level pushes the gust and the fall speed up, so the weather answers the bass. Every drop is placed from its index and the clock, so nothing is stored and a frame costs the same at any size. Each drop travels over a span that starts and ends off the stage, so drops and fog bands enter and leave off screen and never pop in at an edge. A theme whose photograph carries its own weather (the 24 Holidays, `Backdrops.HasOwnWeather`) gets no moving layer, so the picture's own snow or rain is the only weather on the stage. WET is the exception: a wet street photo has no falling rain in it, so light rain draws over it.
+- **The stage shows that theme's exported photograph** (`Backdrops.cs`): the 158 streets exported from the KNOKKIN' mockup sit in `app/assets/scenes/export/` with `manifest.csv`, which gives each theme's file, place and weather. The picture is cropped to the stage's shape (never stretched) and the line under the car's name reads the place from the same manifest. A theme with no photograph falls back to the drawn street above, so the stage never goes empty. To change a match, re-export in the mockup and run `app\add-themes.cmd` (`-Build` also rebuilds); it copies the set, deletes files that are no longer in it, and reports any theme with no picture. `app\THEMES.md` has the details. The build copies those files to the output folder.
+
+
+## Round 22 - length, whole MIDI files, Neural Note, bigger bank
+
+- **Length**: a new session starts on **8 bars**. BARS on the front (click longer, right-click shorter, or the wheel) and SHORTER / LONGER on the deck step through 1, 2, 4, 8, 16, 32 and 64 bars; stretching repeats the chords and the line to fill the new bars. Loops read from audio can now be up to 64 bars (was 8).
+- **MIDI files load whole**: every note of the file is kept and the loop grows to the file's length in whole bars (up to 256), instead of cutting it to the current loop.
+- **Neural Note** (from neuralnote.co, studied this round): NeuralNote is a free Apache-2.0 audio-to-MIDI plug-in. v2 runs the MuScriptor model (103M-1.4B parameters, 210 MB-2.7 GB, weights under CC BY-NC 4.0, so not for commercial use); v1 ran Spotify's Basic Pitch. This plug-in ships Basic Pitch (Apache-2.0, 230 KB, assets/neural) and runs it with ONNX Runtime on this computer. Steps and numbers are Basic Pitch's own: 22 050 Hz mono, 43 844-sample windows with 30 frames (7 680 samples) of overlap and 3 840 samples of lead-in, 86 frames/s x 88 keys of note and onset likelihoods, 15 frames trimmed at each window edge, onsets also inferred from 1-2 frame rises, onset peaks above the onset threshold (0.5) start notes that last until the frame likelihood stays under the frame threshold (0.3) for 11 frames, notes of 127.7 ms or less are dropped, then the melodia trick, then frames to seconds with the 0.0018 s alignment. NeuralNote's controls: NOTE SENS = 1 - onset threshold, SPLIT SENS = 1 - frame threshold, MIN NOTE, plus a key RANGE; changing them re-makes the notes without running the network again. KEEP BASS LINE keeps only the lowest note at each moment. USE AS 808 LINE folds the kept notes into the 808 register and the scale (1/32 grid); SAVE MIDI writes the notes as found. Checked: a bounced F-minor demo line (Fm Db Eb Cm) came back as F1, C#1, D#1 notes in 2.3 s for 20.6 s of audio.
+- **Bank**: every section (808s, BASS, DONK, REESE, SUBS) now holds 55 sounds; the new ones use the same recipes with their own settings from a fixed seed.
+
+
+## Round 27 - Baton Rouge
+
+- New genre **Baton Rouge** (Louisiana street rap): progression i, bVI, iv, v (minor, major, minor, minor), density x1.15, rolls x1.35, slides x1.25, swing 4; usual tempo 140-165 BPM, new lines at 150 (half-time bounce). Our own numbers, estimated. The genre page now fits seven rows of genres.
