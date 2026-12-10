@@ -8,13 +8,25 @@ const juce::Colour kBg (0xff050506), kInk (0xff0e0f12), kPanel (0xff121318), kEd
 
 juce::Colour themeAccent (const KnokkinProcessor& p) { return pluginThemes()[(size_t) p.theme()].accent; }
 
-juce::Font font (float size, bool bold = false) { return juce::Font (juce::FontOptions ("Segoe UI", size, bold ? juce::Font::bold : juce::Font::plain)); }
+juce::Font font (float size, bool bold = false)
+{
+   #if JUCE_MAC
+    // macOS has no Segoe UI; Helvetica Neue runs wider, so it is set a little smaller to keep every label on one line
+    return juce::Font (juce::FontOptions ("Helvetica Neue", size * 0.9f, bold ? juce::Font::bold : juce::Font::plain));
+   #else
+    return juce::Font (juce::FontOptions ("Segoe UI", size, bold ? juce::Font::bold : juce::Font::plain));
+   #endif
+}
 
 void spaced (juce::Graphics& g, const juce::String& s, juce::Rectangle<float> r, float size, bool bold, juce::Colour c, juce::Justification j)
 {
     g.setColour (c);
     juce::AttributedString a; a.setJustification (j);
+       #if JUCE_MAC
+    a.append (s, font (size, bold).withExtraKerningFactor (0.06f), c);
+   #else
     a.append (s, font (size, bold).withExtraKerningFactor (0.12f), c);
+   #endif
     a.draw (g, r);
 }
 }
@@ -123,7 +135,7 @@ void LineView::paint (juce::Graphics& g)
         spaced (g, "EMPTY - PRESS KNOKK, CLICK HERE TO DRAW STOPS, OR PLAY YOUR DAW", area, 11, false, kDim, juce::Justification::centred);
         return;
     }
-    spaced (g, "CLICK: ADD / REMOVE   DRAG: MOVE   RIGHT: SLIDE", { r.getX() + 104, r.getY() + 6, 200, 14 }, 7.5f, false, kDim.withAlpha (0.8f), juce::Justification::left);
+    spaced (g, "CLICK ADD/REMOVE  DRAG MOVE  RIGHT SLIDE", { r.getX() + 104, r.getY() + 6, 200, 14 }, 7.5f, false, kDim.withAlpha (0.8f), juce::Justification::left);
     juce::Path rail, slides;
     int prev = -1;
     for (int t = 0; t < ln->ticks; ++t)
@@ -475,7 +487,7 @@ void KnokkinEditor::paint (juce::Graphics& g)
         int col = i % 3, row = i / 3;
         spaced (g, labels[i], { 24.0f + col * 86, 492.0f + row * 104, 80, 14 }, 10, true, kDim, juce::Justification::centred);
     }
-    spaced (g, juce::String ("PLAYS IN TIME WITH YOUR DAW  -  ") + (proc.isRunning() ? "RUNNING AT " + juce::String ((int) std::round (bpm)) + " BPM" : "STOPPED"),
+    spaced (g, juce::String ("IN TIME WITH YOUR DAW  -  ") + (proc.isRunning() ? juce::String ((int) std::round (bpm)) + " BPM" : "STOPPED"),
             { 746, 606, 236, 14 }, 9, false, proc.isRunning() ? kAccent : kDim, juce::Justification::left);
 }
 
