@@ -20,6 +20,22 @@ if(APPLE)
     list(APPEND FORMATS AU)
 endif()
 
+# PRO TOOLS (AAX): built when Avid's AAX SDK is here. The SDK comes with a free Avid developer account
+# (developer.avid.com) and may not be shared, so it is never part of this project: point AAX_SDK_PATH at the unzipped
+# SDK (the folder that holds Interfaces/AAX.h), or unzip it into ThirdParty/aax-sdk. See PRO-TOOLS.md.
+set(AAX_SDK_PATH "$ENV{AAX_SDK_PATH}" CACHE PATH "Avid AAX SDK folder")
+if(NOT AAX_SDK_PATH AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/aax-sdk/Interfaces/AAX.h)
+    set(AAX_SDK_PATH ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/aax-sdk)
+endif()
+if(AAX_SDK_PATH AND EXISTS ${AAX_SDK_PATH}/Interfaces/AAX.h)
+    juce_set_aax_sdk_path(${AAX_SDK_PATH})
+    list(APPEND FORMATS AAX)
+    set(KNOKKIN_AAX ON)
+    message(STATUS "KNOKKIN: building the Pro Tools (AAX) plug-in with the SDK at ${AAX_SDK_PATH}")
+else()
+    message(STATUS "KNOKKIN: no AAX SDK found, so no Pro Tools plug-in (see PRO-TOOLS.md)")
+endif()
+
 juce_add_plugin(KNOKKIN
     COMPANY_NAME "EightFold Audio"
     COMPANY_WEBSITE "https://eightfold.audio"
@@ -35,6 +51,8 @@ juce_add_plugin(KNOKKIN
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     VST3_CATEGORIES Instrument Synth
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
+    AAX_IDENTIFIER audio.eightfold.knokkin
+    AAX_CATEGORY AAX_ePlugInCategory_SWGenerators
     COPY_PLUGIN_AFTER_BUILD FALSE
     FORMATS ${FORMATS})
 
@@ -98,5 +116,44 @@ if(ORT_LIB)
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks/libonnxruntime.dylib"
             COMMAND codesign --force -s - "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks/libonnxruntime.dylib")
+    endif()
+endif()
+
+# Pro Tools: the neural engine inside the .aaxplugin, then (with PACE's signing tool and your PACE account) the signature
+# Pro Tools asks for. Without a signature the plug-in only opens in Pro Tools Developer.
+if(KNOKKIN_AAX)
+    if(ORT_LIB)
+        if(APPLE)
+            add_custom_command(TARGET KNOKKIN_AAX POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AAX>/Frameworks"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AAX>/Frameworks/libonnxruntime.dylib"
+                COMMAND codesign --force -s - "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AAX>/Frameworks/libonnxruntime.dylib")
+        else()
+            add_custom_command(TARGET KNOKKIN_AAX POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_FILE_DIR:KNOKKIN_AAX>/onnxruntime.dll")
+        endif()
+    endif()
+    set(PACE_ACCOUNT "$ENV{PACE_ACCOUNT}" CACHE STRING "PACE (iLok) developer account")
+    set(PACE_WCGUID "$ENV{PACE_WCGUID}" CACHE STRING "PACE wrap configuration GUID for KNOKKIN")
+    set(PACE_SIGN_ID "$ENV{PACE_SIGN_ID}" CACHE STRING "Windows: code-signing certificate; Mac: Developer ID Application")
+    find_program(PACE_WRAPTOOL wraptool PATHS "C:/Program Files (x86)/PACEAntiPiracy/Eden/Fusion/Versions/5/bin" "C:/Program Files/PACE Anti-Piracy/Eden/Fusion/Versions/5/bin" "/Applications/PACEAntiPiracy/Eden/Fusion/Versions/5/bin")
+    if(PACE_WRAPTOOL AND PACE_ACCOUNT AND PACE_WCGUID)
+        if(APPLE)
+            set(AAX_BUNDLE "$<TARGET_BUNDLE_DIR:KNOKKIN_AAX>")
+        else()
+            set(AAX_BUNDLE "$<TARGET_FILE_DIR:KNOKKIN_AAX>/../..")   # KNOKKIN.aaxplugin/Contents/x64/ -> KNOKKIN.aaxplugin
+        endif()
+        set(SIGN_ARGS --verbose --account ${PACE_ACCOUNT} --wcguid ${PACE_WCGUID} --allowsigningservice --dsigharden)
+        if(APPLE)
+            list(APPEND SIGN_ARGS --signid "${PACE_SIGN_ID}")
+        else()
+            list(APPEND SIGN_ARGS --keyfile "${PACE_SIGN_ID}")
+        endif()
+        add_custom_command(TARGET KNOKKIN_AAX POST_BUILD
+            COMMAND "${PACE_WRAPTOOL}" sign ${SIGN_ARGS} --in "${AAX_BUNDLE}" --out "${AAX_BUNDLE}"
+            COMMENT "Signing KNOKKIN.aaxplugin for Pro Tools with PACE")
+        message(STATUS "KNOKKIN: the AAX plug-in will be signed with PACE")
+    else()
+        message(STATUS "KNOKKIN: the AAX plug-in will NOT be signed (needs PACE wraptool, PACE_ACCOUNT and PACE_WCGUID): it opens only in Pro Tools Developer")
     endif()
 endif()
