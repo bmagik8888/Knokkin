@@ -244,92 +244,280 @@ inline std::vector<Sound> buildBank()
     return out;
 }
 
-/// The 808 voice pair of the desktop engine: a new note starts on voice 1 while voice 2 lets the old one ring out;
-/// a slid (overlapping) note glides voice 1 instead. TAIL shortens every note, DRIVE is the original's tanh with
-/// antiderivative anti-aliasing, VOLUME is in dB.
+/// The nine-effect rack of the desktop (Fx.cs), in signal order: Mangle, Destroy, Bitcrush, Phase, Chorus, Flange,
+/// Echo, Space, Verb. Mono in, stereo out, at any sample rate.
+struct FxRack
+{
+    static constexpr int kSlots = 9;
+    static const char* const* names() { static const char* n[kSlots] = { "MANGLE", "DESTROY", "BITCRUSH", "PHASE", "CHORUS", "FLANGE", "ECHO", "SPACE", "VERB" }; return n; }
+    static const std::vector<std::vector<std::pair<const char*, double>>>& paramDefs()
+    {
+        static const std::vector<std::vector<std::pair<const char*, double>>> d = {
+            { { "AMOUNT", .35 }, { "OUTPUT", .7 } }, { { "FOLD", .3 }, { "MIX", .5 } }, { { "BITS", .4 }, { "RATE", .3 }, { "MIX", .6 } },
+            { { "RATE", .25 }, { "DEPTH", .6 }, { "MIX", .5 } }, { { "RATE", .3 }, { "MIX", .4 } }, { { "RATE", .2 }, { "FDBK", .5 }, { "MIX", .4 } },
+            { { "TIME", .5 }, { "FDBK", .35 }, { "MIX", .25 } }, { { "WIDTH", .5 }, { "MIX", .5 } }, { { "SIZE", .5 }, { "COLOR", .5 }, { "MIX", .2 } } };
+        return d;
+    }
+    bool on[kSlots] {};
+    double p[kSlots][3] {};
+    double bpm = 140, sr = 44100;
+
+    void prepare (double rate)
+    {
+        sr = rate;
+        modBuf.assign ((size_t) std::max (4096, (int) (rate * 0.1)), 0.f); modPos = 0;
+        echoL.assign ((size_t) (rate * 2), 0.f); echoR.assign ((size_t) (rate * 2), 0.f); echoPos = 0;
+        haas.assign (4096, 0.f); haasPos = 0;
+        double k = rate / 44100.0;
+        int c[] = { 1116, 1188, 1277, 1356, 1422, 1491 };
+        combsL.clear(); combsR.clear();
+        for (int n : c) { combsL.emplace_back ((int) (n * k)); combsR.emplace_back ((int) ((n + 23) * k)); }
+        apL = { AllPass ((int) (556 * k)), AllPass ((int) (441 * k)) }; apR = { AllPass ((int) (579 * k)), AllPass ((int) (464 * k)) };
+        crushHold = crushCount = phLfo = phFb = chLfo = flLfo = flFb = 0; for (auto& a : ap) a = 0;
+    }
+    bool any() const { for (bool b : on) if (b) return true; return false; }
+
+    void process (double x, double& L, double& R)
+    {
+        auto mix = [] (double dry, double wet, double m) { return dry + (wet - dry) * m; };
+        if (on[0]) { double k = 1 + p[0][0] * 12; x = (std::tanh (k * x + .3 * p[0][0]) - std::tanh (.3 * p[0][0])) / std::tanh (k) * (0.4 + p[0][1]); }
+        if (on[1]) { double g = 1 + p[1][0] * 6, y = x * g; for (int i = 0; i < 4 && std::abs (y) > 1; ++i) y = y > 1 ? 2 - y : -2 - y; x = mix (x, std::clamp (y, -1.0, 1.0) * .8, p[1][1]); }
+        if (on[2])
+        {
+            int hold = 1 + (int) (p[2][1] * 24 * sr / 44100);
+            if (++crushCount >= hold) { crushCount = 0; double levels = std::pow (2, 16 - p[2][0] * 13); crushHold = std::round (x * levels) / levels; }
+            x = mix (x, crushHold, p[2][2]);
+        }
+        if (on[3])
+        {
+            phLfo += 2 * kPi * (0.05 + p[3][0] * 3) / sr;
+            double f = 200 + (1 - std::cos (phLfo)) * .5 * (400 + p[3][1] * 3000);
+            double a = (1 - std::tan (kPi * f / sr)) / (1 + std::tan (kPi * f / sr)), y = x + phFb * .5;
+            for (int i = 0; i < 4; ++i) { double o = a * y + ap[i]; ap[i] = y - a * o; y = o; }
+            phFb = y; x = mix (x, (x + y) * .5, std::min (1.0, p[3][2] * 2));
+        }
+        modBuf[(size_t) modPos] = (float) x;
+        L = R = x;
+        if (on[4])
+        {
+            chLfo += 2 * kPi * (0.1 + p[4][0] * 2) / sr;
+            L = mix (L, modRead (sr * (0.012 + 0.004 * std::sin (chLfo))), p[4][1] * .6); R = mix (R, modRead (sr * (0.014 + 0.004 * std::cos (chLfo))), p[4][1] * .6);
+        }
+        if (on[5])
+        {
+            flLfo += 2 * kPi * (0.05 + p[5][0] * 1.5) / sr;
+            double y = modRead (sr * (0.001 + 0.003 * (1 + std::sin (flLfo)) * .5)) + flFb * p[5][1] * .85; flFb = y;
+            L = mix (L, (L + y) * .6, p[5][2]); R = mix (R, (R + y) * .6, p[5][2]);
+        }
+        if (++modPos >= (int) modBuf.size()) modPos = 0;
+        if (on[6])
+        {
+            static const double notes[] = { .125, .1875, .25, .375, .5, .75, 1 };
+            double beats = notes[std::clamp ((int) (p[6][0] * 6 + .5), 0, 6)] * 4;
+            int n = (int) echoL.size(), dly = std::clamp ((int) (beats * 60 / bpm * sr), 1, n - 1);
+            int rp = (echoPos - dly + n) % n;
+            double el = echoL[(size_t) rp], er = echoR[(size_t) rp];
+            echoL[(size_t) echoPos] = (float) (L + er * p[6][1] * .9); echoR[(size_t) echoPos] = (float) (R + el * p[6][1] * .9);
+            if (++echoPos >= n) echoPos = 0;
+            L += el * p[6][2]; R += er * p[6][2];
+        }
+        if (on[7])
+        {
+            int n = (int) haas.size(); haas[(size_t) haasPos] = (float) R;
+            int d = 1 + (int) (p[7][0] * 900 * sr / 44100);
+            double delayed = haas[(size_t) ((haasPos - d + n) % n)];
+            if (++haasPos >= n) haasPos = 0;
+            double mid = (L + R) * .5, side = (L - R) * .5 + (L - delayed) * .5 * p[7][1];
+            L = mid + side * (1 + p[7][0]); R = mid - side * (1 + p[7][0]);
+        }
+        if (on[8])
+        {
+            double fb = .7 + p[8][0] * .28, damp = .1 + (1 - p[8][1]) * .6, inp = (L + R) * .015, wl = 0, wr = 0;
+            for (auto& c : combsL) wl += c.run (inp, fb, damp);
+            for (auto& c : combsR) wr += c.run (inp, fb, damp);
+            for (auto& a : apL) wl = a.run (wl);
+            for (auto& a : apR) wr = a.run (wr);
+            L = mix (L, L * .8 + wl * 3, p[8][2]); R = mix (R, R * .8 + wr * 3, p[8][2]);
+        }
+    }
+
+private:
+    struct Comb { std::vector<float> b; int i = 0; double store = 0; explicit Comb (int n) : b ((size_t) std::max (1, n)) {} double run (double x, double fb, double damp) { double o = b[(size_t) i]; store = o * (1 - damp) + store * damp; b[(size_t) i] = (float) (x + store * fb); if (++i >= (int) b.size()) i = 0; return o; } };
+    struct AllPass { std::vector<float> b; int i = 0; explicit AllPass (int n) : b ((size_t) std::max (1, n)) {} double run (double x) { double o = b[(size_t) i]; b[(size_t) i] = (float) (x + o * .5); if (++i >= (int) b.size()) i = 0; return o - x; } };
+    std::vector<float> modBuf, echoL, echoR, haas; int modPos = 0, echoPos = 0, haasPos = 0;
+    std::vector<Comb> combsL, combsR; std::vector<AllPass> apL, apR;
+    double crushHold = 0, crushCount = 0, ap[4] {}, phLfo = 0, phFb = 0, chLfo = 0, flLfo = 0, flFb = 0;
+    float modRead (double d) const
+    {
+        int n = (int) modBuf.size(); double rp = modPos - d; while (rp < 0) rp += n;
+        int i = (int) rp; double f = rp - i; float a = modBuf[(size_t) (i % n)], b = modBuf[(size_t) ((i + 1) % n)];
+        return (float) (a + (b - a) * f);
+    }
+};
+
+/// The desktop engine (Engine.cs) at any sample rate: a voice pair with glide (a new note starts on voice 1 while
+/// voice 2 lets the old one go), TAIL, the amp envelope, FM, unison (up to 8 read heads, detuned and spread), the
+/// resonant filter with its own envelope, the original's anti-aliased tanh DRIVE, the growl (Dragon) stage with its
+/// sub-octave, the nine-effect rack, VOLUME and a soft safety knee. Stereo out.
 class Engine
 {
 public:
     const std::vector<Sound>* bank = nullptr;
     int sound = 0;
     double slide = 0, tail = 100, drive = 0, volumeDb = 0;
+    double attack = 0, decay = 0.3, sustain = 1, release = 0.006, fm = 0;
+    int filterType = 0;   // 0 off, 1 LP24, 2 LP12, 3 BP, 4 HP
+    double cutoff = 1, reso = 0, fdrive = 0, envAmt = 0, envDecay = 0.3;
+    int legato = 0;       // 0 slides only, 1 always glide, 2 glide scaled by the interval
+    int unison = 1; double detune = 12, spread = 55, uniLevel = 70, dragon = 0, subLevel = 0;
     double hostRate = 44100;
+    FxRack fx;
+    static const char* const* filterNames() { static const char* n[5] = { "OFF", "LP 24", "LP 12", "BP", "HP" }; return n; }
+    static const char* const* legatoNames() { static const char* n[3] = { "SLIDES", "ALWAYS", "SCALED" }; return n; }
 
-    void reset() { v1 = {}; v2 = {}; lastX = lastF = 0; }
+    void prepare (double rate) { hostRate = rate; fx.prepare (rate); reset(); }
+    void reset() { v1 = {}; v2 = {}; lastX = lastF = 0; s1 = s2 = s3 = s4 = fenv = 0; smoothed = false; }
 
     void noteOn (int note, bool slideInto, double vel)
     {
         if (bank == nullptr || bank->empty()) return;
         int s = std::clamp (sound, 0, (int) bank->size() - 1);
         double semi = note - (*bank)[(size_t) s].root;
-        bool glide = slideInto && v1.on && v1.snd == s && v1.level > 0.05;
+        lastNote = note;
+        bool glide = (slideInto || legato > 0) && v1.on && v1.snd == s && v1.level > 0.05;
         if (glide)
         {
             double tau = (slide * 0.25 / 100 + 0.03) / 3;
+            if (legato == 2) tau *= 0.5 + std::abs (semi - v1.target) / 12;
             v1.target = semi; v1.glide = 1 - std::exp (-1 / (tau * hostRate)); v1.vel = vel;
         }
         else
         {
-            if (v1.on) { v2 = v1; v2.holding = false; }
-            v1 = {}; v1.snd = s; v1.semi = v1.target = semi; v1.vel = vel; v1.on = true;
+            if (v1.on) { v2 = v1; v2.holding = false; v2.stage = 2; }
+            v1 = {}; v1.snd = s; v1.semi = v1.target = semi; v1.vel = vel;
+            v1.env = attack <= 0.0005 ? 1 : 0; v1.stage = attack <= 0.0005 ? 1 : 0;
+            for (int u = 0; u < 8; ++u) v1.upos[u] = u * 11.0;
+            fenv = 1; subAt = 1;
         }
         v1.on = true; v1.holding = true; v1.note = note;
     }
+    void noteOff (int note) { if (v1.on && v1.note == note) { v1.holding = false; v1.stage = 2; } if (v2.on && v2.note == note) { v2.holding = false; v2.stage = 2; } }
+    void allOff() { v1.holding = v2.holding = false; v1.stage = v2.stage = 2; }
+    int playingNote() const { return v1.on && v1.holding ? v1.note : -1; }
 
-    void noteOff (int note) { if (v1.on && v1.note == note) v1.holding = false; if (v2.on && v2.note == note) v2.holding = false; }
-    void allOff() { v1.holding = v2.holding = false; }
-    int playingNote() const { return v1.on ? v1.note : -1; }
-
-    /// Adds the engine's output into a mono buffer.
-    void render (float* out, int n)
+    /// Writes (adds) n stereo samples.
+    void render (float* L, float* R, int n)
     {
         if (bank == nullptr || bank->empty()) return;
+        const double sr = hostRate;
         double t = tail / 100, tailCoef = 1, p8 = std::pow (t, 8);
-        if (p8 < 1) tailCoef = std::exp (-1 / ((t * 3 * t / (1 - p8) + 0.06) * hostRate));
-        double relCoef = 1 - std::exp (-1 / (0.006 * hostRate));
+        if (p8 < 1) tailCoef = std::exp (-1 / ((t * 3 * t / (1 - p8) + 0.06) * sr));
         double d = drive / 100, pre = d * 5 + 1, post = 0.4 / pre + 0.6, mix = std::min (1.0, d * 10), vol = std::pow (10, volumeDb / 20);
-        for (int i = 0; i < n; ++i)
+        double relCoef = 1 - std::exp (-1 / (std::max (0.006, release) * sr));
+        double atkStep = 1 / (std::max (0.0005, attack) * sr), decCoef = std::exp (-1 / (std::max (0.005, decay) * sr));
+        double fenvCoef = std::exp (-1 / (std::max (0.01, envDecay) * sr));
+        double smooth = 1 - std::exp (-1 / (0.01 * sr));
+        if (! smoothed) { sVol = vol; sPre = pre; sMix = mix; sPost = post; sCut = cutoff; smoothed = true; }
+        for (int f = 0; f < n; ++f)
         {
-            double y = run (v1, tailCoef, relCoef) + run (v2, tailCoef, relCoef);
-            // the original's drive: tanh with first-order antiderivative anti-aliasing, F(x) = log(cosh(x))
-            double xd = y * pre, ax = std::abs (xd);
-            double F = ax + std::log (1 + std::exp (-2 * ax)) - 0.6931471805599453;
-            double diff = xd - lastX, sh = std::abs (diff) <= 0.001 ? std::tanh (0.5 * (xd + lastX)) : (F - lastF) / diff;
-            lastX = xd; lastF = F;
-            y = (sh * post - y) * mix + y;
-            y *= vol * 0.8;   // a little headroom: two voices overlap for a moment at every new note
-            const double k = .92;   // soft safety knee
-            if (y > k) y = k + (1 - k) * std::tanh ((y - k) / (1 - k));
-            if (y < -k) y = -k - (1 - k) * std::tanh ((-y - k) / (1 - k));
-            out[i] += (float) y;
+            double l1, r1, l2, r2;
+            run (v1, tailCoef, relCoef, atkStep, decCoef, l1, r1);
+            run (v2, tailCoef, relCoef, atkStep, decCoef, l2, r2);
+            double midS = (l1 + l2 + r1 + r2) * .25, side = ((l1 + l2) - (r1 + r2)) * .5;
+            fenv *= fenvCoef;
+            sVol += (vol - sVol) * smooth; sPre += (pre - sPre) * smooth; sMix += (mix - sMix) * smooth; sPost += (post - sPost) * smooth; sCut += (cutoff - sCut) * smooth;
+            double y = shape (filter (midS)) * sVol;
+            if (dragon > 0 || subLevel > 0)
+            {
+                double g = std::clamp (dragon / 100, 0.0, 1.0), sg = std::clamp (subLevel / 100, 0.0, 1.0);
+                dragonPhase += 2 * kPi * (18 + 44 * g) / sr;
+                subPhase += 2 * kPi * (440 * std::pow (2, (lastNote - 69) / 12.0)) * .5 / sr;
+                subAt += (1 - subAt) * .002;
+                double sub = std::sin (subPhase) * subAt * (g * .55 + sg * .45);
+                double hot = std::tanh ((y + sub) * (1 + 2.4 * g) * (1 + .28 * g * std::sin (dragonPhase)));
+                y = y * (1 - .6 * g) + hot * (.6 * g) + sub * .5;
+            }
+            double oL, oR; fx.process (y, oL, oR);
+            oL += side * sVol; oR -= side * sVol;
+            L[f] += (float) limit (oL); R[f] += (float) limit (oR);
         }
     }
 
 private:
-    struct Voice { bool on = false, holding = false; int snd = 0, note = -1; double pos = 0, semi = 0, target = 0, glide = 0, tail = 1, rel = 1, level = 1, vel = 1; int fade = 0; };
+    struct Voice { bool on = false, holding = false; int snd = 0, note = -1, stage = 0, fade = 0; double pos = 0, semi = 0, target = 0, glide = 0, tail = 1, rel = 1, level = 1, env = 1, vel = 1, fmPhase = 0; double upos[8] {}; };
     Voice v1, v2;
-    double lastX = 0, lastF = 0;
+    double lastX = 0, lastF = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, fenv = 0, lastNote = 36, dragonPhase = 0, subPhase = 0, subAt = 1;
+    double sVol = 1, sPre = 1, sMix = 0, sPost = 1, sCut = 1; bool smoothed = false;
 
-    double run (Voice& v, double tailCoef, double relCoef)
+    static double limit (double x)
     {
-        if (! v.on) return 0;
-        const auto& dat = (*bank)[(size_t) std::min (v.snd, (int) bank->size() - 1)].data;
+        const double k = .92;
+        if (x > k) return k + (1 - k) * std::tanh ((x - k) / (1 - k));
+        if (x < -k) return -k - (1 - k) * std::tanh ((-x - k) / (1 - k));
+        return x;
+    }
+
+    double shape (double x)
+    {
+        double xd = x * sPre, ax = std::abs (xd);
+        double F = ax + std::log (1 + std::exp (-2 * ax)) - 0.6931471805599453;
+        double diff = xd - lastX, y = std::abs (diff) <= 0.001 ? std::tanh (0.5 * (xd + lastX)) : (F - lastF) / diff;
+        lastX = xd; lastF = F;
+        return (y * sPost - x) * sMix + x;
+    }
+
+    double filter (double x)
+    {
+        if (filterType == 0) return x;
+        double hz = 30 * std::pow (2, sCut * 9.2 + envAmt * fenv * 5);
+        double g = 1 - std::exp (-2 * kPi * std::min (hz, 18000.0) / hostRate), k = reso * 3.6;
+        double inx = std::tanh (x * (1 + fdrive * 4) - k * s4);
+        s1 += g * (inx - s1); s2 += g * (s1 - s2); s3 += g * (s2 - s3); s4 += g * (s3 - s4);
+        double o = filterType == 1 ? s4 * (1 + k * .35) : filterType == 2 ? s2 : filterType == 3 ? (s2 - s4) * 2 : x - s4;
+        return o / (1 + fdrive * .6);
+    }
+
+    void run (Voice& v, double tailCoef, double relCoef, double atkStep, double decCoef, double& L, double& R)
+    {
+        L = R = 0;
+        if (! v.on) return;
+        const auto& snd = (*bank)[(size_t) std::min (v.snd, (int) bank->size() - 1)];
+        const auto& dat = snd.data;
         if (! v.holding) v.rel -= v.rel * relCoef;
+        if (v.stage == 0) { v.env += atkStep; if (v.env >= 1) { v.env = 1; v.stage = 1; } }
+        else if (v.stage == 1) v.env = sustain + (v.env - sustain) * decCoef;
         if (v.semi != v.target) { v.semi += (v.target - v.semi) * v.glide; if (std::abs (v.semi - v.target) < 0.002) v.semi = v.target; }
         double rate = std::pow (2, v.semi / 12) * kBankRate / hostRate;
-        int i = (int) v.pos; double fr = v.pos - i;
-        if (i + 3 >= (int) dat.size()) { v.on = false; return 0; }
-        double y0 = i > 0 ? dat[(size_t) i - 1] : dat[(size_t) i], y1 = dat[(size_t) i], y2 = dat[(size_t) i + 1], y3 = dat[(size_t) i + 2];
-        double c1 = 0.5 * (y2 - y0), c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3, c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-        double s = ((c3 * fr + c2) * fr + c1) * fr + y1;
+        if (fm > 0)
+        {
+            double hz = 440 * std::pow (2, (v.semi + snd.root - 69) / 12);
+            v.fmPhase += 2 * kPi * hz / hostRate;
+            rate *= 1 + fm * 0.6 * std::sin (v.fmPhase);
+        }
+        int n = std::clamp (unison, 1, 8);
+        double norm = 1 / std::sqrt ((double) n), sp = spread / 100;
+        for (int u = 0; u < n; ++u)
+        {
+            double off = n == 1 ? 0 : (u / (n - 1.0) - 0.5) * detune;
+            double ru = std::max (0.01, rate * std::pow (2, off / 1200));
+            double p = v.upos[u]; int i = (int) p; double fr = p - i;
+            if (i + 3 >= (int) dat.size()) { v.upos[u] = (double) dat.size() - 4; continue; }
+            double y0 = i > 0 ? dat[(size_t) i - 1] : dat[(size_t) i], y1 = dat[(size_t) i], y2 = dat[(size_t) i + 1], y3 = dat[(size_t) i + 2];
+            double c1 = 0.5 * (y2 - y0), c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3, c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+            double s = ((c3 * fr + c2) * fr + c1) * fr + y1;
+            double pan = n == 1 ? 0 : (u / (n - 1.0) - 0.5) * 2 * sp;
+            L += s * std::cos ((pan + 1) * kPi / 4) * norm; R += s * std::sin ((pan + 1) * kPi / 4) * norm;
+            v.upos[u] += ru;
+        }
         int fadeLen = std::max (1, (int) (hostRate * 0.001));
         double fadeIn = std::min (1.0, (v.fade + 1) / (double) fadeLen); v.fade++;
-        v.level = v.tail * v.rel;
-        s *= v.level * fadeIn * v.vel;
+        v.level = v.tail * v.rel * v.env;
+        double gain = v.level * fadeIn * v.vel * (n == 1 ? 1 : .6 + .4 * uniLevel / 100);
+        L *= gain; R *= gain;
         v.pos += std::max (0.01, rate);
+        if ((int) v.pos + 3 >= (int) dat.size()) v.on = false;
         v.tail *= tailCoef;
         if ((! v.holding && v.rel < 1e-4) || v.tail < 1e-5) v.on = false;
-        return s;
     }
 };
 } // namespace knokk

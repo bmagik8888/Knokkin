@@ -48,7 +48,8 @@ jobs:
         run: |
           New-Item -ItemType Directory pkg | Out-Null
           Copy-Item -Recurse build\KNOKKIN_artefacts\Release\VST3\KNOKKIN.vst3 pkg\
-          Copy-Item build\KNOKKIN_artefacts\Release\Standalone\KNOKKIN.exe "pkg\KNOKKIN Standalone.exe"
+          New-Item -ItemType Directory "pkg\KNOKKIN Standalone" | Out-Null
+          Copy-Item build\KNOKKIN_artefacts\Release\Standalone\* "pkg\KNOKKIN Standalone\"
           Copy-Item "install-windows.cmd" "pkg\Install KNOKKIN VST3.cmd"
           Compress-Archive -Path pkg\* -DestinationPath KNOKKIN-Plugin-Windows.zip
       - uses: actions/upload-artifact@v4

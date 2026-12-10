@@ -8,6 +8,8 @@ if %errorlevel% neq 0 (
 )
 set "DEST=%CommonProgramFiles%\VST3"
 if not exist "%DEST%" mkdir "%DEST%"
+rem an older KNOKKIN (or "Knokkin") is replaced, not mixed with the new one
+if exist "%DEST%\KNOKKIN.vst3" rmdir /s /q "%DEST%\KNOKKIN.vst3"
 xcopy /E /I /Y "%~dp0KNOKKIN.vst3" "%DEST%\KNOKKIN.vst3" >nul
 if errorlevel 1 ( echo Copy failed. & pause & exit /b 1 )
 echo KNOKKIN is installed in %DEST%\KNOKKIN.vst3

@@ -10,14 +10,20 @@ The desktop KNOKKIN' made into a plug-in for any DAW. Built with JUCE 8 (CMake).
 | AAX (Pro Tools) | no (needs an Avid developer account and signing) | no |
 
 ## What it does
-- **Plays MIDI from the DAW** through the KNOKK BANK (275 sounds: 808s, BASS, DONK, REESE, SUBS, 55 each).
-  Overlapping notes glide when SLIDE is up. TAIL, DRIVE (the original's anti-aliased tanh) and VOLUME as on the desktop.
-- **KNOKK** writes an 808 line with the desktop app's writer (same rhythm templates, chord placement, rolls and slides)
-  for a genre (37, each with its usual BPM range and a lesson), a key and a length (1 to 64 bars).
-  With PLAY LINE WITH DAW on, the line plays locked to the DAW's tempo and bar position, and goes out as MIDI too.
-- **DRAG MIDI** drops the line into a DAW track as a MIDI clip.
-- The line, the sound and every knob are saved with the DAW project.
-- Not carried over yet: the piano roll, Neural Note, CAPTURE, themes and the moving street (they live in the desktop app).
+- **FRONT**: the car on its theme's street (160 themes, back / forward / random), genre with its BPM range and lesson,
+  key, length (1-64 bars) and **KNOKK**, which writes an 808 line with the desktop app's writer. With PLAY LINE WITH
+  DAW the line follows the DAW's tempo and bar position and goes out as MIDI. MIDI from the DAW plays the 808 too.
+- **DECK**: unison (up to 8, detune, spread, level), growl and sub, FM, swing, filter (LP24, LP12, BP, HP; cutoff,
+  reso), envelope (attack, decay, sustain, release), legato mode, and the 9 effects (mangle, destroy, bitcrush, phase,
+  chorus, flange, echo, space, verb) - the desktop engine, carried over.
+- **ROLL**: a full piano roll of the line: click to add or remove, drag up or down for the note, drag a note's end for
+  its length, right-click for a slide, wheel to zoom, shift+wheel to scroll.
+- **NEURAL**: NeuralNote-style audio to MIDI (Spotify's Basic Pitch network in ONNX Runtime). CAPTURE what comes into
+  KNOKKIN's side-chain input (or the computer's input in the standalone app), LOAD AUDIO, or drop a WAV/MP3 on the
+  plug-in; tune NOTE SENS, SPLIT SENS, MIN NOTE and RANGE; USE AS 808 LINE or drag the notes out as MIDI.
+- **Drag and drop out**: MIDI (the line), WAV (the line rendered with the deck and effects), SOUND (the 808 one-shot).
+  **Drop in**: a .mid becomes the line (the whole file), an audio file goes to Neural Note.
+- The KNOKK BANK: 275 sounds, 55 each in 808s, BASS, DONK, REESE and SUBS. Everything is saved with the DAW project.
 
 ## Build on Windows
 Needs Visual Studio Build Tools (Desktop C++) and CMake: run `build.cmd`. The finished package with an installer

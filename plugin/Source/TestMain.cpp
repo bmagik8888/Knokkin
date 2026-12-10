@@ -114,14 +114,37 @@ int main (int argc, char** argv)
     KnokkinProcessor q; q.setStateInformation (state.getData(), (int) state.getSize());
     int stops2 = 0; for (auto n : q.currentLine()->notes) if (n) ++stops2;
 
-    // a picture of the screen
+    // drag-out files: the line as audio and the sound as a one-shot
+    auto wavOut = p.writeWavFile(); wavOut.copyFileTo (outDir.getChildFile ("knokkin-line.wav"));
+    auto sndOut = p.writeSoundFile(); sndOut.copyFileTo (outDir.getChildFile ("knokkin-sound.wav"));
+
+    // NEURAL NOTE on the line's own audio: the bass notes must come back
+    bool nnAvail = knokk::Neural::get().available();
+    int nnAll = 0, nnBass = 0; double nnMs = 0;
+    if (nnAvail)
+    {
+        auto t1 = juce::Time::getMillisecondCounterHiRes();
+        p.loadAudioFile (wavOut);
+        for (int w = 0; w < 1200 && (p.nnBusy.load() || ! p.nnHasResult()); ++w) juce::Thread::sleep (100);
+        nnMs = juce::Time::getMillisecondCounterHiRes() - t1;
+        nnAll = (int) p.neuralNotes (false).size(); nnBass = (int) p.neuralNotes (true).size();
+        p.neuralToLine (true);
+    }
+
+    // a picture of every page
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (1000, 640);
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f);
-        auto f = outDir.getChildFile ("knokkin-screen.png"); f.deleteFile();
-        juce::PNGImageFormat png;
-        if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+        auto* ke = dynamic_cast<KnokkinEditor*> (ed.get());
+        const char* names[] = { "knokkin-screen.png", "knokkin-deck.png", "knokkin-roll.png", "knokkin-neural.png" };
+        for (int pg = 0; pg < 4; ++pg)
+        {
+            if (ke != nullptr) ke->setPage ((KnokkinEditor::Page) pg);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f);
+            auto f = outDir.getChildFile (names[pg]); f.deleteFile();
+            juce::PNGImageFormat png;
+            if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+        }
     }
 
     juce::String report;
@@ -131,10 +154,13 @@ int main (int argc, char** argv)
            << "midi out: " << midiOn << " note-ons, " << midiOff << " note-offs\n"
            << "midi in (DAW stopped): peak " << juce::String (midiPeak, 3) << "\n"
            << "state round trip: " << stops2 << " stops (expected " << stops << ")\n"
-           << "midi file: " << mid.getFileName() << " (" << (int) mid.getSize() << " bytes)\n";
+           << "midi file: " << mid.getFileName() << " (" << (int) mid.getSize() << " bytes)\n"
+           << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
+           << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
-    bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops;
+    bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }
