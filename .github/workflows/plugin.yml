@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 jobs:
   mac:
-    runs-on: macos-14
+    runs-on: macos-latest
     defaults: { run: { working-directory: plugin } }
     steps:
       - uses: actions/checkout@v4
