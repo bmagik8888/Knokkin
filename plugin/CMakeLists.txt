@@ -81,11 +81,13 @@ if(ORT_LIB)
         if(APPLE AND NOT t STREQUAL "KnokkinTest")
             add_custom_command(TARGET ${t} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:${t}>/Frameworks"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_BUNDLE_CONTENT_DIR:${t}>/Frameworks/libonnxruntime.dylib")
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_BUNDLE_CONTENT_DIR:${t}>/Frameworks/libonnxruntime.dylib"
+                COMMAND codesign --force -s - "$<TARGET_BUNDLE_CONTENT_DIR:${t}>/Frameworks/libonnxruntime.dylib")
         elseif(APPLE)
             add_custom_command(TARGET ${t} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${t}>/../Frameworks"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_FILE_DIR:${t}>/../Frameworks/libonnxruntime.dylib")
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_FILE_DIR:${t}>/../Frameworks/libonnxruntime.dylib"
+                COMMAND codesign --force -s - "$<TARGET_FILE_DIR:${t}>/../Frameworks/libonnxruntime.dylib")
         else()
             add_custom_command(TARGET ${t} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_FILE_DIR:${t}>/onnxruntime.dll")
@@ -94,6 +96,7 @@ if(ORT_LIB)
     if(APPLE)
         add_custom_command(TARGET KNOKKIN_AU POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks/libonnxruntime.dylib")
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORT_LIB}" "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks/libonnxruntime.dylib"
+            COMMAND codesign --force -s - "$<TARGET_BUNDLE_CONTENT_DIR:KNOKKIN_AU>/Frameworks/libonnxruntime.dylib")
     endif()
 endif()
