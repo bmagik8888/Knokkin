@@ -563,7 +563,13 @@ KnokkinEditor::KnokkinEditor (KnokkinProcessor& p)
     startTimerHz (30);
 }
 
-KnokkinEditor::~KnokkinEditor() { setLookAndFeel (nullptr); }
+KnokkinEditor::~KnokkinEditor()
+{
+    // the links to the DAW's parameters go first: they still talk to the knobs, buttons and menus as they close
+    stopTimer();
+    sliderAtt.clear(); buttonAtt.clear(); comboAtt.clear();
+    setLookAndFeel (nullptr);
+}
 
 juce::Colour KnokkinEditor::accent() const { return pluginThemes()[(size_t) proc.theme()].accent; }
 
