@@ -1,0 +1,140 @@
+// KnokkinTest: the plug-in without a DAW. Writes a line, plays it against a pretend DAW clock for eight bars,
+// sends a few MIDI notes in, and saves what came out (WAV, MIDI, a picture of the screen) next to the given path.
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <iostream>
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+struct TestHead : juce::AudioPlayHead
+{
+    double bpm = 140, ppq = 0; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p; p.setBpm (bpm); p.setIsPlaying (playing); p.setPpqPosition (ppq);
+        p.setTimeSignature (TimeSignature { 4, 4 });
+        return p;
+    }
+};
+
+/// Load the built .vst3 the way a DAW does: scan it, make an instance, give it notes, check that sound comes out.
+static int hostTest (const juce::String& path)
+{
+    juce::AudioPluginFormatManager fm; fm.addFormat (new juce::VST3PluginFormat());
+    juce::OwnedArray<juce::PluginDescription> found;
+    juce::VST3PluginFormat vst3; vst3.findAllTypesForFile (found, path);
+    if (found.isEmpty()) { std::cout << "host: no plug-in found in " << path << std::endl << "FAIL" << std::endl; return 1; }
+    auto& d = *found[0];
+    std::cout << "host: found \"" << d.name << "\" by " << d.manufacturerName << " (" << d.pluginFormatName << ", " << (d.isInstrument ? "instrument" : "effect") << ", "
+              << d.numInputChannels << " in / " << d.numOutputChannels << " out)" << std::endl;
+    juce::String err;
+    auto inst = fm.createPluginInstance (d, 48000, 512, err);
+    if (inst == nullptr) { std::cout << "host: couldn't open it: " << err << std::endl << "FAIL" << std::endl; return 1; }
+    inst->prepareToPlay (48000, 512);
+    juce::AudioBuffer<float> buf (2, 512); float peak = 0;
+    for (int b = 0; b < 100; ++b)
+    {
+        juce::MidiBuffer midi;
+        if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 29, (juce::uint8) 110), 0);
+        if (b == 60) midi.addEvent (juce::MidiMessage::noteOff (1, 29), 0);
+        buf.clear(); inst->processBlock (buf, midi);
+        peak = std::max (peak, buf.getMagnitude (0, 512));
+    }
+    int params = (int) inst->getParameters().size();
+    bool editor = inst->hasEditor();
+    std::unique_ptr<juce::AudioProcessorEditor> ed (inst->createEditorIfNeeded());
+    std::cout << "host: " << params << " parameters, editor " << (editor && ed != nullptr ? "opens" : "missing") << ", note peak " << juce::String (peak, 3) << std::endl;
+    bool edOk = editor && ed != nullptr;
+    ed.reset(); inst->releaseResources();
+    bool ok = peak > 0.05f && params >= 10 && edOk;
+    std::cout << (ok ? "HOST PASS" : "HOST FAIL") << std::endl;
+    return ok ? 0 : 1;
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && juce::String (argv[1]) == "--host") return hostTest (juce::String (argv[2]));
+    juce::File outDir = argc > 1 ? juce::File (juce::String (argv[1])) : juce::File::getCurrentWorkingDirectory();
+    outDir.createDirectory();
+    auto t0 = juce::Time::getMillisecondCounterHiRes();
+    KnokkinProcessor p;
+    auto bankMs = juce::Time::getMillisecondCounterHiRes() - t0;
+    const double sr = 48000; const int block = 480;
+    p.setPlayConfigDetails (0, 2, sr, block);
+    p.prepareToPlay (sr, block);
+    TestHead head; p.setPlayHead (&head);
+    if (auto* g = p.params.getParameter ("genre")) g->setValueNotifyingHost (g->convertTo0to1 (2));    // Trap
+    if (auto* s = p.params.getParameter ("slide")) s->setValueNotifyingHost (s->convertTo0to1 (60));
+    p.knokk (false);
+    auto line = p.currentLine();
+    int stops = 0; for (auto n : line->notes) if (n) ++stops;
+
+    juce::AudioBuffer<float> buf (2, block);
+    std::vector<float> rec;
+    int midiOn = 0, midiOff = 0;
+    double seconds = 8 * 4 * 60.0 / head.bpm;   // eight bars
+    int blocks = (int) (seconds * sr / block);
+    for (int b = 0; b < blocks; ++b)
+    {
+        juce::MidiBuffer midi;
+        p.processBlock (buf, midi);
+        for (const auto m : midi) { if (m.getMessage().isNoteOn()) ++midiOn; else if (m.getMessage().isNoteOff()) ++midiOff; }
+        for (int i = 0; i < block; ++i) rec.push_back (buf.getSample (0, i));
+        head.ppq += block / sr * head.bpm / 60.0;
+    }
+    // then the DAW stops and plays a note on its own
+    head.playing = false;
+    float midiPeak = 0;
+    for (int b = 0; b < (int) (sr / block); ++b)
+    {
+        juce::MidiBuffer midi;
+        if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 29, (juce::uint8) 110), 0);
+        if (b == 50) midi.addEvent (juce::MidiMessage::noteOff (1, 29), 0);
+        p.processBlock (buf, midi);
+        midiPeak = std::max (midiPeak, buf.getMagnitude (0, 0, block));
+        for (int i = 0; i < block; ++i) rec.push_back (buf.getSample (0, i));
+    }
+    float peak = 0; double rms = 0;
+    for (float v : rec) { peak = std::max (peak, std::abs (v)); rms += v * v; }
+    rms = std::sqrt (rms / std::max<size_t> (1, rec.size()));
+
+    // save the audio
+    {
+        juce::AudioBuffer<float> all (1, (int) rec.size()); all.copyFrom (0, 0, rec.data(), (int) rec.size());
+        juce::WavAudioFormat wav;
+        auto f = outDir.getChildFile ("knokkin-test.wav"); f.deleteFile();
+        if (auto os = std::unique_ptr<juce::OutputStream> (f.createOutputStream().release()))
+            if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), sr, 1, 16, {}, 0))) { os.release(); w->writeFromAudioSampleBuffer (all, 0, all.getNumSamples()); }
+    }
+    auto mid = p.writeMidiFile();
+    mid.copyFileTo (outDir.getChildFile ("knokkin-test.mid"));
+
+    // save the state and load it into a fresh copy: the line must come back
+    juce::MemoryBlock state; p.getStateInformation (state);
+    KnokkinProcessor q; q.setStateInformation (state.getData(), (int) state.getSize());
+    int stops2 = 0; for (auto n : q.currentLine()->notes) if (n) ++stops2;
+
+    // a picture of the screen
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        ed->setSize (1000, 640);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f);
+        auto f = outDir.getChildFile ("knokkin-screen.png"); f.deleteFile();
+        juce::PNGImageFormat png;
+        if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+    }
+
+    juce::String report;
+    report << "bank: " << (int) KnokkinProcessor::bank().size() << " sounds in " << juce::String (bankMs, 0) << " ms\n"
+           << "line: " << line->ticks / knokk::TPB << " bars, " << stops << " stops\n"
+           << "played " << juce::String (seconds, 1) << " s: peak " << juce::String (peak, 3) << ", rms " << juce::String (rms, 4) << "\n"
+           << "midi out: " << midiOn << " note-ons, " << midiOff << " note-offs\n"
+           << "midi in (DAW stopped): peak " << juce::String (midiPeak, 3) << "\n"
+           << "state round trip: " << stops2 << " stops (expected " << stops << ")\n"
+           << "midi file: " << mid.getFileName() << " (" << (int) mid.getSize() << " bytes)\n";
+    outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
+    std::cout << report;
+    bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops;
+    std::cout << (ok ? "PASS" : "FAIL") << std::endl;
+    return ok ? 0 : 1;
+}

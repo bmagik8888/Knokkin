@@ -3,7 +3,7 @@
 #   add-themes.cmd -Build          copy, then build the plugin
 #   add-themes.cmd -From <folder>  copy from another folder
 param(
-    [string]$From = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'web\assets\scenes\export'),
+    [string]$From = "C:\Users\BMagix\Mock-up Desigins\assets\scenes\export",
     [switch]$Build
 )
 

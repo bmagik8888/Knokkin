@@ -16,4 +16,5 @@ Thumbs.db
 
 # plugin build output and the JUCE copy (clone it with the command in plugin/README.md)
 plugin/build/
-plugin/external/JUCE/
+plugin/JUCE/
+plugin/build-mac/

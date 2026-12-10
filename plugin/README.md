@@ -1,55 +1,42 @@
-# KNOKKIN' plugin (JUCE)
+# KNOKKIN' plug-in (VST3 / AU / standalone)
 
-This is the audio-plugin build of KNOKKIN'. It starts with the core of the 808 from `../app`: one voice, the boom,
-the fall, the drive and the decay. The car, the street and the theme bank come next.
+The desktop KNOKKIN' made into a plug-in for any DAW. Built with JUCE 8 (CMake).
 
-## What it makes
+| | Windows | Mac |
+|---|---|---|
+| VST3 (FL Studio, Ableton, Studio One, Cubase, Reaper, Bitwig...) | yes - built and tested here | yes - build on a Mac |
+| AU (Logic Pro, GarageBand) | - | yes - build on a Mac |
+| Standalone app | yes | yes |
+| AAX (Pro Tools) | no (needs an Avid developer account and signing) | no |
 
-- `VST3` — loads in Ableton, FL Studio, Cubase, Reaper, Studio One and other Windows DAWs.
-- `Standalone` — a small window with the four knobs, to hear it with no DAW.
-- `AU` — built only on a Mac; this is the format Logic and GarageBand use.
+## What it does
+- **Plays MIDI from the DAW** through the KNOKK BANK (275 sounds: 808s, BASS, DONK, REESE, SUBS, 55 each).
+  Overlapping notes glide when SLIDE is up. TAIL, DRIVE (the original's anti-aliased tanh) and VOLUME as on the desktop.
+- **KNOKK** writes an 808 line with the desktop app's writer (same rhythm templates, chord placement, rolls and slides)
+  for a genre (37, each with its usual BPM range and a lesson), a key and a length (1 to 64 bars).
+  With PLAY LINE WITH DAW on, the line plays locked to the DAW's tempo and bar position, and goes out as MIDI too.
+- **DRAG MIDI** drops the line into a DAW track as a MIDI clip.
+- The line, the sound and every knob are saved with the DAW project.
+- Not carried over yet: the piano roll, Neural Note, CAPTURE, themes and the moving street (they live in the desktop app).
 
-## Build it on Windows
+## Build on Windows
+Needs Visual Studio Build Tools (Desktop C++) and CMake: run `build.cmd`. The finished package with an installer
+script is in `app/dist/KNOKKIN-Plugin-Windows`.
 
-You need Visual Studio Build Tools with the C++ tools, CMake 3.22 or newer, and Git.
+## Build on a Mac
+Needs Xcode (App Store, open it once) and CMake (`brew install cmake`). In Terminal, in this folder:
+`bash build-mac.sh`. It builds a universal (Apple Silicon + Intel) VST3, AU and app, installs the plug-ins into
+`~/Library/Audio/Plug-Ins`, and signs them locally so the DAW opens them. To give the Mac version to other people
+it has to be signed and notarized with an Apple Developer account ($99/year).
 
-```
-cd plugin
-git clone --depth 1 https://github.com/juce-framework/JUCE.git external/JUCE
-cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --parallel
-```
+## Build both in the cloud
+`.github/workflows/build.yml` builds Mac and Windows on GitHub: put this folder in a GitHub repository, push,
+and download the zips from the run's Artifacts.
 
-The result is `build/Knokkin_artefacts/Release/VST3/Knokkin.vst3` and
-`build/Knokkin_artefacts/Release/Standalone/Knokkin.exe`.
+## Test without a DAW
+`KnokkinTest <folder>` writes a line, plays it against a pretend DAW clock, sends MIDI in, checks MIDI out and the
+saved state, and writes a WAV, a MIDI file and a picture of the screen. `KnokkinTest --host <KNOKKIN.vst3>` loads the
+built VST3 the way a DAW does, plays a note and opens the screen.
 
-To install the plugin for your DAWs, copy `Knokkin.vst3` to
-`C:\Program Files\Common Files\VST3\`.
-
-## Build it on a Mac
-
-You need Xcode, CMake 3.22 or newer, and Git.
-
-```
-cd plugin
-git clone --depth 1 https://github.com/juce-framework/JUCE.git external/JUCE
-cmake -S . -B build -G Xcode
-cmake --build build --config Release
-```
-
-That builds `Knokkin.vst3` and `Knokkin.component` (AU) for both Apple Silicon and Intel. A Mac build that other
-people can open must be signed with an Apple Developer ID and notarised.
-
-## Sound and controls
-
-- MIDI in plays the 808. One voice, mono.
-- `TUNE` moves the pitch by up to an octave each way.
-- `DECAY` sets how long the body rings, from 50 ms to 3 s.
-- `DRIVE` pushes the sine into soft clipping.
-- `LEVEL` is the output, -36 dB to +6 dB.
-- The plug-in state (the four values) is saved by the DAW.
-
-## Licence
-
-JUCE is dual-licensed: AGPLv3 or a paid JUCE licence. A closed-source product needs the paid JUCE licence, or it
-must be released under the AGPL. The JUCE splash screen is on until a JUCE licence is set.
+JUCE 8 is free for personal use and for companies under its revenue limit (JUCE Starter licence); above it, a JUCE
+licence is needed to sell the plug-in.

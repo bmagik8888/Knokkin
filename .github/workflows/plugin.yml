@@ -1,0 +1,50 @@
+# Builds the KNOKKIN' plug-in on GitHub's machines: Mac (VST3 + AU + app, Apple Silicon and Intel in one) and
+# Windows (VST3 + app). Each run tests the plug-in without a DAW and loads the built VST3 the way a DAW does.
+# The finished plug-ins are under the run's Artifacts.
+name: plugin
+on:
+  push:
+    paths: [ "plugin/**", ".github/workflows/plugin.yml" ]
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: macos-14
+    defaults: { run: { working-directory: plugin } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git JUCE
+      - run: cmake -B build -G Xcode
+      - run: cmake --build build --config Release --target KNOKKIN_VST3 KNOKKIN_AU KNOKKIN_Standalone KnokkinTest -- -quiet
+      - run: ./build/KnokkinTest_artefacts/Release/KnokkinTest "$PWD/build/test"
+      - run: ./build/KnokkinTest_artefacts/Release/KnokkinTest --host "$PWD/build/KNOKKIN_artefacts/Release/VST3/KNOKKIN.vst3"
+      - name: package
+        run: |
+          A=build/KNOKKIN_artefacts/Release
+          mkdir -p pkg
+          cp -R "$A/VST3/KNOKKIN.vst3" "$A/AU/KNOKKIN.component" "$A/Standalone/KNOKKIN.app" pkg/
+          codesign --force --deep -s - pkg/KNOKKIN.vst3 pkg/KNOKKIN.component pkg/KNOKKIN.app
+          cp install-mac.command pkg/ && chmod +x pkg/install-mac.command
+          cp build/test/knokkin-screen.png pkg/ || true
+          cd pkg && zip -qry ../KNOKKIN-Plugin-Mac.zip .
+      - uses: actions/upload-artifact@v4
+        with: { name: KNOKKIN-Plugin-Mac, path: plugin/KNOKKIN-Plugin-Mac.zip }
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: plugin } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git JUCE
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --target KNOKKIN_VST3 KNOKKIN_Standalone KnokkinTest --parallel
+      - run: build\KnokkinTest_artefacts\Release\KnokkinTest.exe "${{ github.workspace }}\plugin\build\test"
+      - run: build\KnokkinTest_artefacts\Release\KnokkinTest.exe --host "${{ github.workspace }}\plugin\build\KNOKKIN_artefacts\Release\VST3\KNOKKIN.vst3"
+      - name: package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item -Recurse build\KNOKKIN_artefacts\Release\VST3\KNOKKIN.vst3 pkg\
+          Copy-Item build\KNOKKIN_artefacts\Release\Standalone\KNOKKIN.exe "pkg\KNOKKIN Standalone.exe"
+          Copy-Item "install-windows.cmd" "pkg\Install KNOKKIN VST3.cmd"
+          Compress-Archive -Path pkg\* -DestinationPath KNOKKIN-Plugin-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: KNOKKIN-Plugin-Windows, path: plugin/KNOKKIN-Plugin-Windows.zip }

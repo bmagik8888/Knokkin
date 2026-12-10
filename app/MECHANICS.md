@@ -219,7 +219,7 @@ Window: face laid out at 760 x 470, native window 1.5x (uiWidth default 1140, cl
 
 ## The photographic stage (round 13)
 
-- Source: the person's own OX8 design hand-off in `C:\Users\BMagix\CraftAnything\VSTs\Knokkin'\web` — `OX8-BRIEF.md`
+- Source: the person's own OX8 design hand-off in `C:\Users\BMagix\Mock-up Desigins` — `OX8-BRIEF.md`
   section 2 and its renders (`assets/doors.jpg`, `assets/cars/*.jpg`, `assets/candy.jpg`, `assets/hero.jpg`),
   all 1568 x 672. The brief says the stage is "a real render, not vector art"; those renders are copied into
   `app/assets/` (the app's own build output) and used as the car. No vendor (Cymatics) image is used.
@@ -397,3 +397,12 @@ Bayse has no genres, themes or scenes of its own (finding fnd_2), so everything 
 ## Round 27 - Baton Rouge
 
 - New genre **Baton Rouge** (Louisiana street rap): progression i, bVI, iv, v (minor, major, minor, minor), density x1.15, rolls x1.35, slides x1.25, swing 4; usual tempo 140-165 BPM, new lines at 150 (half-time bounce). Our own numbers, estimated. The genre page now fits seven rows of genres.
+
+
+## Round 28 - KNOKKIN' as a plug-in (app/plugin)
+
+- A JUCE 8 project (CMake) builds KNOKKIN' as a **VST3 instrument** (Windows and Mac), an **AU** (Mac) and a standalone app. Windows was built and tested here; the Mac build needs a Mac with Xcode (`build-mac.sh`) or GitHub's machines (`.github/workflows/build.yml`).
+- Carried over from the desktop code, not re-invented: the sound recipes (Make808, Bass, Pluck, Donk, Reese, Sub, with the hand-made list generated from Sounds.cs and every section topped up to 55), the engine's voice pair with glide, TAIL decay, the original's anti-aliased tanh DRIVE and VOLUME in dB, and the line writer (mulberry32 RNG, the one-bar templates, A B A C A B A D, chord placement, rolls, slides, early releases, Relink, the MIDI file writer) with the 37 genres and their tempos generated from Gen.cs.
+- In a DAW: MIDI notes play the 808 (overlapping notes glide when SLIDE > 0); KNOKK writes a line for genre, key and bars (1-64); with PLAY LINE WITH DAW the line follows the host's PPQ position and tempo and is sent out as MIDI; DRAG MIDI drags the line into the DAW as a .mid clip; line, seed, sound and knobs are saved with the project.
+- Tested without a DAW (`KnokkinTest`): 275 sounds built in about 0.9 s, an 8-bar Trap line of 30 stops played for 13.7 s with sound, 35 MIDI note-ons out, a MIDI note in played while stopped, the line survived a save and reload. `KnokkinTest --host` loaded the finished KNOKKIN.vst3 as a DAW does: found as an instrument by EightFold Audio, a note played (peak 0.76), the editor opened.
+- Not in the plug-in yet: piano roll, Neural Note, CAPTURE, theme bank and moving street, unison/FX deck. No AAX (Pro Tools).

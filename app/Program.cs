@@ -166,6 +166,40 @@ static class Program
                 File.WriteAllLines(args[++i], ThemeBank.All.Select(t => $"{t.Name}|{t.Family}|{(Backdrops.Describe(t) ?? "NO PHOTO")}"));
                 return 0;
             }
+            else if (args[i] == "--stageexportall" && i + 1 < args.Length)
+            {
+                // every theme's stage for the plug-in: t000.jpg... plus themes.csv (name, family, colours, car, place)
+                string dir = args[++i]; Directory.CreateDirectory(dir);
+                int w = i + 1 < args.Length && int.TryParse(args[i + 1], out int ww) ? (++i > 0 ? ww : 1280) : 1280;
+                int h = i + 1 < args.Length && int.TryParse(args[i + 1], out int hh) ? (++i > 0 ? hh : 430) : 430;
+                var rows = new List<string>();
+                var enc = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+                var ep = new System.Drawing.Imaging.EncoderParameters(1); ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 82L);
+                for (int t = 0; t < ThemeBank.All.Count; ++t)
+                {
+                    var th = ThemeBank.All[t];
+                    using var o = StageExport.Compose(th, w, h);
+                    o.Save(Path.Combine(dir, $"t{t:000}.jpg"), enc, ep);
+                    var body = Stage.PickFor(th.Name, th.Accent);
+                    string Hx(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+                    rows.Add(string.Join("|", th.Name, th.Family, Hx(th.Accent), Hx(th.Accent2), Hx(th.Bg), Hx(th.Text), body.Name, body.About, Backdrops.Describe(th) ?? Streets.For(th).Name));
+                }
+                File.WriteAllLines(Path.Combine(dir, "themes.txt"), rows);
+                return 0;
+            }
+            else if (args[i] == "--stageexport" && i + 1 < args.Length)
+            {
+                // the front stage without its controls (the theme's street with its car), for the plug-in's screen:
+                // --stageexport out.jpg [theme name] [width] [height]
+                string outp = args[++i];
+                string tn = i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : ThemeBank.Default;
+                int w = i + 1 < args.Length && int.TryParse(args[i + 1], out int ww) ? (++i > 0 ? ww : 1920) : 1920;
+                int h = i + 1 < args.Length && int.TryParse(args[i + 1], out int hh) ? (++i > 0 ? hh : 640) : 640;
+                var th = ThemeBank.All[Math.Max(0, ThemeBank.IndexOf(tn))];
+                using var o = StageExport.Compose(th, w, h);
+                o.Save(outp, System.Drawing.Imaging.ImageFormat.Jpeg);
+                return 0;
+            }
             else if (args[i] == "--mattes" && i + 1 < args.Length)
             {
                 // every car cut out over a flat grey-blue card, to check the cut-outs by eye

@@ -1300,6 +1300,32 @@
    "value": "140-165 BPM (new lines start at 150)",
    "estimated": true,
    "note": "the person's request, round 27; progression i bVI iv v, density 1.15, rolls 1.35, slide 1.25"
+  },
+  {
+   "name": "plug-in formats",
+   "group": "plug-in",
+   "value": "VST3 (Windows, Mac), AU (Mac), Standalone",
+   "estimated": true,
+   "note": "round 28; built with JUCE 8.0.12"
+  },
+  {
+   "name": "plug-in bank size",
+   "group": "plug-in",
+   "value": 275,
+   "source": "app/plugin/Source/Dsp.h buildBank (55 per section)"
+  },
+  {
+   "name": "plug-in output headroom",
+   "group": "plug-in",
+   "value": 0.8,
+   "estimated": true,
+   "note": "two voices overlap at each new note"
+  },
+  {
+   "name": "plug-in line grid",
+   "group": "plug-in",
+   "value": "96 ticks per bar, locked to the DAW's PPQ position",
+   "source": "app/plugin/Source/Writer.h (port of Gen.Write)"
   }
  ]
 }

@@ -1,0 +1,293 @@
+#pragma once
+// The KNOKK line writer, carried over from the desktop app (Gen.cs: Rng, Templates, Stock, Write, Relink, Midi).
+// A line lives on a 96-ticks-per-bar grid (24 per beat), like the original Bayse's writer.
+#include <vector>
+#include <map>
+#include <set>
+#include <cmath>
+#include <cstdint>
+#include <algorithm>
+#include <functional>
+#include <string>
+#include "GenreData.h"
+
+namespace knokk
+{
+constexpr int TPB = 96, BEAT = 24, LOW = 22, HIGH = 40;
+
+struct Chord { int pc = 0; bool minor = true; int at = 0; };
+
+struct Loop { double bpm = 140; int bars = 8; int keyPc = 5; bool keyMinor = true; std::vector<Chord> chords; };
+
+struct Line
+{
+    int ticks = 0;
+    std::vector<uint8_t> notes, flags, holds;
+    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t) {}
+    bool empty() const { for (auto n : notes) if (n) return false; return true; }
+};
+
+/// mulberry32, exactly as Gen.Rng
+struct Rng
+{
+    uint32_t a;
+    explicit Rng (uint32_t seed) : a (seed) {}
+    double next()
+    {
+        a += 0x6D2B79F5u;
+        uint32_t t = (a ^ (a >> 15)) * (1u | a);
+        t = (t + ((t ^ (t >> 7)) * (61u | t))) ^ t;
+        return (double) (t ^ (t >> 14)) / 4294967296.0;
+    }
+};
+
+struct Template { int role, kind; std::vector<int> hits; double weight = 1; };
+
+inline const std::vector<Template>& templates()
+{
+    static const std::vector<Template> t = {
+        {1,0,{0}}, {1,0,{0,36}}, {1,1,{0,36,72}}, {1,1,{0,24,60}}, {1,1,{0,12,48,72}},
+        {1,1,{0,36,48,84}}, {1,1,{0,18,36,66,84}}, {1,1,{0,36,54,72,84}}, {1,1,{0,12,36,60,72,84}},
+        {1,1,{0,12,24,48,60,72,84}}, {1,1,{0,12,24,36,48,60,72,84}},
+        {2,0,{12,48}}, {2,1,{24,60,84}}, {2,0,{36,72}}, {2,0,{0,48}}, {2,0,{48,84}}, {2,0,{24}},
+        {2,1,{12,36,72,84}}, {2,1,{24,48,66,84}}, {2,1,{6,36,60,72,90}}, {2,1,{0,24,36,60,72,84}},
+        {2,1,{12,24,36,48,60,72,84}},
+        {4,1,{0,36,72,84}}, {4,1,{0,24,48,72,84,90}}, {4,1,{12,36,60,72,78,84,90}}, {4,0,{0,48,72}},
+        {4,1,{0,18,36,48,66,84}},
+        {4,3,{0,36,72,76,80,84,88,92}}, {4,3,{0,24,48,54,60,66,72,84}}, {4,3,{0,36,64,68,72,76,80,84}},
+        {4,3,{0,12,36,48,52,56,60,64,68,72,84}}, {2,3,{24,48,51,54,57,60,72}}, {1,3,{0,36,72,75,78,81,84}},
+        {1,3,{0,36,40,44,48,72,84}},
+    };
+    return t;
+}
+
+inline bool chordMinor (bool keyMinor, int degree)
+{
+    int d = ((degree % 12) + 12) % 12;
+    if (keyMinor) return d == 0 || d == 3 || d == 5 || d == 7 || d == 10;
+    return d == 2 || d == 4 || d == 9 || d == 11;
+}
+
+/// The stock progression a genre suggests, one chord per beat (Gen.Stock): a 4- or 8-bar phrase, repeated.
+inline Loop stock (int keyPc, bool keyMinor, int bars, int genre, double bpm)
+{
+    const auto& gr = kGenres[std::clamp (genre, 0, kNumGenres - 1)];
+    bars = std::clamp (bars, 1, 256);
+    int phrase = bars >= 8 ? 8 : 4;
+    Loop l; l.bpm = bpm; l.bars = bars; l.keyPc = keyPc; l.keyMinor = keyMinor;
+    for (int b = 0; b < bars; ++b)
+    {
+        int step = gr.deg[b % 4]; bool minor = gr.minor[b % 4];
+        if (phrase == 8 && b % 8 == 7) { step = 7; minor = chordMinor (keyMinor, 7); }
+        int pc = (keyPc + step) % 12;
+        for (int q = 0; q < 4; ++q) l.chords.push_back ({ pc, minor, 0 });
+    }
+    return l;
+}
+
+/// Every stop holds to the next one (wrapping), unless flagged to release early.
+inline void relink (Line& l)
+{
+    for (int t = 0; t < l.ticks; ++t)
+    {
+        if (l.notes[(size_t) t] == 0) { l.holds[(size_t) t] = 0; continue; }
+        int j = 1;
+        while (j < l.ticks && l.notes[(size_t) ((t + j) % l.ticks)] == 0) ++j;
+        if ((l.flags[(size_t) t] & 2) && l.holds[(size_t) t] > 0) j = std::min (j, (int) l.holds[(size_t) t]);
+        l.holds[(size_t) t] = (uint8_t) std::min (255, j);
+    }
+}
+
+/// Gen.Write: rhythm from one-bar templates (A B A C A B A D), chord changes placed on hits, roots in the 808
+/// register, rolls, slides and early releases.
+inline Line write (const Loop& a, double stops, double slide, double rolls, uint32_t seed, int genre)
+{
+    Rng r (seed);
+    const auto& gr = kGenres[std::clamp (genre, 0, kNumGenres - 1)];
+    const int bars = a.bars, ticks = bars * TPB;
+    Line line (ticks);
+    const int nch = (int) a.chords.size();
+    double fast = std::clamp ((a.bpm - 100) / 24, 0.0, 1.0);
+    double target = (1 + 8 * std::pow (stops / 100, 2) + .9 * (1 - fast)) * gr.density;
+    double rollP = std::clamp (rolls / 100 * gr.roll, 0.0, .95);
+    double slideP = std::clamp (std::pow (slide / 100, 2.6) * (a.bpm >= 120 ? 1 : .5) * gr.slide, 0.0, .98);
+
+    std::vector<int> pcs;
+    for (auto& c : a.chords) if (std::find (pcs.begin(), pcs.end(), c.pc) == pcs.end()) pcs.push_back (c.pc);
+    auto spanFrom = [&] (int f) { int mn = 999, mx = -999; for (int pc : pcs) { int n = f + ((pc - f) % 12 + 12) % 12; mn = std::min (mn, n); mx = std::max (mx, n); } return mx - mn; };
+    int floorN = 24;
+    for (int f : { 23, 22 }) if (spanFrom (f) <= spanFrom (floorN) - 3) floorN = f;
+    std::set<int> lowPc;
+    for (int pc : { 10, 11 }) if (12 + pc >= floorN) lowPc.insert (pc);
+    for (int pc : { 10, 11 })
+    {
+        int othersMin = 999, cnt = 0, nOthers = 0;
+        for (int p : pcs) if (p != pc) { othersMin = std::min (othersMin, 24 + p); ++nOthers; }
+        for (auto& c : a.chords) if (c.pc == pc) ++cnt;
+        double share = cnt / (double) std::max (1, nch);
+        if (share >= .75 || (share > 0 && nOthers > 0 && othersMin >= 27 && othersMin - (12 + pc) <= 5)) lowPc.insert (pc);
+    }
+    auto startOf = [&] (int q) { return q * BEAT + (q > 0 ? a.chords[(size_t) q].at : 0); };
+
+    auto fit = [&] (const Template& t, std::initializer_list<int> at)
+    {
+        double s = 0; int cnt = 0;
+        for (int b : at)
+        {
+            if (b >= bars) continue;
+            ++cnt;
+            for (int q = 4 * b + 1; q < 4 * b + 4 && q < nch; ++q)
+            {
+                if (a.chords[(size_t) q].pc == a.chords[(size_t) q - 1].pc) continue;
+                int c = startOf (q) - b * TPB;
+                bool any = false; for (int h : t.hits) if (h == c || h == c - 12) any = true;
+                s += any ? 1.2 : -1.2;
+            }
+        }
+        return cnt > 0 ? std::exp (s / cnt) : 1.0;
+    };
+    auto pick = [&] (int role, bool roll, double nudge, std::function<bool (const Template&)> ok, std::initializer_list<int> at) -> Template
+    {
+        if (roll) nudge += 3;
+        std::vector<Template> pool;
+        for (auto& t : templates()) if (t.role == role && (roll ? t.kind == 3 : t.kind != 3)) pool.push_back (t);
+        if (ok) { std::vector<Template> f; for (auto& t : pool) if (ok (t)) f.push_back (t); if (! f.empty()) pool = f; }
+        if (pool.empty()) for (auto& t : templates()) if (roll ? t.kind == 3 : t.kind != 3) pool.push_back (t);
+        std::vector<double> mass; for (auto& t : pool) mass.push_back (t.weight * fit (t, at));
+        std::map<size_t, double> count;
+        for (size_t i = 0; i < pool.size(); ++i) count[pool[i].hits.size()] += mass[i];
+        std::vector<double> w; double sum = 0;
+        for (size_t i = 0; i < pool.size(); ++i) { w.push_back (std::exp (-std::abs ((double) pool[i].hits.size() - target - nudge) / 1.1) * mass[i] / count[pool[i].hits.size()]); sum += w.back(); }
+        double x = r.next() * sum;
+        for (size_t i = 0; i < w.size(); ++i) if ((x -= w[i]) < 0) return pool[i];
+        return pool.back();
+    };
+
+    Template empty { 2, 0, {} };
+    double uB = r.next();
+    int changes = 0; for (int i = 1; i < nch; ++i) if (a.chords[(size_t) i].pc != a.chords[(size_t) i - 1].pc) ++changes;
+    bool still = changes < bars / 2.0;
+    auto onOne = [] (const Template& t) { return ! t.hits.empty() && t.hits[0] == 0; };
+    auto late = [] (const Template& t) { return ! t.hits.empty() && t.hits[0] != 0; };
+    auto A = pick (1, false, still ? 0 : -.5, [&] (const Template& t) { return onOne (t) && (double) t.hits.size() <= target + 3; }, { 0, 2, 4, 6 });
+    auto B = uB < .1 * (1 - stops / 100) ? empty : uB < .2 ? A : pick (2, false, -1, nullptr, { 1, 5 });
+    if (still && A.hits.size() + B.hits.size() < 3) B = pick (2, false, 0, [&] (const Template& t) { return late (t) && t.hits.size() >= 2; }, { 1, 5 });
+    auto sameChord = [&] (int bar) { return bar * 4 < nch && a.chords[(size_t) bar * 4].pc == a.chords[(size_t) bar * 4 - 1].pc; };
+    if (B.hits.size() == 1 && onOne (B) && (sameChord (1) || sameChord (5))) B = pick (2, false, -1, late, { 1, 5 });
+    double uC = r.next();
+    auto C = uC < rollP ? pick (4, true, 0, nullptr, { 3 }) : uC < rollP + (1 - rollP) * .5 && ! B.hits.empty() ? B : pick (4, false, 0, nullptr, { 3 });
+    auto D = pick (4, r.next() < std::min (1.0, rollP * 1.5), 2, nullptr, { 7 });
+    if (C.hits.size() < 2) C = pick (4, false, 0, [] (const Template& t) { return t.hits.size() >= 2; }, { 3 });
+    const Template* order[8] = { &A, &B, &A, &C, &A, &B, &A, &D };
+
+    // 1. rhythm
+    std::vector<char> hit ((size_t) ticks);
+    for (int b = 0; b < bars; ++b) for (int t : order[b % 8]->hits) { int at = b * TPB + t; if (at < ticks) hit[(size_t) at] = 1; }
+    auto Hit = [&] (int t) { return t >= 0 && t < ticks && hit[(size_t) t]; };
+    auto inRoll = [&] (int t) { for (int d = 1; d <= 4; ++d) if (Hit (t - d) || Hit (t + d)) return true; return false; };
+    auto runTail = [&] (int t) { for (int d = 5; d <= 12; ++d) if (Hit (t - d)) return true; return false; };
+    auto pickupAt = [&] (int b) { int p = b - 12; r.next(); if (p < 0 || Hit (p) || inRoll (p) || runTail (p)) return -1; hit[(size_t) p] = 1; return p; };
+
+    // 2. where each chord change lands
+    std::vector<int> chordOf ((size_t) ticks);
+    std::vector<std::pair<int, int>> cut;
+    for (int h = 0; h < nch; ++h)
+    {
+        int b = startOf (h);
+        if (b >= ticks) break;
+        if (h > 0 && a.chords[(size_t) h].pc == a.chords[(size_t) h - 1].pc) continue;
+        bool barLine = b % TPB == 0, even = barLine && h > 0 && (b / TPB) % 2 == 1; double u = r.next();
+        int sw = -1;
+        if (barLine && (b / TPB) % 8 == 7) { for (int d = 1; d <= 6; ++d) if (b + d < ticks) hit[(size_t) (b + d)] = 0; hit[(size_t) b] = 1; sw = b; }
+        else if (hit[(size_t) b]) { int p = even && u < .2 ? pickupAt (b) : -1; if (p >= 0) hit[(size_t) b] = 0; sw = p >= 0 ? p : b; }
+        for (int d = 1; d <= 12 && sw < 0; ++d) if (Hit (b - d) && ! inRoll (b - d) && ! runTail (b - d)) sw = b - d;
+        if (sw < 0 && barLine && h > 0 && u < (even ? .3 : .2)) sw = pickupAt (b);
+        if (sw < 0 && even && u < .9)
+        {
+            for (int d = 1; d <= 48 && sw < 0; ++d) if (Hit (b + d)) sw = b + d;
+            if (sw < 0 && b + 24 < ticks) { sw = b + (r.next() < .8 ? 24 : 12); hit[(size_t) sw] = 1; }
+        }
+        for (int d = 1; d <= (barLine ? 24 : 6) && sw < 0; ++d) if (Hit (b + d)) sw = b + d;
+        if (sw < 0) { hit[(size_t) b] = 1; sw = b; }
+        if (sw > b) cut.push_back ({ b, h });
+        for (int t = sw; t < ticks; ++t) chordOf[(size_t) t] = h;
+    }
+    if (nch > 0 && a.chords.front().pc != a.chords.back().pc)
+        for (int d = 1; d <= 12; ++d) if (Hit (ticks - d) && ! inRoll (ticks - d) && ! runTail (ticks - d)) { for (int t = ticks - d; t < ticks; ++t) chordOf[(size_t) t] = 0; break; }
+
+    // 3. pitches
+    auto rootNote = [&] (int pc) { return (lowPc.count (pc) ? 12 : 24) + pc; };
+    auto octave = [&] (int n) { return n + 12 <= HIGH ? n + 12 : n - 12 >= LOW ? n - 12 : n; };
+    int creativeFrom = bars >= 4 && r.next() < .2 ? ticks - 36 : ticks;
+    int last = 0, lastAt = -99, lastChord = -1;
+    for (int t = 0; t < ticks; ++t)
+    {
+        if (! hit[(size_t) t]) continue;
+        int ch = chordOf[(size_t) t], root = rootNote (a.chords[(size_t) ch].pc), note;
+        if (t - lastAt <= 4) note = last;
+        else if (ch != lastChord) { note = root; lastChord = ch; }
+        else note = t >= creativeFrom ? octave (root) : root;
+        line.notes[(size_t) t] = (uint8_t) std::clamp (note + gr.reg, 1, 127); last = note; lastAt = t;
+    }
+
+    // 4. slides, then early releases where the next chord would clash
+    int prevAt = -1;
+    for (int t = 0; t < ticks; ++t)
+    {
+        if (line.notes[(size_t) t] == 0) continue;
+        bool change = prevAt >= 0 && chordOf[(size_t) t] != chordOf[(size_t) prevAt];
+        if (change && t - prevAt <= 12 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * .7) line.flags[(size_t) t] |= 1;
+        else if (change && t - prevAt > 12 && t >= 12 && t - 12 < startOf (chordOf[(size_t) t]) && r.next() < slideP * .5)
+        { line.notes[(size_t) t - 12] = (uint8_t) rootNote (a.chords[(size_t) chordOf[(size_t) prevAt]].pc); line.flags[(size_t) t] |= 1; }
+        else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * .3) line.flags[(size_t) t] |= 1;
+        prevAt = t;
+    }
+    for (auto [b, h] : cut)
+        for (int t = b - 1; t >= 0; --t) if (line.notes[(size_t) t] != 0)
+        {
+            const auto& c = a.chords[(size_t) h]; int pc = line.notes[(size_t) t] % 12;
+            if (pc != c.pc && pc != (c.pc + (c.minor ? 3 : 4)) % 12 && pc != (c.pc + 7) % 12) { line.flags[(size_t) t] |= 2; line.holds[(size_t) t] = (uint8_t) std::min (255, b - t); }
+            break;
+        }
+    relink (line);
+    return line;
+}
+
+/// Standard MIDI file, format 0, 96 PPQ (one grid tick = 4 MIDI ticks), channel 1 (Gen.Midi).
+inline std::vector<uint8_t> midiFile (const Line& line, double bpm)
+{
+    constexpr int Q = 4;
+    struct Ev { int t, order; uint8_t st, n, v; };
+    std::vector<Ev> ev;
+    for (int t = 0; t < line.ticks; ++t)
+    {
+        int n = line.notes[(size_t) t]; if (n == 0) continue;
+        int end = t + line.holds[(size_t) t];
+        bool intoSlide = end < line.ticks && (line.flags[(size_t) end] & 1);
+        int off = std::min (end * Q + (intoSlide ? 2 : -2), line.ticks * Q - 1);
+        ev.push_back ({ t * Q, 1, 0x90, (uint8_t) n, 100 });
+        ev.push_back ({ std::max (t * Q + 1, off), 0, 0x80, (uint8_t) n, 0 });
+    }
+    std::stable_sort (ev.begin(), ev.end(), [] (const Ev& x, const Ev& y) { return x.t != y.t ? x.t < y.t : x.order < y.order; });
+    std::vector<uint8_t> track;
+    auto vlq = [&] (int v) { uint8_t b[5]; int k = 0; b[k++] = (uint8_t) (v & 0x7f); while ((v >>= 7) > 0) b[k++] = (uint8_t) ((v & 0x7f) | 0x80); while (k > 0) track.push_back (b[--k]); };
+    int us = (int) std::round (60000000.0 / (bpm > 0 ? bpm : 140));
+    for (uint8_t b : { (uint8_t) 0, (uint8_t) 0xff, (uint8_t) 0x51, (uint8_t) 3, (uint8_t) (us >> 16), (uint8_t) (us >> 8), (uint8_t) us }) track.push_back (b);
+    int lastT = 0;
+    for (auto& e : ev) { vlq (e.t - lastT); track.push_back (e.st); track.push_back (e.n); track.push_back (e.v); lastT = e.t; }
+    for (uint8_t b : { (uint8_t) 0, (uint8_t) 0xff, (uint8_t) 0x2f, (uint8_t) 0 }) track.push_back (b);
+    std::vector<uint8_t> o;
+    auto be32 = [&] (uint32_t v) { o.push_back ((uint8_t) (v >> 24)); o.push_back ((uint8_t) (v >> 16)); o.push_back ((uint8_t) (v >> 8)); o.push_back ((uint8_t) v); };
+    for (char c : std::string ("MThd")) o.push_back ((uint8_t) c);
+    be32 (6); for (uint8_t b : { 0, 0, 0, 1, 0, 96 }) o.push_back (b);
+    for (char c : std::string ("MTrk")) o.push_back ((uint8_t) c);
+    be32 ((uint32_t) track.size()); o.insert (o.end(), track.begin(), track.end());
+    return o;
+}
+
+inline const char* noteName (int n)
+{
+    static const char* names[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    return names[((n % 12) + 12) % 12];
+}
+} // namespace knokk
