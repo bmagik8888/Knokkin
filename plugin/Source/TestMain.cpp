@@ -58,6 +58,7 @@ int main (int argc, char** argv)
     outDir.createDirectory();
     auto t0 = juce::Time::getMillisecondCounterHiRes();
     KnokkinProcessor p;
+    std::cout << "step: bank" << std::endl;
     auto bankMs = juce::Time::getMillisecondCounterHiRes() - t0;
     const double sr = 48000; const int block = 480;
     p.setPlayConfigDetails (0, 2, sr, block);
@@ -66,6 +67,7 @@ int main (int argc, char** argv)
     if (auto* g = p.params.getParameter ("genre")) g->setValueNotifyingHost (g->convertTo0to1 (2));    // Trap
     if (auto* s = p.params.getParameter ("slide")) s->setValueNotifyingHost (s->convertTo0to1 (60));
     p.knokk (false);
+    std::cout << "step: knokk" << std::endl;
     auto line = p.currentLine();
     int stops = 0; for (auto n : line->notes) if (n) ++stops;
 
@@ -83,6 +85,7 @@ int main (int argc, char** argv)
         head.ppq += block / sr * head.bpm / 60.0;
     }
     // then the DAW stops and plays a note on its own
+    std::cout << "step: played" << std::endl;
     head.playing = false;
     float midiPeak = 0;
     for (int b = 0; b < (int) (sr / block); ++b)
@@ -115,16 +118,19 @@ int main (int argc, char** argv)
     int stops2 = 0; for (auto n : q.currentLine()->notes) if (n) ++stops2;
 
     // drag-out files: the line as audio and the sound as a one-shot
+    std::cout << "step: wav" << std::endl;
     auto wavOut = p.writeWavFile(); wavOut.copyFileTo (outDir.getChildFile ("knokkin-line.wav"));
     auto sndOut = p.writeSoundFile(); sndOut.copyFileTo (outDir.getChildFile ("knokkin-sound.wav"));
 
     // NEURAL NOTE on the line's own audio: the bass notes must come back
     bool nnAvail = knokk::Neural::get().available();
+    std::cout << "step: neural-check" << std::endl;
     int nnAll = 0, nnBass = 0; double nnMs = 0;
     if (nnAvail)
     {
         auto t1 = juce::Time::getMillisecondCounterHiRes();
         p.loadAudioFile (wavOut);
+    std::cout << "step: neural-run" << std::endl;
         for (int w = 0; w < 1200 && (p.nnBusy.load() || ! p.nnHasResult()); ++w) juce::Thread::sleep (100);
         nnMs = juce::Time::getMillisecondCounterHiRes() - t1;
         nnAll = (int) p.neuralNotes (false).size(); nnBass = (int) p.neuralNotes (true).size();
@@ -132,6 +138,7 @@ int main (int argc, char** argv)
     }
 
     // a picture of every page
+    std::cout << "step: pictures" << std::endl;
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (1000, 640);
