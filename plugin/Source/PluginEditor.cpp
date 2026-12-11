@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "StageArt.h"
 #include "BinaryData.h"
+#include <iostream>
 
 using namespace face;
 
@@ -306,6 +307,7 @@ void KnokkinEditor::timerCallback()
         repaint();
     }
     auto msg = proc.takeNeuralStatus(); if (msg.isNotEmpty()) proc.statusText = msg;
+    if (proc.followPending.exchange (false)) { proc.autoFollow = false; proc.followHeard(); repaint(); }
     auto ln = proc.currentLine();
     juce::String sig;
     sig << proc.theme() << "|" << sound() << "|" << pv ("genre") << "|" << proc.key() << "|" << proc.bars() << "|" << pv ("rolls") << pv ("slide") << pv ("drive") << pv ("density")
@@ -395,7 +397,9 @@ void KnokkinEditor::drawHeader (juce::Graphics& g)
     // commands, right to left
     float right = 736;
     bool rec = proc.isCapturing();
-    juce::String capLabel = rec ? "STOP " + juce::String ((int) proc.captureSeconds() / 60) + ":" + juce::String ((int) proc.captureSeconds() % 60).paddedLeft ('0', 2) : juce::String ("CAPTURE");
+    juce::String capLabel = rec ? "STOP " + juce::String ((int) proc.captureSeconds() / 60) + ":" + juce::String ((int) proc.captureSeconds() % 60).paddedLeft ('0', 2)
+                          : proc.captureWaiting() ? juce::String ("ON THE BAR") : proc.nnBusy.load() ? juce::String ("LISTENING") : juce::String ("CAPTURE");
+    rec = rec || proc.captureWaiting() || proc.nnBusy.load();
     bool playing = proc.internalPlay.load() || proc.isRunning();
     std::pair<const char*, juce::String> cmds[] = { { "dragon", "DECK" }, { "themes", "THEMES" }, { "save", "MIDI" }, { "audio", "WAV" }, { "play", playing ? "STOP" : "PLAY" }, { "load", "LOAD" }, { "capture", capLabel } };
     for (auto& [id, label] : cmds)
@@ -483,7 +487,7 @@ juce::Image KnokkinEditor::heroImage()
         g.addTransform (juce::AffineTransform::translation (-HeroR.getX(), -HeroR.getY()).scaled ((float) pw / HeroR.getWidth(), (float) ph / HeroR.getHeight()));
         g.setGradientFill (juce::ColourGradient::vertical (hex (0x0a1417), HeroR.getY(), hex (0x050709), HeroR.getBottom())); g.fillRect (HeroR);
         auto street = themeStreet (proc.theme());
-        if (street.isValid()) g.drawImage (street, HeroR);
+        g.setOpacity (1.0f); if (street.isValid()) g.drawImage (street, HeroR);
         auto sr = photoFit (body); auto box = stage::carBox (body);
         R cr (sr.getX() + box.getX() * sr.getWidth(), sr.getY() + box.getY() * sr.getHeight(), box.getWidth() * sr.getWidth(), box.getHeight() * sr.getHeight());
         float cx = cr.getCentreX(), cy = cr.getY() + cr.getHeight() * .55f;
@@ -493,15 +497,90 @@ juce::Image KnokkinEditor::heroImage()
         float groundY = cr.getBottom();
         radial (g, cx, groundY - sr.getHeight() * .045f * .9f + sr.getHeight() * .045f, cr.getWidth() * .56f, sr.getHeight() * .045f, juce::Colour ((juce::uint8) 0, 0, 0, (juce::uint8) 150), juce::Colours::transparentBlack);
         radial (g, cx, groundY - 1, cr.getWidth() * .40f, sr.getHeight() * .02f, juce::Colour ((juce::uint8) 0, 0, 0, (juce::uint8) 120), juce::Colours::transparentBlack);
-        auto car = stage::paintedCar (body, th, proc.paint);
-        if (car.isValid()) g.drawImage (car, sr);
-        // the dark edges and the fade into the panel
+    }
+    hero = img; heroKey = key;
+    return hero;
+}
+
+/// The painted car at the window's pixel size of its place on the stage, made once per car, paint and size.
+juce::Image KnokkinEditor::carImage()
+{
+    int body = bodyIndex(); auto sr = photoFit (body);
+    int pw = std::max (8, (int) std::round (sr.getWidth() * sc)), ph = std::max (8, (int) std::round (sr.getHeight() * sc));
+    juce::String key = juce::String (proc.theme()) + "|" + juce::String (body) + "|" + juce::String (proc.paint) + "|" + juce::String (pw);
+    if (key == carKey && carImg.isValid()) return carImg;
+    auto car = stage::paintedCar (body, pluginThemes()[(size_t) proc.theme()], proc.paint);
+    carImg = car.isValid() ? car.rescaled (pw, ph, juce::Graphics::highResamplingQuality) : juce::Image();
+    carKey = key;
+    return carImg;
+}
+
+/// The dark edges and the fade into the panel, over the car, made once per window size.
+juce::Image KnokkinEditor::shadeImage()
+{
+    int pw = std::max (2, (int) std::round (HeroR.getWidth() * sc)), ph = std::max (2, (int) std::round (HeroR.getHeight() * sc));
+    juce::String key = juce::String (pw) + "x" + juce::String (ph) + "|" + T.bg.toString();
+    if (key == shadeKey && shadeImg.isValid()) return shadeImg;
+    juce::Image img (juce::Image::ARGB, pw, ph, true);
+    {
+        juce::Graphics g (img);
+        g.addTransform (juce::AffineTransform::translation (-HeroR.getX(), -HeroR.getY()).scaled ((float) pw / HeroR.getWidth(), (float) ph / HeroR.getHeight()));
         radial (g, HeroR.getCentreX(), HeroR.getCentreY(), HeroR.getWidth() * .7f, HeroR.getHeight() * .95f, juce::Colours::transparentBlack, A (juce::Colours::black, .40), .6f);
         g.setGradientFill (juce::ColourGradient::vertical (juce::Colours::transparentBlack, PanelR.getY() - 4, A (T.bg, .9), HeroR.getBottom()));
         g.fillRect (R (HeroR.getX(), PanelR.getY() - 4, HeroR.getWidth(), HeroR.getBottom() - PanelR.getY() + 4));
     }
-    hero = img; heroKey = key;
-    return hero;
+    shadeImg = img; shadeKey = key;
+    return shadeImg;
+}
+
+/// Hero.DrawCar: the body stays still; while the bass plays only the trunk (lid, sub box, bumper) knocks and rattles,
+/// redrawn as a grid of tiles pushed by a field that is zero at the trunk's edges and strongest at the lid; every
+/// bass hit kicks it, with a fast rattle on top, and dust and rattle marks shake off the trunk seal.
+void KnokkinEditor::drawCar (juce::Graphics& g, double lv, double t)
+{
+    auto img = carImage();
+    auto dst = photoFit (bodyIndex());
+    if (! img.isValid()) return;
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        g.addTransform (juce::AffineTransform::scale (dst.getWidth() / img.getWidth(), dst.getHeight() / img.getHeight()).translated (dst.getX(), dst.getY()));
+        g.setOpacity (1.0f); g.drawImageAt (img, 0, 0);
+    }
+    if (lv < .03) return;
+    const auto& b = carBodies()[(size_t) bodyIndex()]; auto tr = b.trunk;
+    float amp = (float) (dst.getWidth() * .0055 * (.25 + lv));
+    double knock = std::pow (juce::jlimit (0.0, 1.0, lv), 1.5);
+    const int cols = 10, rows = 8;
+    float kx = img.getWidth() / dst.getWidth(), ky = img.getHeight() / dst.getHeight();
+    for (int j = 0; j < rows; ++j)
+        for (int i = 0; i < cols; ++i)
+        {
+            float u0 = i / (float) cols, u1 = (i + 1) / (float) cols, v0 = j / (float) rows, v1 = (j + 1) / (float) rows, u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+            float wx = (float) std::sin (juce::MathConstants<double>::pi * u), wy = (float) std::sin (juce::MathConstants<double>::pi * std::pow (v, .75));
+            float w8 = wx * wy * (v < .45f ? 1.6f : 1.f);
+            float dx = (float) ((std::sin (t * 57 + u * 9) * .6 + std::sin (t * 113 + v * 13) * .4) * amp * w8 * .55);
+            float dy = (float) ((std::cos (t * 43 + v * 7) * .5 + knock * std::sin (t * 19)) * amp * w8);
+            R d (dst.getX() + (tr.getX() + u0 * tr.getWidth()) * dst.getWidth() + dx, dst.getY() + (tr.getY() + v0 * tr.getHeight()) * dst.getHeight() + dy,
+                 (u1 - u0) * tr.getWidth() * dst.getWidth() + 1.2f, (v1 - v0) * tr.getHeight() * dst.getHeight() + 1.2f);
+            juce::Rectangle<int> src ((int) ((d.getX() - dx - dst.getX()) * kx), (int) ((d.getY() - dy - dst.getY()) * ky), (int) std::ceil (d.getWidth() * kx), (int) std::ceil (d.getHeight() * ky));
+            src = src.getIntersection (img.getBounds());
+            if (src.isEmpty()) continue;
+            g.setOpacity (1.0f); g.drawImageTransformed (img.getClippedImage (src), juce::AffineTransform::scale (1 / kx, 1 / ky).translated (d.getX(), d.getY()));
+        }
+    double rl = juce::jlimit (0.0, 1.0, lv);
+    float tx = dst.getX() + tr.getX() * dst.getWidth(), ty = dst.getY() + tr.getY() * dst.getHeight(), tw = tr.getWidth() * dst.getWidth(), th = tr.getHeight() * dst.getHeight();
+    for (int i = 0; i < 4; ++i)
+    {
+        float fx = tx + tw * (.22f + i * .15f) + (float) std::sin (t * 9 + i) * 2, fy = ty + th * (.36f + (i % 2) * .02f);
+        g.setColour (A (hex (0xe8e2d2), .10 + .28 * rl));
+        g.strokePath (arc (fx + dst.getWidth() * .0175f, fy + dst.getHeight() * .0175f, dst.getWidth() * .0175f, dst.getHeight() * .0175f, 200, 120), juce::PathStrokeType (.9f));
+    }
+    juce::Random rnd (77);
+    for (int i = 0; i < 9; ++i)
+    {
+        float fx = tx + tw * (.2f + rnd.nextFloat() * .6f), fy = ty + th * (.38f + rnd.nextFloat() * .08f) + (float) std::fmod (t * 26 + i * 13, 9.0) * .4f;
+        g.setColour (A (hex (0xefe7d4), .06 + .20 * rl)); g.fillEllipse (fx, fy, 1.4f, 1.4f);
+    }
 }
 
 void KnokkinEditor::drawHero (juce::Graphics& g)
@@ -510,19 +589,33 @@ void KnokkinEditor::drawHero (juce::Graphics& g)
     {
         juce::Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (r.toNearestInt());
-        g.drawImage (heroImage(), r);
+        g.setOpacity (1.0f); g.drawImage (heroImage(), r);
+        bool live = proc.isRunning() || proc.internalPlay.load();
+        double lvl = live ? std::min (1.0, proc.meter() * 2.2) : 0.0, tnow = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        if (lvl >= .03)
+        {
+            // bass rings leaving the trunk, behind the car (Hero.DrawBassWaves)
+            int bi = bodyIndex(); auto tb = carBodies()[(size_t) bi].trunk; auto sr0 = photoFit (bi);
+            float cx = sr0.getX() + (tb.getX() + tb.getWidth() * .55f) * sr0.getWidth(), cy = sr0.getY() + (tb.getY() + tb.getHeight() * .6f) * sr0.getHeight();
+            for (int k = 0; k < 3; ++k)
+            {
+                float ph = (float) std::fmod (tnow * .55 + k / 3.0, 1.0), rad = sr0.getWidth() * (.05f + ph * .13f);
+                g.setColour (A (T.accent2, .20 * lvl * (1 - ph))); g.drawEllipse (cx - rad, cy - rad * .62f, rad * 2, rad * 1.24f, 1.1f);
+            }
+        }
+        drawCar (g, lvl, tnow);
         {
             // the street's weather, moving (desktop SceneLife); the 808 level drives the gust and the haze
-            bool live = proc.isRunning() || proc.internalPlay.load();
             weather::draw (g, r, pluginThemes()[(size_t) proc.theme()].accent2, pluginThemes()[(size_t) proc.theme()].weather,
                            live ? proc.meter() : 0.0, juce::Time::getMillisecondCounterHiRes() / 1000.0);
         }
+        g.setOpacity (1.0f); g.drawImage (shadeImage(), r);
         int body = bodyIndex(); const auto& b = carBodies()[(size_t) body];
         auto sr = photoFit (body);
         // the subs breathe and the tail lamps catch the beat while it plays
-        if (proc.isRunning() || proc.internalPlay.load())
+        if (live)
         {
-            double lv = proc.meter(), t = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+            double lv = lvl, t = tnow;
             auto tb = b.trunk; bool rt = b.trunkRight();
             auto Tx = [&] (float f) { return tb.getX() + tb.getWidth() * (rt ? 1 - f : f); };
             for (auto [fx, fy, rad] : { std::tuple { Tx (.55f), tb.getY() + tb.getHeight() * .62f, .031f }, { Tx (.72f), tb.getY() + tb.getHeight() * .60f, .026f } })
@@ -684,7 +777,7 @@ void KnokkinEditor::drawStrip (juce::Graphics& g)
     drawMini (g, "volume", "VOLUME " + juce::String (vol > 0.04f ? "+" : vol < -0.04f ? "-" : "") + juce::String (std::abs (vol), 1) + " dB", 112, 406, 1);
     drawMini (g, "bpm", "BPM " + juce::String ((int) std::round (proc.shownBpm())), 596, 384, 1);
     drawMini (g, "bars", juce::String (proc.bars()) + " BARS", 648, 384, 1);
-    drawMini (g, "loopaudio", proc.nnHasSource() ? "LOOP ON" : U ("LOOP \xe2\x80\x94"), 730, 384, -1);
+    drawMini (g, "loopaudio", proc.hasLoop() ? (proc.loopOn.load() ? "LOOP ON" : "LOOP OFF") : U ("LOOP \xe2\x80\x94"), 730, 384, -1);
     drawMini (g, "soundname", "808" + DOT() + juce::String (KnokkinProcessor::bank()[(size_t) sound()].name).toUpperCase(), 596, 402, 1);
     drawLineMap (g, MapR);
     bool hv = over (NewLineR);
@@ -695,7 +788,8 @@ void KnokkinEditor::drawStrip (juce::Graphics& g)
     spaced (g, "KNOKK", 9.5f, true, inkOn (T.accent2), NewLineR.getCentreX(), NewLineR.getY() + 7, .16f);
     spaced (g, "GENERATE" + DOT() + "N", 6.2f, false, A (inkOn (T.accent2), .78), NewLineR.getCentreX(), NewLineR.getY() + 22, .12f);
     chip (g, "editroll", R (EditBtnR.getX(), EditBtnR.getY(), 64, EditBtnR.getHeight()), "EDIT ROLL", false, false, 6.6f);
-    chip (g, "neural", R (EditBtnR.getX() + 68, EditBtnR.getY(), EditBtnR.getWidth() - 68, EditBtnR.getHeight()), "NEURAL NOTE", page == neural, false, 6.6f);
+    chip (g, "follow", R (EditBtnR.getX() + 68, EditBtnR.getY(), EditBtnR.getWidth() - 68, EditBtnR.getHeight()), proc.nnBusy.load() ? "LISTENING " + juce::String ((int) (proc.nnProgress.load() * 100)) + "%" : juce::String ("FOLLOW BASS"),
+          proc.following && proc.hasHeard, false, 6.6f);
     drawNoteRow (g);
     drawScope (g, ScopeR, sound());
     spaced (g, "NOW WEARING", 6, false, T.soft (.7), 736, 432, .14f, -1);
@@ -818,9 +912,15 @@ void KnokkinEditor::drawBackdrop (juce::Graphics& g)
     juce::Graphics::ScopedSaveState ss (g);
     g.reduceClipRegion (r.toNearestInt());
     g.setColour (A (T.bg, .92)); g.fillRect (r);
-    auto img = heroImage();
-    float iw = r.getHeight() * img.getWidth() / (float) img.getHeight();
-    g.drawImage (img, R (r.getX() + (r.getWidth() - iw) / 2, r.getY(), iw, r.getHeight()));
+    {
+        // the car on its street behind the page, like a photo behind frosted glass
+        juce::Graphics::ScopedSaveState s2 (g);
+        float k = r.getHeight() / HeroR.getHeight(), iw = HeroR.getWidth() * k;
+        g.addTransform (juce::AffineTransform::translation (-HeroR.getX(), -HeroR.getY()).scaled (k).translated (r.getX() + (r.getWidth() - iw) / 2, r.getY()));
+        g.setOpacity (1.0f); g.drawImage (heroImage(), HeroR);
+        drawCar (g, 0, 0);
+        g.setOpacity (1.0f); g.drawImage (shadeImage(), HeroR);
+    }
     g.setColour (A (T.bg, .78)); g.fillRect (r);
 }
 
@@ -870,7 +970,7 @@ void KnokkinEditor::drawBank (juce::Graphics& g)
     {
         juce::Graphics::ScopedSaveState ss (g);
         juce::Path clip; clip.addRoundedRectangle (pic, 6); g.reduceClipRegion (clip);
-        g.drawImage (stage::scene (proc.theme(), bodyIndex(), proc.paint, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic);
+        g.setOpacity (1.0f); g.drawImage (stage::scene (proc.theme(), bodyIndex(), proc.paint, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic);
     }
     const auto& s = KnokkinProcessor::bank()[(size_t) sound()];
     spaced (g, fit (juce::String (s.name).toUpperCase(), 14, true, card.getWidth() - 20), 14, true, hex (0xf2f3f5), card.getX() + 10, pic.getBottom() + 8, .1f, 1);
@@ -928,7 +1028,7 @@ void KnokkinEditor::drawThemeBank (juce::Graphics& g)
         {
             juce::Graphics::ScopedSaveState ss (g);
             g.reduceClipRegion (pic.toNearestInt());
-            g.drawImage (stage::scene (gi, juce::jlimit (0, (int) carBodies().size() - 1, th.body), 0, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic);
+            g.setOpacity (1.0f); g.drawImage (stage::scene (gi, juce::jlimit (0, (int) carBodies().size() - 1, th.body), 0, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic);
         }
         if (on) { g.setColour (th.accent); g.fillEllipse (r.getRight() - 11, r.getY() + 5, 6, 6); }
         spaced (g, fit (th.name, 8.5f, true, r.getWidth() - 10), 8.5f, true, tp.text, r.getX() + 6, r.getY() + 33, 0, 1);
@@ -1099,11 +1199,18 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     }
     spaced (g, "KNOKKIN'", 12, true, hex (0xe9ebee), 54, 77, .22f, 1);
     spaced (g, "STEREO DECK" + DOT() + "8FA" + DOT() + "808 DSP", 6, true, A (T.accent, .9), 55, 93, .18f, 1);
-    R slot (304, 84, 300, 5);
+    R slot (304, 84, 236, 5);
     fillRound (g, slot, 2.5f, juce::Colours::black);
     g.setColour (juce::Colour ((juce::uint8) 255, 255, 255, (juce::uint8) 70)); g.fillRect (slot.getX() + 3, slot.getBottom() + .5f, slot.getWidth() - 6, .7f);
     spaced (g, "BASS BOOST" + DOT() + "LOUDNESS" + DOT() + "SUB OUT", 5.5f, true, A (juce::Colours::white, .35), slot.getCentreX(), 93, .2f);
     deckButton (g, {}, R (684, 78, 30, 16), "REL", false, 5.5f);
+    // RANDOM rolls the whole deck (tone, filter, legato, the nine effects); LOCK keeps it as it is
+    R dr (552, 76, 74, 20), dl (630, 76, 50, 20);
+    deckButton (g, "deckrandom", dr, "   RANDOM", ! proc.deckLock && over (dr), 6.4f);
+    die (g, T, R (dr.getX() + 9, dr.getY() + 4, 12, 12), over (dr) && ! proc.deckLock);
+    if (proc.deckLock) fillRound (g, dr, 4, A (juce::Colours::black, .5));
+    deckButton (g, "decklock", dl, proc.deckLock ? "   LOCKED" : "   LOCK", proc.deckLock, 6.4f);
+    padlock (g, T, dl.getX() + 9, dl.getY() + 5.5f, proc.deckLock);
     drawLcd (g);
     deckButton (g, "len4", R (38, 216, 124, 22), U ("\xe2\x88\x92 SHORTER"), false, 8);
     deckButton (g, "len8", R (166, 216, 124, 22), "LONGER +", false, 8);
@@ -1151,7 +1258,7 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     spaced (g, "PATTERN", 6.3f, true, A (juce::Colours::white, .55), 40, y - 11, .16f, 1);
     spaced (g, "GRID" + DOT() + "RANGE" + DOT() + "NAMES", 6.3f, true, A (juce::Colours::white, .55), 400, y - 11, .16f, 1);
     const char* subs[] = { "HOLD", "BARS", "HALF", "BEATS", "PUSH" }; const char* quant[] = { "OFF", "1/16", "1/8", "1/4", "BAR" };
-    bool follow = ! proc.generated && proc.nnHasResult() && ! proc.currentLine()->empty();
+    bool follow = proc.following && proc.hasHeard;
     deckButton (g, "pat:creative", R (38, y, 70, 22), "CREATIVE", proc.patMode == 0 && ! follow, 6.4f);
     deckButton (g, "pat:complex", R (110, y, 70, 22), "COMPLEX", proc.patMode == 1 && ! follow, 6.4f);
     deckButton (g, "pat:sub", R (182, y, 78, 22), "SUB" + DOT() + subs[juce::jlimit (0, 4, proc.subStyle)], proc.patMode == 2 && ! follow, 6.4f);
@@ -1418,6 +1525,7 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         else if (what == "min") nn.minNoteMs = juce::jlimit (30.0, 400.0, std::round (nn.minNoteMs) + 10 * dir);
         else if (what == "keep") nnBassOnly = ! nnBassOnly;
         proc.renote();
+        if (proc.hasHeard && proc.following) proc.followHeard();
         proc.statusText = "Capture ear: sens " + juce::String ((int) nn.noteSens) + ", split " + juce::String ((int) nn.splitSens) + ", shortest note " + juce::String ((int) nn.minNoteMs) + " ms";
     }
     else if (id == "prev808") stepSound (-1);
@@ -1438,7 +1546,7 @@ void KnokkinEditor::click (const juce::String& id, bool right)
     else if (id == "load") loadFile();
     else if (id == "capture")
     {
-        if (proc.isCapturing()) { proc.stopCapture(); nnBack = page == neural ? front : page; setPage (neural); }
+        if (proc.isCapturing() || proc.captureWaiting()) proc.stopCapture();
         else proc.startCapture();
     }
     else if (id == "newline" || id == "hs:newline" || id == "pat:spin" || id == "roll:knokk") { proc.knokk (true); if (id == "roll:knokk") rollView.repaint(); }
@@ -1465,7 +1573,11 @@ void KnokkinEditor::click (const juce::String& id, bool right)
     else if (id == "generate") generate();
     else if (id == "legato") { proc.setParam ("legato", (float) (((int) pv ("legato") + dir + 3) % 3)); }
     else if (id == "dfilter") { proc.setParam ("filter", (float) (((int) pv ("filter") + dir + 5) % 5)); }
-    else if (id == "loopaudio") proc.statusText = proc.nnHasSource() ? "Your loop is in Neural Note: TRANSCRIBE it, then USE AS 808 LINE" : "No loop yet: CAPTURE or LOAD one";
+    else if (id == "loopaudio")
+    {
+        if (! proc.hasLoop()) proc.statusText = "No loop yet: CAPTURE or LOAD one";
+        else { proc.loopOn.store (! proc.loopOn.load()); proc.statusText = proc.loopOn.load() ? "The loop plays with the line, locked to the bars" : "The loop is muted; the line keeps its bass line"; }
+    }
     else if (id == "hs:paint")
     {
         proc.paint += right ? -10 : 10;
@@ -1480,7 +1592,9 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         proc.statusText = "Body: " + carBodies()[(size_t) proc.body].name + DOT() + carBodies()[(size_t) proc.body].about;
     }
     else if (id == "editroll") { setPage (roll); proc.statusText = "Piano roll: click to add or remove, drag to move, drag the end to stretch, right-click to slide"; }
-    else if (id == "neural") { nnBack = page == neural ? front : page; setPage (page == neural ? front : neural); }
+    else if (id == "follow") { if (proc.nnBusy.load()) proc.statusText = "Still listening for the bass line..."; else proc.setFollowing (! (proc.following && proc.hasHeard)); }
+    else if (id == "deckrandom") proc.randomDeck();
+    else if (id == "decklock") { proc.deckLock = ! proc.deckLock; proc.statusText = proc.deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; }
     else if (id == "roll:clear") { proc.clearLine(); rollView.repaint(); }
     else if (id == "roll:zoom") { rollView.viewLen = 0; rollView.viewT0 = 0; rollView.repaint(); }
     else if (id == "roll:back") setPage (front);
@@ -1689,8 +1803,7 @@ void KnokkinEditor::patternCommand (const juce::String& id, bool back)
     else if (id == "pat:sub") { if (proc.patMode == 2) proc.subStyle = (proc.subStyle + dir + 5) % 5; proc.patMode = 2; }
     else if (id == "pat:follow")
     {
-        if (! proc.nnHasResult()) { proc.statusText = "FOLLOW BASS LINE needs a CAPTURE or a loop first: Neural Note hears the bass in it"; return; }
-        proc.neuralToLine (true); return;
+        proc.setFollowing (! (proc.following && proc.hasHeard)); return;
     }
     else if (id == "grid:quant") proc.quantIndex = (proc.quantIndex + dir + 5) % 5;
     else if (id == "grid:octdown") proc.octShift = std::max (-2, proc.octShift - 1);
@@ -1712,12 +1825,7 @@ void KnokkinEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     juce::File f (files[0]);
     if (f.hasFileExtension ("mid;midi")) importMidi (f);
-    else if (proc.loadAudioFile (f))
-    {
-        if (page != neural) nnBack = page;
-        proc.transcribe();
-        setPage (neural);
-    }
+    else proc.loadAudioFile (f);   // the bass engine listens; the line follows when it's done
     repaint();
 }
 

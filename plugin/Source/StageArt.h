@@ -131,7 +131,7 @@ inline juce::Image scene (int theme, int body, int shift, int w, int h)
         if (st.isValid())
         {
             float k = std::max (w / (float) st.getWidth(), h / (float) st.getHeight());
-            g.drawImage (st, juce::Rectangle<float> ((w - st.getWidth() * k) / 2, (h - st.getHeight() * k) / 2, st.getWidth() * k, st.getHeight() * k));
+            g.setOpacity (1.0f); g.drawImage (st, juce::Rectangle<float> ((w - st.getWidth() * k) / 2, (h - st.getHeight() * k) / 2, st.getWidth() * k, st.getHeight() * k));
         }
         auto box = carBox (body);
         float ratio = 1568.f / 672.f;
@@ -142,7 +142,7 @@ inline juce::Image scene (int theme, int body, int shift, int w, int h)
         float gy = y + (box.getY() + box.getHeight()) * hp;
         juce::ColourGradient sh (juce::Colours::black.withAlpha (0.6f), w / 2.f, gy, juce::Colours::transparentBlack, w / 2.f + box.getWidth() * wp * .5f, gy, true);
         { juce::Graphics::ScopedSaveState ss (g); g.addTransform (juce::AffineTransform::scale (1, .12f, w / 2.f, gy)); g.setGradientFill (sh); g.fillEllipse (w / 2.f - box.getWidth() * wp * .5f, gy - box.getWidth() * wp * .5f, box.getWidth() * wp, box.getWidth() * wp); }
-        if (car.isValid()) g.drawImage (car, juce::Rectangle<float> (x, y, wp, hp));
+        g.setOpacity (1.0f); if (car.isValid()) g.drawImage (car, juce::Rectangle<float> (x, y, wp, hp));
     }
     cache.push_back ({ key, out });
     if (cache.size() > 64) cache.erase (cache.begin());

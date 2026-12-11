@@ -131,7 +131,10 @@ private:
     bool nnBassOnly = true; int nnRange = 0;
     // dragging a knob or a value, or a file out of the plug-in
     juce::String dragId, pressId; float dragY0 = 0, dragV0 = 0; bool dragStarted = false;
-    juce::Image hero; juce::String heroKey;
+    juce::Image hero, carImg, shadeImg; juce::String heroKey, carKey, shadeKey;
+    juce::Image carImage();
+    juce::Image shadeImage();
+    void drawCar (juce::Graphics&, double level, double t);
     juce::String lastSig;
     std::unique_ptr<juce::FileChooser> chooser;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KnokkinEditor)

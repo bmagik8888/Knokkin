@@ -1729,6 +1729,8 @@ public sealed partial class MainForm : Form
                 case "dragon": view = view == View.Dragon ? View.Main : View.Dragon; Invalidate(); return;
                 case "themes": if (view == View.Themes) view = View.Main; else { view = View.Themes; themeFamily = 0; themePage = themeIndex / 24; } Invalidate(); return;
                 case "generate": Generate(); return;
+                case "deckrandom": RandomDeck(); return;
+                case "decklock": deckLock = !deckLock; status = deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; Invalidate(); return;
                 case "dgenre": case "fgenre": OpenGenres(); return;
                 case "rndgenre": RandomGenre(); return;
                 case "themeback": StepTheme(-1); return;

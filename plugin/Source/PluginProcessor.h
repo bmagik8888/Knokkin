@@ -80,6 +80,22 @@ public:
     // ---- how lines are written: the deck's PATTERN and GRID rows
     int patMode = 1, subStyle = 0, quantIndex = 1, octShift = 0, rangeLow = 22, rangeHigh = 46, nameStyle = 1;
     juce::String patternStatus() const;
+    // ---- the stereo deck's RANDOM and LOCK
+    bool deckLock = false;
+    void randomDeck();
+    // ---- each genre's own sound
+    int soundForGenre (int g) const;
+    // ---- what CAPTURE and LOAD hear: the bass engine finds the bass line, its key and its chords, and the patterns
+    // follow them; everything lands on the bar grid at the loop's own tempo
+    std::atomic<bool> followPending { false };
+    bool autoFollow = false, following = false, hasHeard = false;
+    knokk::Loop heardLoop;
+    void followHeard();                 // the heard bass line becomes the line (message thread)
+    void setFollowing (bool on);
+    double loopBpm = 0; int loopBars = 0;
+    std::atomic<bool> loopOn { false };
+    bool hasLoop() const { const juce::SpinLock::ScopedLockType l (loopLock); return ! loopAudio.empty(); }
+    bool captureWaiting() const { return capArmed.load(); }
 
     // ---- drag-out files (written to the temp folder)
     juce::File writeMidiFile();
@@ -102,7 +118,7 @@ public:
     std::vector<knokk::NeuralNote> neuralNotes (bool bassOnly) const;
     void neuralToLine (bool bassOnly);
     /// Notes in seconds become the line: the 1/32 grid at the DAW's tempo, folded into the 808 register, the loop as long as them.
-    void notesToLine (const std::vector<knokk::NeuralNote>& notes, const juce::String& what);
+    void notesToLine (const std::vector<knokk::NeuralNote>& notes, const juce::String& what, double atBpm = -1);
     juce::File writeNeuralMidi (bool bassOnly);
     knokk::NeuralSettings nnSettings;
     std::atomic<bool> nnBusy { false };
@@ -129,7 +145,10 @@ private:
     float meterEnv = 0;
     int auditionLeft = 0, auditionPlaying = -1;
 
-    std::vector<float> capBuf; std::atomic<int> capWrite { 0 }; std::atomic<bool> capturing { false };
+    std::vector<float> capBuf; std::atomic<int> capWrite { 0 }; std::atomic<bool> capturing { false }, capArmed { false };
+    std::atomic<double> capBpm { 0 };
+    std::vector<float> loopAudio; double loopRate = 44100; mutable juce::SpinLock loopLock;
+    void setLoopAudio (const std::vector<float>& a, double rate, double bpm, int bars, bool playIt);
 
     mutable juce::CriticalSection nnLock;
     std::vector<float> nnAudio; double nnRate = 0;

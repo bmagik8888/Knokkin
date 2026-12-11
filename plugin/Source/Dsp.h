@@ -14,7 +14,7 @@ namespace knokk
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kBankRate = 44100;
 
-struct Sound { std::string name, category; std::vector<float> data; double root = 24; };
+struct Sound { std::string name, category; std::vector<float> data; double root = 24; double play = 0; };   // play: semitones the line is moved up for this section
 
 inline double frac (double x) { return x - std::floor (x); }
 inline double Saw (double p) { return 2 * p - 1; }
@@ -234,7 +234,11 @@ inline std::vector<Sound> buildBank()
             pool.emplace_back ([&, w] { for (size_t j = w; j < jobs.size(); j += nt) made[j] = jobs[j](); });
         for (auto& t : pool) t.join();
     }
-    // keep each section together, in the bank's order
+    // keep each section together, in the bank's order. Donks and Reese basses are made at C2 and speak in the octave
+    // above an 808 line (a donk bounces around 80-150 Hz, a Reese needs its upper harmonics), so the line plays them
+    // an octave up; 808s, basses and subs stay where the line is written.
+    for (auto& s : list) if (s.category == "DONK" || s.category == "REESE") s.play = 12;
+    for (auto& s : made) if (s.category == "DONK" || s.category == "REESE") s.play = 12;
     std::vector<Sound> out;
     for (auto& cat : sectionNames())
     {
@@ -382,8 +386,8 @@ public:
     {
         if (bank == nullptr || bank->empty()) return;
         int s = std::clamp (sound, 0, (int) bank->size() - 1);
-        double semi = note - (*bank)[(size_t) s].root;
-        lastNote = note;
+        double semi = note + (*bank)[(size_t) s].play - (*bank)[(size_t) s].root;
+        lastNote = note + (*bank)[(size_t) s].play;
         bool glide = (slideInto || legato > 0) && v1.on && v1.snd == s && v1.level > 0.05;
         if (glide)
         {

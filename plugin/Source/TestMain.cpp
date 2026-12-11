@@ -4,6 +4,7 @@
 #include <iostream>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "StageArt.h"
 
 struct TestHead : juce::AudioPlayHead
 {
@@ -50,9 +51,55 @@ static int hostTest (const juce::String& path)
     return ok ? 0 : 1;
 }
 
+/// Every sound in the bank played through the processor at a few notes: its peak, so silent or broken sounds show.
+static int soundsTest()
+{
+    KnokkinProcessor p; p.setPlayConfigDetails (0, 2, 48000, 480); p.prepareToPlay (48000, 480);
+    TestHead head; head.playing = false; p.setPlayHead (&head);
+    const auto& b = KnokkinProcessor::bank(); int bad = 0;
+    for (int i = 0; i < (int) b.size(); ++i)
+    {
+        p.setParam ("sound", (float) i);
+        float pk[3] = {}; double hiE = 0, allE = 0; float hpY = 0, hpX = 0;
+        int notes[3] = { 24, 29, 36 };
+        for (int k = 0; k < 3; ++k)
+        {
+            juce::AudioBuffer<float> buf (2, 480);
+            for (int blk = 0; blk < 60; ++blk)
+            {
+                juce::MidiBuffer m;
+                if (blk == 0) m.addEvent (juce::MidiMessage::noteOn (1, notes[k], (juce::uint8) 110), 0);
+                if (blk == 40) m.addEvent (juce::MidiMessage::noteOff (1, notes[k]), 0);
+                p.processBlock (buf, m); pk[k] = std::max (pk[k], buf.getMagnitude (0, 0, 480));
+                for (int q = 0; q < 480; ++q) { float x = buf.getSample (0, q); float y = 0.98f * (hpY + x - hpX); hpX = x; hpY = y; hiE += y * y; allE += x * x; }
+            }
+            for (int blk = 0; blk < 60; ++blk) { juce::MidiBuffer m; p.processBlock (buf, m); }
+        }
+        double rms = 0; for (float v : b[(size_t) i].data) rms += v * v; rms = std::sqrt (rms / std::max<size_t> (1, b[(size_t) i].data.size()));
+        bool ok = pk[0] > .05f && pk[1] > .05f && pk[2] > .05f;
+        if (! ok || i % 55 < 3 || i % 55 == 40) std::cout << (ok ? "ok  " : "BAD ") << b[(size_t) i].category << " " << b[(size_t) i].name << " root " << b[(size_t) i].root << " len " << b[(size_t) i].data.size()
+                                          << " rms " << rms << " heard(>150Hz) " << std::sqrt (hiE / (3 * 40 * 480)) << " all " << std::sqrt (allE / (3 * 40 * 480)) << " peaks " << pk[0] << " " << pk[1] << " " << pk[2] << std::endl;
+        if (! ok) ++bad;
+    }
+    std::cout << bad << " silent sounds" << std::endl;
+    return bad == 0 ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "--sounds") return soundsTest();
+    if (argc > 2 && juce::String (argv[1]) == "--car")
+    {
+        auto th = pluginThemes()[(size_t) defaultTheme()];
+        auto car = stage::paintedCar (th.body, th, 0);
+        auto small = car.rescaled (1000, 430, juce::Graphics::highResamplingQuality);
+        std::cout << "car " << car.getWidth() << "x" << car.getHeight() << " valid " << car.isValid() << " fmt " << (int) car.getFormat()
+                  << " small " << small.getWidth() << " fmt " << (int) small.getFormat() << " px " << small.getPixelAt (500, 250).toString() << std::endl;
+        juce::PNGImageFormat png; juce::File f { juce::String (argv[2]) }; f.deleteFile();
+        if (auto os = f.createOutputStream()) png.writeImageToStream (small, *os);
+        return 0;
+    }
     if (argc > 2 && juce::String (argv[1]) == "--host") return hostTest (juce::String (argv[2]));
     juce::File outDir = argc > 1 ? juce::File (juce::String (argv[1])) : juce::File::getCurrentWorkingDirectory();
     outDir.createDirectory();
@@ -140,8 +187,40 @@ int main (int argc, char** argv)
         for (int w = 0; w < 1200 && (p.nnBusy.load() || ! p.nnHasResult()); ++w) juce::Thread::sleep (100);
         nnMs = juce::Time::getMillisecondCounterHiRes() - t1;
         nnAll = (int) p.neuralNotes (false).size(); nnBass = (int) p.neuralNotes (true).size();
-        p.neuralToLine (true);
+        if (p.followPending.exchange (false)) p.followHeard();
     }
+    // the bass engine: the loop's tempo, its key and a line on the bars, then KNOKK over the heard chords
+    juce::String followReport;
+    {
+        int fstops = 0; for (auto n : p.currentLine()->notes) if (n) ++fstops;
+        if (std::getenv ("KNOKK_DEBUG")) for (auto& nn : p.neuralNotes (true)) std::cout << "  note " << nn.start << "-" << nn.end << " p" << nn.pitch << std::endl;
+        followReport << "follow: key " << KnokkinProcessor::keyNames()[p.key()] << ", loop " << juce::String (p.loopBpm, 1) << " BPM, " << p.loopBars << " bars, "
+                     << fstops << " stops, following " << (p.following ? "yes" : "no");
+        p.knokk (true);
+        int kst = 0; for (auto n : p.currentLine()->notes) if (n) ++kst;
+        followReport << ", KNOKK over its chords " << kst << " stops\n";
+    }
+    // each genre's own style: the first bar's hits for a few genres, and the sound each one picks
+    juce::String styleReport;
+    for (auto gname : { "Trap", "House", "Drum & Bass", "Reggaeton", "Jazz", "Country", "Baton Rouge" })
+    {
+        int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == gname) gi = i;
+        p.following = false;
+        p.pickGenre (gi, "");
+        p.knokk (true);
+        auto l = p.currentLine(); juce::String hits;
+        for (int t = 0; t < knokk::TPB; ++t) if (l->notes[(size_t) t]) hits << t << (l->flags[(size_t) t] & 2 ? "s" : "") << " ";
+        styleReport << "style " << gname << ": " << hits << "| " << KnokkinProcessor::bank()[(size_t) (int) p.params.getRawParameterValue ("sound")->load()].category
+                    << " " << KnokkinProcessor::bank()[(size_t) (int) p.params.getRawParameterValue ("sound")->load()].name << "\n";
+    }
+    // the stereo deck: RANDOM rolls it, LOCK keeps it
+    float cut0 = p.params.getRawParameterValue ("decay")->load(); p.randomDeck();
+    bool deckRolled = p.params.getRawParameterValue ("decay")->load() != cut0;
+    p.deckLock = true; float cut1 = p.params.getRawParameterValue ("decay")->load(); p.randomDeck();
+    bool deckKept = p.params.getRawParameterValue ("decay")->load() == cut1; p.deckLock = false;
+    // play the line on KNOKKIN's own clock so the trunk knocks in the picture
+    p.internalPlay.store (true); head.playing = false;
+    for (int b = 0; b < 40; ++b) { juce::MidiBuffer m; p.processBlock (buf, m); }
 
     // a picture of every page
     std::cout << "step: pictures" << std::endl;
@@ -149,9 +228,10 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (1140, 705);
         auto* ke = dynamic_cast<KnokkinEditor*> (ed.get());
-        const char* names[] = { "knokkin-screen.png", "knokkin-deck.png", "knokkin-roll.png", "knokkin-neural.png", "knokkin-themes.png", "knokkin-genres.png", "knokkin-keys.png", "knokkin-bank.png" };
+        const char* names[] = { "knokkin-screen.png", "knokkin-deck.png", "knokkin-roll.png", "knokkin-unused.png", "knokkin-themes.png", "knokkin-genres.png", "knokkin-keys.png", "knokkin-bank.png" };
         for (int pg = 0; pg < 8; ++pg)
         {
+            if (pg == 3) continue;   // Neural Note isn't a page of the plug-in any more: CAPTURE and LOAD use its engine
             if (ke != nullptr) ke->setPage ((KnokkinEditor::Page) pg);
             auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
             auto f = outDir.getChildFile (names[pg]); f.deleteFile();
@@ -171,11 +251,12 @@ int main (int argc, char** argv)
            << "midi file: " << mid.getFileName() << " (" << (int) mid.getSize() << " bytes)\n"
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
+           << followReport << styleReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

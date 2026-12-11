@@ -115,17 +115,40 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
-    // CAPTURE: keep what comes in before the outputs are written over it
+    // the clock: the DAW's when it plays, our own when PLAY is on
+    double bpm = internalBpm.load(), ppq = 0; bool playing = false, dawPlaying = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm()) bpm = *b;
+            if (pos->getIsPlaying()) { playing = dawPlaying = true; ppq = pos->getPpqPosition().orFallback (0.0); }
+        }
+    if (! playing && internalPlay.load()) { playing = true; ppq = internalPpq; internalPpq += n / sr * bpm / 60.0; }
+    if (! internalPlay.load()) internalPpq = 0;
+    lastBpm.store (bpm); running.store (playing);
+
+    // CAPTURE: keep what comes in before the outputs are written over it. While the DAW plays, recording starts on
+    // the next bar line, so the capture lines up with the bars and the line written from it does too.
     int nin = getTotalNumInputChannels();
     if (nin > 0)
     {
         float lvl = 0;
         for (int c = 0; c < nin; ++c) lvl = std::max (lvl, buffer.getMagnitude (c, 0, n));
         inLevel.store (std::max (lvl, inLevel.load() * 0.9f));
+        int from = 0;
+        if (capArmed.load())
+        {
+            if (! dawPlaying) { capArmed.store (false); capturing.store (true); capWrite.store (0); capBpm.store (0); }
+            else
+            {
+                double barPpq = std::ceil (ppq / 4 - 1e-9) * 4, off = (barPpq - ppq) * 60.0 / bpm * sr;
+                if (off < n) { from = std::max (0, (int) off); capArmed.store (false); capturing.store (true); capWrite.store (0); capBpm.store (bpm); }
+            }
+        }
         if (capturing.load() && ! capBuf.empty())
         {
             int w = capWrite.load();
-            for (int i = 0; i < n && w < (int) capBuf.size(); ++i, ++w)
+            for (int i = from; i < n && w < (int) capBuf.size(); ++i, ++w)
             {
                 float s = 0; for (int c = 0; c < nin; ++c) s += buffer.getSample (c, i);
                 capBuf[(size_t) w] = s / (float) nin;
@@ -136,18 +159,6 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
     buffer.clear();
     syncEngine (engine);
-
-    // the clock: the DAW's when it plays, our own when PLAY is on
-    double bpm = internalBpm.load(), ppq = 0; bool playing = false;
-    if (auto* ph = getPlayHead())
-        if (auto pos = ph->getPosition())
-        {
-            if (auto b = pos->getBpm()) bpm = *b;
-            if (pos->getIsPlaying()) { playing = true; ppq = pos->getPpqPosition().orFallback (0.0); }
-        }
-    if (! playing && internalPlay.load()) { playing = true; ppq = internalPpq; internalPpq += n / sr * bpm / 60.0; }
-    if (! internalPlay.load()) internalPpq = 0;
-    lastBpm.store (bpm); running.store (playing);
     engine.fx.bpm = bpm;
 
     struct Ev { int at; int kind; int note; bool slide; int vel; };   // kind 0 off, 1 on (line), 2 on (MIDI in), 3 off (MIDI in)
@@ -232,6 +243,24 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
         if (e >= evs.size() && pos < n) { engine.render (L + pos, R + pos, n - pos); pos = n; }
     }
+    // LOOP: the captured or loaded loop plays with the line, locked to the same bars (stretched to the tempo)
+    if (loopOn.load() && playing && loopBars > 0)
+    {
+        const juce::SpinLock::ScopedTryLockType lk (loopLock);
+        if (lk.isLocked() && ! loopAudio.empty())
+        {
+            double tps = bpm / 60.0 * knokk::BEAT / sr, t0 = ppq * knokk::BEAT, loopTicks = (double) loopBars * knokk::TPB;
+            double len = (double) loopAudio.size();
+            for (int i = 0; i < n; ++i)
+            {
+                double ft = std::fmod (t0 + i * tps, loopTicks); if (ft < 0) ft += loopTicks;
+                double sp = ft / loopTicks * len; int k = (int) sp; double fr = sp - k;
+                float a = loopAudio[(size_t) std::min (k, (int) len - 1)], b = loopAudio[(size_t) std::min (k + 1, (int) len - 1)];
+                float v = (float) (a + (b - a) * fr) * .6f;
+                L[i] += v; R[i] += v;
+            }
+        }
+    }
     if (! tmpR.empty()) for (int i = 0; i < n; ++i) L[i] = (L[i] + tmpR[(size_t) i]) * .5f;
     if (auditionPlaying >= 0) { auditionLeft -= n; if (auditionLeft <= 0) { engine.noteOff (auditionPlaying); auditionPlaying = -1; } }
     float peak = buffer.getMagnitude (0, 0, n);
@@ -277,6 +306,13 @@ void KnokkinProcessor::writeLine()
 {
     int g = genre(), k = key(), nb = bars();
     auto loop = knokk::stock (k % 12, k < 12, nb, g, shownBpm());
+    if (following && hasHeard && ! heardLoop.chords.empty())
+    {
+        // the captured song's own chords, repeated or cut to the loop's length
+        loop.chords.clear();
+        for (int q = 0; q < nb * 4; ++q) loop.chords.push_back (heardLoop.chords[(size_t) (q % (int) heardLoop.chords.size())]);
+        loop.keyPc = heardLoop.keyPc; loop.keyMinor = heardLoop.keyMinor;
+    }
     knokk::Line l (nb * knokk::TPB);
     if (patMode == 1)
         l = knokk::write (loop, params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("slide")->load(),
@@ -438,8 +474,10 @@ void KnokkinProcessor::pickGenre (int g, const juce::String& how)
               : "your DAW is at " + juce::String (b, 0) + " BPM, outside " + gr.name + "'s usual range";
     }
     else { internalBpm.store (gr.typical); tempo = "tempo set to " + juce::String (gr.typical) + " BPM"; }
+    int snd = soundForGenre (g);
+    setParam ("sound", (float) snd);
     rewrite();
-    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo;
+    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo + ", " + juce::String (bank()[(size_t) snd].name);
 }
 
 juce::String KnokkinProcessor::patternStatus() const
@@ -535,28 +573,42 @@ juce::File KnokkinProcessor::writeSoundFile()
 
 void KnokkinProcessor::startCapture()
 {
-    capWrite.store (0); capturing.store (true);
-    statusText = hasInput() ? "Capturing what comes into KNOKKIN... press STOP when it has played" :
-                              "Nothing comes into KNOKKIN: route a track to its side-chain input, or drop a WAV on Neural Note";
+    capWrite.store (0); capArmed.store (true);
+    statusText = ! hasInput() ? "Nothing comes into KNOKKIN: route a track to its side-chain input, or LOAD a loop"
+               : running.load() ? "Capture starts on the next bar line... press STOP after the bars you want"
+                                : "Capturing what comes into KNOKKIN... press STOP when it has played";
 }
 
 void KnokkinProcessor::stopCapture()
 {
+    bool wasArmed = capArmed.exchange (false);
     capturing.store (false);
+    if (wasArmed) { statusText = "Capture cancelled before it started"; return; }
     int n = capWrite.load();
     float peak = 0; for (int i = 0; i < n; ++i) peak = std::max (peak, std::abs (capBuf[(size_t) i]));
     if (n < sr * 1 || peak < 0.003f) { statusText = peak < 0.003f ? "Nothing was heard: play the audio into KNOKKIN while capturing" : "That was too short: capture at least a second"; return; }
+    // whole bars at the DAW's tempo (or KNOKKIN's own when the DAW was stopped)
+    double bpm = capBpm.load() > 0 ? capBpm.load() : internalBpm.load(), spBar = sr * 240.0 / bpm;
+    int bars = std::max (1, (int) std::round (n / spBar)), keep = (int) std::round (bars * spBar);
+    std::vector<float> a ((size_t) keep, 0.f);
+    std::copy (capBuf.begin(), capBuf.begin() + std::min (n, keep), a.begin());
+    float g = 0.9f / peak; for (auto& v : a) v *= g;
     {
         const juce::ScopedLock sl (nnLock);
-        nnAudio.assign (capBuf.begin(), capBuf.begin() + n); nnRate = sr; nnFrames = 0; nnNotes.clear();
-        float g = 0.9f / peak; for (auto& v : nnAudio) v *= g;
+        nnAudio = a; nnRate = sr; nnFrames = 0; nnNotes.clear();
     }
+    setLoopAudio (a, sr, bpm, bars, false);   // the DAW already plays what was captured
     nnSourceName = "Capture";
-    statusText = "Captured " + juce::String (n / sr, 1) + " s - transcribing...";
+    autoFollow = true;
+    statusText = "Captured " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String ((int) std::round (bpm)) + " BPM - finding the bass line...";
     transcribe();
 }
 
-// ------------------------------------------------------------------------------------------------ NEURAL NOTE
+void KnokkinProcessor::setLoopAudio (const std::vector<float>& a, double rate, double bpm, int bars, bool playIt)
+{
+    { const juce::SpinLock::ScopedLockType l (loopLock); loopAudio = a; loopRate = rate; }
+    loopBpm = bpm; loopBars = bars; loopOn.store (playIt);
+}
 
 bool KnokkinProcessor::loadAudioFile (const juce::File& f)
 {
@@ -573,7 +625,44 @@ bool KnokkinProcessor::loadAudioFile (const juce::File& f)
         nnAudio = std::move (mono); nnRate = r->sampleRate; nnFrames = 0; nnNotes.clear();
     }
     nnSourceName = f.getFileNameWithoutExtension();
-    statusText = "Loaded " + f.getFileName() + " - transcribing...";
+    // the loop's tempo: the DAW's when the loop is a whole number of bars at it, else the whole-bar tempo closest to
+    // the genre's own (a 4-bar loop of 6.86 s is 140 BPM)
+    double secs = len / r->sampleRate, dawBpm = lastBpm.load(), bpm = 0; int bars = 0;
+    {
+        double bDaw = secs * dawBpm / 240.0; int rb = (int) std::round (bDaw);
+        // a loop is often exported with a tail after its last bar: whole bars at the DAW's (or KNOKKIN's) tempo
+        // plus up to 1.5 s left over count as those bars
+        for (double cand : { running.load() ? dawBpm : internalBpm.load(), (double) kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical })
+        {
+            int b = (int) std::floor (secs * cand / 240.0 + .04);
+            double extra = secs - b * 240.0 / cand;
+            if (bars == 0 && b >= 1 && extra > -.15 && extra <= 1.5) { bpm = cand; bars = b; }
+        }
+        if (bars > 0) {}
+        else if (running.load() && rb >= 1 && std::abs (bDaw - rb) < .04 * rb) { bpm = dawBpm; bars = rb; }
+        else
+        {
+            const auto& gr = kGenres[std::clamp (genre(), 0, kNumGenres - 1)];
+            double best = 1e9;
+            for (int b : { 1, 2, 4, 8, 16, 32 })
+            {
+                double t = b * 240.0 / secs;
+                if (t < 60 || t > 200) continue;
+                double score = std::abs (t - gr.typical) - (t >= gr.lo && t <= gr.hi ? 100 : 0);
+                if (score < best) { best = score; bpm = t; bars = b; }
+            }
+            if (bars == 0) { bpm = dawBpm; bars = std::max (1, rb); }
+        }
+    }
+    if (! running.load()) internalBpm.store (bpm);
+    {
+        const juce::ScopedLock sl (nnLock);
+        // the loop is exactly its bars: the tail is cut (or a short loop padded) so it repeats in time
+        nnAudio.resize ((size_t) std::max (1.0, std::round (bars * 240.0 / bpm * nnRate)), 0.f);
+        setLoopAudio (nnAudio, nnRate, bpm, bars, true);
+    }
+    autoFollow = true;
+    statusText = "Loaded " + f.getFileName() + ": " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String (bpm, 1) + " BPM - finding the bass line...";
     transcribe();
     return true;
 }
@@ -598,7 +687,8 @@ void KnokkinProcessor::transcribe()
             auto notes = knokk::Neural::toNotes (note, onset, frames, settings);
             const juce::ScopedLock sl (nnLock);
             nnNote = std::move (note); nnOnset = std::move (onset); nnFrames = frames; nnNotes = std::move (notes);
-            nnStatus = "Neural Note found " + juce::String ((int) nnNotes.size()) + " notes in " + juce::String (a.size() / rate, 1) + " s";
+            nnStatus = "Heard " + juce::String ((int) nnNotes.size()) + " notes in " + juce::String (a.size() / rate, 1) + " s";
+            if (autoFollow) followPending.store (true);
         }
         else { const juce::ScopedLock sl (nnLock); nnStatus = nnCancel.load() ? "Transcription cancelled" : "Neural Note couldn't run: " + knokk::Neural::get().problem(); }
         nnBusy.store (false);
@@ -624,16 +714,16 @@ void KnokkinProcessor::neuralToLine (bool bassOnly)
     notesToLine (notes, "Neural Note line");
 }
 
-void KnokkinProcessor::notesToLine (const std::vector<knokk::NeuralNote>& notesIn, const juce::String& what)
+void KnokkinProcessor::notesToLine (const std::vector<knokk::NeuralNote>& notesIn, const juce::String& what, double atBpm)
 {
     auto sorted = notesIn;
     std::sort (sorted.begin(), sorted.end(), [] (auto& a, auto& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; });
     auto notes = knokk::Neural::lowestVoice (sorted);
     if (notes.empty()) { statusText = "No notes in it"; return; }
     generated = false;
-    double bpm = lastBpm.load(), tps = bpm / 60.0 * knokk::BEAT;
+    double bpm = atBpm > 0 ? atBpm : lastBpm.load(), tps = bpm / 60.0 * knokk::BEAT;
     double end = 0; for (auto& n : notes) end = std::max (end, n.end);
-    int needBars = (int) std::ceil (end * tps / knokk::TPB), choice = 6;
+    int needBars = atBpm > 0 && loopBars > 0 ? loopBars : (int) std::ceil (end * tps / knokk::TPB - 0.05), choice = 6;
     for (int i = 0; i < 7; ++i) if (barChoices[i] >= needBars) { choice = i; break; }
     int bars = barChoices[choice], ticks = bars * knokk::TPB;
     if (auto* prm = params.getParameter ("bars")) prm->setValueNotifyingHost (prm->convertTo0to1 ((float) choice));
@@ -671,6 +761,146 @@ juce::File KnokkinProcessor::writeNeuralMidi (bool bassOnly)
     return f;
 }
 
+// ------------------------------------------------------------------------------------------------ the bass engine
+
+/// What CAPTURE or LOAD heard becomes the line: the bass voice, at the loop's tempo, on the bar grid; its key is
+/// found (Krumhansl profiles weighted by how long each note sounds) and its chords, one per beat, from the bass
+/// note that sounds longest in that beat. KNOKK then writes the genre's patterns over those chords.
+void KnokkinProcessor::followHeard()
+{
+    auto notes = neuralNotes (true);
+    if (notes.empty()) { statusText = "No bass line was heard in it: try a louder or longer loop"; return; }
+    double bpm = loopBpm > 0 ? loopBpm : shownBpm(), spb = 60.0 / bpm;
+    // the network hears each note a little after it starts: the delay that puts the most notes on the 16th grid is
+    // taken off every note, so the line lands on the beat
+    {
+        double six = spb / 4, best = -1e9, bestOff = 0;
+        for (double off = -0.04; off <= 0.14; off += 0.0025)
+        {
+            double sc = 0;
+            for (auto& n : notes) { double ph = (n.start - off) / six; sc += std::cos (2 * juce::MathConstants<double>::pi * ph) * (n.end - n.start); }
+            if (sc > best) { best = sc; bestOff = off; }
+        }
+        for (auto& n : notes) { n.start = std::max (0.0, n.start - bestOff); n.end = std::max (n.start + .01, n.end - bestOff); }
+    }
+    double hist[12] = {};
+    double onBar[12] = {}, barTotal = 0;
+    for (auto& n : notes)
+    {
+        int pc = ((n.pitch % 12) + 12) % 12;
+        hist[pc] += (n.end - n.start) * (0.5 + n.amp);
+        double barPos = std::fmod (n.start / (spb * 4), 1.0);
+        if (barPos < .05 || barPos > .95) { onBar[pc] += n.start < spb * 4 ? 6 : 1; barTotal += n.start < spb * 4 ? 6 : 1; }   // the first downbeat counts most
+    }
+    static const double maj[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
+    static const double mnr[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+    int bestPc = 5; bool bestMinor = true; double bestScore = -1e9;
+    for (int m = 0; m < 2; ++m)
+        for (int pc = 0; pc < 12; ++pc)
+        {
+            double sc = 0; for (int i = 0; i < 12; ++i) sc += hist[(i + pc) % 12] * (m == 0 ? mnr[i] : maj[i]);
+            if (m == 0) sc *= 1.04;   // 808 music leans minor
+            double total = 0; for (double h : hist) total += h;
+            if (barTotal > 0) sc += total * 6 * onBar[pc] / barTotal;   // the home note lands on the bar lines
+            if (sc > bestScore) { bestScore = sc; bestPc = pc; bestMinor = m == 0; }
+        }
+    setParam ("key", (float) (bestMinor ? bestPc : 12 + bestPc));
+    int bars = loopBars > 0 ? loopBars : std::max (1, (int) std::ceil (notes.back().end / (spb * 4)));
+    knokk::Loop heard; heard.bpm = bpm; heard.bars = bars; heard.keyPc = bestPc; heard.keyMinor = bestMinor;
+    int prevPc = bestPc;
+    for (int q = 0; q < bars * 4; ++q)
+    {
+        double a = q * spb, b = a + spb, most = 0; int pc = -1;
+        for (auto& n : notes) { double ov = std::min (b, n.end) - std::max (a, n.start); if (ov > most) { most = ov; pc = ((n.pitch % 12) + 12) % 12; } }
+        if (pc < 0) pc = prevPc;
+        heard.chords.push_back ({ pc, knokk::chordMinor (bestMinor, pc - bestPc), 0 });
+        prevPc = pc;
+    }
+    heardLoop = heard; hasHeard = true; following = true;
+    notesToLine (notes, "The heard bass line", bpm);
+    generated = false;
+    statusText = "Heard the bass line: " + keyNames()[key()] + ", " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String ((int) std::round (bpm))
+               + " BPM. KNOKK writes " + kGenres[std::clamp (genre(), 0, kNumGenres - 1)].name + " patterns over its chords";
+}
+
+void KnokkinProcessor::setFollowing (bool on)
+{
+    if (on && ! hasHeard) { statusText = "FOLLOW BASS needs a CAPTURE or a LOADed loop first: the bass engine finds the bass line in it"; return; }
+    following = on;
+    if (on) followHeard();
+    else { knokk (true); statusText = "Back to the genre's own chords"; }
+}
+
+/// The stereo deck's RANDOM: every tone knob, the filter, legato and the nine effects rolled within musical ranges.
+void KnokkinProcessor::randomDeck()
+{
+    if (deckLock) { statusText = "The stereo deck is locked: unlock it to roll it"; return; }
+    auto& rnd = juce::Random::getSystemRandom();
+    auto U = [&] (double lo, double hi) { return (float) (lo + (hi - lo) * rnd.nextDouble()); };
+    auto low = [&] (double hi) { double u = rnd.nextDouble(); return (float) (u * u * hi); };   // mostly small
+    setParam ("unison", (float) (rnd.nextDouble() < .55 ? 1 : 2 + rnd.nextInt (4)));
+    setParam ("detune", std::round (U (4, 34))); setParam ("spread", std::round (U (25, 95))); setParam ("unilevel", std::round (U (45, 100)));
+    setParam ("growl", std::round (low (65))); setParam ("sub", std::round (low (60))); setParam ("fm", std::round (low (35)));
+    const auto& gr = kGenres[std::clamp (genre(), 0, kNumGenres - 1)];
+    setParam ("swing", (float) juce::jlimit (0, 100, gr.swing + rnd.nextInt (11) - 5));
+    int ft = rnd.nextDouble() < .45 ? 0 : 1 + rnd.nextInt (4);
+    setParam ("filter", (float) ft);
+    setParam ("cutoff", std::round (ft == 0 ? 100.f : U (45, 95))); setParam ("reso", std::round (low (55)));
+    setParam ("legato", (float) rnd.nextInt (3));
+    setParam ("attack", std::round (low (18))); setParam ("decay", std::round (U (160, 1400))); setParam ("sustain", std::round (U (45, 100))); setParam ("release", std::round (U (6, 160)));
+    int on = 0;
+    const auto& defs = knokk::FxRack::paramDefs();
+    for (int i = 0; i < knokk::FxRack::kSlots; ++i)
+    {
+        bool fxOn = rnd.nextDouble() < (i >= 6 ? .4 : .22);
+        setParam ("fx" + juce::String (i), fxOn ? 1.f : 0.f); if (fxOn) ++on;
+        for (size_t j = 0; j < defs[(size_t) i].size(); ++j) setParam ("fx" + juce::String (i) + "p" + juce::String ((int) j), std::round (U (.15, .85) * 100) / 100);
+    }
+    statusText = "Stereo deck rolled: " + juce::String ((int) params.getRawParameterValue ("unison")->load()) + " voice(s), " + juce::String (on) + " effect" + (on == 1 ? "" : "s") + " on";
+}
+
+/// The sound that suits a genre: its section and the bank's sounds made for that style.
+int KnokkinProcessor::soundForGenre (int g) const
+{
+    struct Pick { const char* genre; const char* section; std::initializer_list<const char*> words; };
+    static const Pick picks[] = {
+        { "Hip Hop", "808", { "Boulder", "Bedrock", "Concrete", "Granite" } }, { "West Coast", "BASS", { "Funk Synth", "Rubber Band", "Acid Line", "Ladder Saw" } },
+        { "Trap", "808", { "Boulder", "Quarry", "Tectonic", "Seismic", "Aftershock", "Furnace" } }, { "Drill", "808", { "Undertow", "Riptide", "Long Haul", "Slate", "Landslide" } },
+        { "Phonk", "808", { "Magma Core", "Furnace", "Oxblood", "Iron Horn" } }, { "R&B", "SUB", { "Sub Warm", "Sub Sine", "Sub Pressure" } },
+        { "Pop", "BASS", { "Round Body", "Pulse Pluck", "Analog Saw", "Rubber Band" } }, { "House", "BASS", { "House Organ", "Organ Floor", "Deep Sine" } },
+        { "Tech House", "BASS", { "Garage Bounce", "FM Punch", "Acid Line" } }, { "Techno", "BASS", { "Acid Line", "Distorted Saw", "Rolling Trance" } },
+        { "Trance", "BASS", { "Rolling Trance", "Ladder Saw", "Analog Saw" } }, { "Drum & Bass", "REESE", { "Reese Classic", "Reese Neuro", "Reese Dark", "Reese Tear" } },
+        { "Dubstep", "REESE", { "Reese Neuro", "Reese Tear", "Reese Grit" } }, { "Future Bass", "BASS", { "Analog Saw", "Fat Pulse", "Wide Drift" } },
+        { "Jersey Club", "808", { "Bull Run", "Eightfold", "Gravel", "Flint" } }, { "Garage", "SUB", { "Sub Short", "Sub Warm" } },
+        { "Grime", "BASS", { "Grime Square", "Square Knock" } }, { "Afrobeats", "BASS", { "Pulse Pluck", "Velvet Finger", "Round Body" } },
+        { "Dancehall", "SUB", { "Sub Sine", "Sub Short", "Sub Driven" } }, { "Reggaeton", "808", { "Concrete", "Bedrock", "Gravel" } },
+        { "Latin", "BASS", { "Velvet Finger", "Round Body", "Slap Pluck" } }, { "Funk", "BASS", { "Slap Pluck", "Funk Synth", "Rubber Band" } },
+        { "Disco", "BASS", { "Slap Pluck", "Fretless", "Funk Synth" } }, { "Soul", "BASS", { "Fretless", "Velvet Finger", "Neo Keys Bass" } },
+        { "Gospel", "BASS", { "Neo Keys Bass", "Fretless", "Organ Floor" } }, { "Jazz", "BASS", { "Fretless", "Velvet Finger" } },
+        { "Lo-Fi", "BASS", { "Round Body", "Triangle Sub", "Deep Sine" } }, { "Ambient", "SUB", { "Sub Sine", "Sub Triangle", "Sub Deep" } },
+        { "Rock & Metal", "BASS", { "Distorted Saw", "Square Knock" } }, { "Country", "BASS", { "Velvet Finger", "Fretless", "Pulse Pluck" } },
+        { "Synthwave", "BASS", { "Analog Saw", "Fat Pulse", "Ladder Saw" } }, { "Rage", "808", { "Magma Core", "Furnace", "Avalanche", "Sinkhole" } },
+        { "Plugg", "808", { "Long Haul", "Marble", "Onyx", "Quartz" } }, { "Detroit", "808", { "Flint", "Gravel", "Concrete", "Iron Horn" } },
+        { "Boom Bap", "BASS", { "Round Body", "Deep Sine", "Dub Sub" } }, { "Baton Rouge", "DONK", { "Donk Classic", "Donk Knocker", "Donk Bounce", "Donk Pumper" } },
+    };
+    const auto& b = bank();
+    std::string name = kGenres[std::clamp (g, 0, kNumGenres - 1)].name;
+    for (auto& p : picks)
+    {
+        if (name != p.genre) continue;
+        std::vector<int> hits, section;
+        for (int i = 0; i < (int) b.size(); ++i)
+        {
+            if (b[(size_t) i].category != p.section) continue;
+            section.push_back (i);
+            for (auto* w : p.words) if (b[(size_t) i].name.find (w) != std::string::npos) { hits.push_back (i); break; }
+        }
+        auto& from = hits.empty() ? section : hits;
+        if (! from.empty()) return from[(size_t) juce::Random::getSystemRandom().nextInt ((int) from.size())];
+    }
+    return juce::Random::getSystemRandom().nextInt ((int) b.size());   // ??? Fusion: anything
+}
+
 // ------------------------------------------------------------------------------------------------ state
 
 void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -686,6 +916,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("knoblock", kl, nullptr); state.setProperty ("barlock", bl, nullptr);
     state.setProperty ("body", body, nullptr); state.setProperty ("paint", paint, nullptr); state.setProperty ("generated", generated, nullptr);
     state.setProperty ("bpm", internalBpm.load(), nullptr);
+    state.setProperty ("decklock", deckLock, nullptr);
     state.setProperty ("pattern", juce::String (patMode) + "," + juce::String (subStyle) + "," + juce::String (quantIndex) + "," + juce::String (octShift) + ","
                                   + juce::String (rangeLow) + "," + juce::String (rangeHigh) + "," + juce::String (nameStyle), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
@@ -711,10 +942,11 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
     barLock.clear(); for (int i = 0; i < bl.length(); ++i) barLock.push_back (bl[i] == '1');
     body = state.getProperty ("body", -1); paint = state.getProperty ("paint", 0); generated = state.getProperty ("generated", false);
     if (state.hasProperty ("bpm")) internalBpm.store ((double) state.getProperty ("bpm"));
+    deckLock = state.getProperty ("decklock", false);
     auto pat = juce::StringArray::fromTokens (state.getProperty ("pattern").toString(), ",", "");
     if (pat.size() == 7) { patMode = pat[0].getIntValue(); subStyle = pat[1].getIntValue(); quantIndex = pat[2].getIntValue(); octShift = pat[3].getIntValue();
                            rangeLow = pat[4].getIntValue(); rangeHigh = pat[5].getIntValue(); nameStyle = pat[6].getIntValue(); }
-    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern" }) state.removeProperty (id, nullptr);
+    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock" }) state.removeProperty (id, nullptr);
     params.replaceState (state);
 }
 
