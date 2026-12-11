@@ -66,7 +66,13 @@ int main (int argc, char** argv)
     TestHead head; p.setPlayHead (&head);
     if (auto* g = p.params.getParameter ("genre")) g->setValueNotifyingHost (g->convertTo0to1 (2));    // Trap
     if (auto* s = p.params.getParameter ("slide")) s->setValueNotifyingHost (s->convertTo0to1 (60));
-    p.knokk (false);
+    p.knokk (true);
+    p.knobLock[0] = true; float rollsBefore = p.params.getRawParameterValue ("rolls")->load();
+    p.toggleBarLock (1); auto beforeLock = *p.currentLine();
+    p.knokk (true);
+    bool knobLockOk = p.params.getRawParameterValue ("rolls")->load() == rollsBefore;
+    bool barLockOk = true; for (int t = knokk::TPB; t < 2 * knokk::TPB; ++t) barLockOk = barLockOk && p.currentLine()->notes[(size_t) t] == beforeLock.notes[(size_t) t];
+    p.knobLock[0] = false; p.toggleBarLock (1);
     std::cout << "step: knokk" << std::endl;
     auto line = p.currentLine();
     int stops = 0; for (auto n : line->notes) if (n) ++stops;
@@ -141,17 +147,18 @@ int main (int argc, char** argv)
     std::cout << "step: pictures" << std::endl;
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-        ed->setSize (1000, 640);
+        ed->setSize (1140, 705);
         auto* ke = dynamic_cast<KnokkinEditor*> (ed.get());
-        const char* names[] = { "knokkin-screen.png", "knokkin-deck.png", "knokkin-roll.png", "knokkin-neural.png" };
-        for (int pg = 0; pg < 4; ++pg)
+        const char* names[] = { "knokkin-screen.png", "knokkin-deck.png", "knokkin-roll.png", "knokkin-neural.png", "knokkin-themes.png", "knokkin-genres.png", "knokkin-keys.png", "knokkin-bank.png" };
+        for (int pg = 0; pg < 8; ++pg)
         {
             if (ke != nullptr) ke->setPage ((KnokkinEditor::Page) pg);
-            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
             auto f = outDir.getChildFile (names[pg]); f.deleteFile();
             juce::PNGImageFormat png;
             if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
         }
+        if (ke != nullptr) ke->setPage (KnokkinEditor::front);
     }
 
     juce::String report;
@@ -163,11 +170,12 @@ int main (int argc, char** argv)
            << "state round trip: " << stops2 << " stops (expected " << stops << ")\n"
            << "midi file: " << mid.getFileName() << " (" << (int) mid.getSize() << " bytes)\n"
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
+           << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

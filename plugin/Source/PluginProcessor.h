@@ -5,6 +5,7 @@
 #include "Writer.h"
 #include "PluginThemes.h"
 #include "NeuralNet.h"
+#include <array>
 
 /// KNOKKIN' as a plug-in: an 808 instrument for any DAW. It plays MIDI from the DAW through the KNOKK BANK and the
 /// desktop engine (unison, envelope, FM, filter, growl, sub, nine effects); it writes its own 808 line (KNOKK) which
@@ -58,6 +59,27 @@ public:
     std::atomic<bool> internalPlay { false };
     juce::String statusText;
     int soundCount() const { return (int) bank().size(); }
+
+    // ---- the front, as on the desktop: knob locks, bar locks, the car's body and paint, reset
+    std::array<bool, 4> knobLock { { false, false, false, false } };   // ROLLS, SLIDE, DRIVE, DENSITY
+    std::vector<bool> barLock;
+    int body = -1, paint = 0;          // -1: the theme's own car; paint in degrees (-60..60)
+    bool generated = false;            // the line came from KNOKK, so moving a knob writes it again
+    std::atomic<double> internalBpm { 140 };
+    bool barLocked (int b) const { return b >= 0 && b < (int) barLock.size() && barLock[(size_t) b]; }
+    void toggleBarLock (int b);
+    void randomizeKnobs();
+    void rewrite();                    // the same line written again (knob moves, pattern changes)
+    void resetFront();
+    void setBars (int choice);         // the line repeats to fill a longer loop, or keeps its first bars
+    void pickGenre (int g, const juce::String& how);
+    double shownBpm() const { return running.load() ? lastBpm.load() : internalBpm.load(); }
+    int bars() const { return barChoices[std::clamp ((int) params.getRawParameterValue ("bars")->load(), 0, 6)]; }
+    int key() const { return (int) params.getRawParameterValue ("key")->load(); }
+    void setParam (const juce::String& id, float value);
+    // ---- how lines are written: the deck's PATTERN and GRID rows
+    int patMode = 1, subStyle = 0, quantIndex = 1, octShift = 0, rangeLow = 22, rangeHigh = 46, nameStyle = 1;
+    juce::String patternStatus() const;
 
     // ---- drag-out files (written to the temp folder)
     juce::File writeMidiFile();
@@ -117,6 +139,9 @@ private:
     std::atomic<bool> nnCancel { false };
     std::unique_ptr<std::thread> nnThread;
 
+    void writeLine();
+    void writeSimple (const knokk::Loop& a, knokk::Line& l) const;
+    void finishLine (knokk::Line& l) const;
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     static BusesProperties buses();
     void syncEngine (knokk::Engine& e) const;

@@ -187,6 +187,40 @@ static class Program
                 File.WriteAllLines(Path.Combine(dir, "themes.txt"), rows);
                 return 0;
             }
+            else if (args[i] == "--pluginstage" && i + 1 < args.Length)
+            {
+                // the plug-in's stage parts: every theme's street (b000.jpg...), every car cut out unpainted (car0.png...)
+                // with its window mask (win0.png...), themes.txt and bodies.txt
+                string dir = args[++i]; Directory.CreateDirectory(dir);
+                var enc = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+                var ep = new System.Drawing.Imaging.EncoderParameters(1); ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L);
+                string Hx(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+                var rows = new List<string>();
+                for (int t = 0; t < ThemeBank.All.Count; ++t)
+                {
+                    var th = ThemeBank.All[t];
+                    using (var bg0 = Backdrops.For(th, 1119, 450) ?? Streets.Render(th, 1119, 450, Scenes.Hash($"{th.Name}|{Stage.ForTheme(th.Name, th.Accent)}") | 1u))
+                    using (var bg = new Bitmap(bg0)) bg.Save(Path.Combine(dir, $"b{t:000}.jpg"), enc, ep);
+                    int bi = Stage.ForTheme(th.Name, th.Accent); var body = Stage.Bodies[bi];
+                    var (cast, amount) = Streets.Cast(th);
+                    rows.Add(string.Join("|", th.Name, th.Family, Hx(th.Accent), Hx(th.Accent2), Hx(th.Bg), Hx(th.Text), body.Name, body.About,
+                        Backdrops.Describe(th) ?? Streets.For(th).Name, Hx(cast), amount.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), bi));
+                }
+                File.WriteAllLines(Path.Combine(dir, "themes.txt"), rows);
+                var brows = new List<string>();
+                for (int b = 0; b < Stage.Bodies.Length; ++b)
+                {
+                    var body = Stage.Bodies[b];
+                    var (car, win) = Stage.CarInput(body, 1176, 504);
+                    car.Save(Path.Combine(dir, $"car{b}.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    using (var w8 = new Bitmap(win.Width / 2, win.Height / 2)) { using (var g = Graphics.FromImage(w8)) g.DrawImage(win, 0, 0, w8.Width, w8.Height); w8.Save(Path.Combine(dir, $"win{b}.png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    car.Dispose(); win.Dispose();
+                    string F(float v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                    brows.Add(string.Join("|", body.Name, body.About, F(body.Hue), F(body.Trunk.X), F(body.Trunk.Y), F(body.Trunk.Width), F(body.Trunk.Height), F(body.Door.X), F(body.Door.Y), Stage.IsTeal(body) ? 1 : 0));
+                }
+                File.WriteAllLines(Path.Combine(dir, "bodies.txt"), brows);
+                return 0;
+            }
             else if (args[i] == "--stageexport" && i + 1 < args.Length)
             {
                 // the front stage without its controls (the theme's street with its car), for the plug-in's screen:

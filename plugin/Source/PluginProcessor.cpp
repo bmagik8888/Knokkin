@@ -66,6 +66,8 @@ KnokkinProcessor::KnokkinProcessor() : AudioProcessor (buses()), params (*this, 
 {
     engine.bank = &bank();
     line = std::make_shared<knokk::Line> (8 * knokk::TPB);   // a new plug-in opens with an empty line, ready to KNOKK
+    internalBpm.store (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical);
+    barLock.assign (8, false);
     statusText = "Empty line: press KNOKK, play MIDI from your DAW, or capture audio for Neural Note";
 }
 
@@ -136,7 +138,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     syncEngine (engine);
 
     // the clock: the DAW's when it plays, our own when PLAY is on
-    double bpm = kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical, ppq = 0; bool playing = false;
+    double bpm = internalBpm.load(), ppq = 0; bool playing = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
@@ -237,20 +239,215 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     midi.swapWith (out);
 }
 
+void KnokkinProcessor::setParam (const juce::String& id, float value)
+{
+    if (auto* prm = params.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+}
+
+/// KNOKK (the desktop's NEW LINE): a new seed, the unlocked knobs rolled for the genre, then the line written.
 void KnokkinProcessor::knokk (bool newSeed)
 {
-    int g = genre();
-    int key = (int) params.getRawParameterValue ("key")->load();
-    int bars = barChoices[std::clamp ((int) params.getRawParameterValue ("bars")->load(), 0, 6)];
-    double bpm = running.load() ? lastBpm.load() : kGenres[std::clamp (g, 0, kNumGenres - 1)].typical;
-    if (newSeed) seed = seed * 1664525u + 1013904223u ^ (uint32_t) juce::Time::getMillisecondCounter();
-    auto loop = knokk::stock (key % 12, key < 12, bars, g, bpm);
-    auto l = std::make_shared<knokk::Line> (knokk::write (loop,
-        params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("slide")->load(),
-        params.getRawParameterValue ("rolls")->load(), seed, g));
-    { const juce::SpinLock::ScopedLockType lk (lineLock); line = l; }
-    int stops = 0; for (auto v : l->notes) if (v) ++stops;
-    statusText = juce::String (kGenres[g].name) + " in " + keyNames()[key] + " - " + juce::String (bars) + " bars, " + juce::String (stops) + " stops";
+    if (newSeed)
+    {
+        seed = seed * 1664525u + 1013904223u ^ (uint32_t) juce::Time::getMillisecondCounter();
+        randomizeKnobs();
+    }
+    writeLine();
+    generated = true;
+    bool locks = false; for (bool b : barLock) locks = locks || b;
+    int rolled = 0; for (bool k : knobLock) if (! k) ++rolled;
+    statusText = locks ? "A knokk around the locked bars"
+               : rolled > 0 ? "Knokk - " + juce::String (rolled) + " unlocked knob" + (rolled == 1 ? "" : "s") + " rolled"
+                            : juce::String ("Knokk - every knob is locked");
+}
+
+/// The four front knobs roll unless locked, within musical ranges bent by the genre (MainForm.RandomizeKnobs).
+void KnokkinProcessor::randomizeKnobs()
+{
+    const auto& gr = kGenres[std::clamp (genre(), 0, kNumGenres - 1)];
+    uint32_t s = seed ^ 0x9E3779B9u;
+    auto next = [&s] { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (double) (s & 0xFFFFFF) / 16777215.0; };
+    if (! knobLock[0]) setParam ("rolls", (float) std::round (std::clamp ((18 + next() * 58) * gr.roll, 0.0, 100.0)));
+    if (! knobLock[1]) setParam ("slide", (float) std::round (std::clamp ((next() * 46) * gr.slide, 0.0, 100.0)));
+    if (! knobLock[2]) setParam ("drive", (float) std::round (std::clamp ((next() * 58) * (.55 + gr.density * .55), 0.0, 100.0)));
+    if (! knobLock[3]) setParam ("density", (float) std::round (std::clamp ((16 + next() * 54) * gr.density, 0.0, 100.0)));
+}
+
+void KnokkinProcessor::writeLine()
+{
+    int g = genre(), k = key(), nb = bars();
+    auto loop = knokk::stock (k % 12, k < 12, nb, g, shownBpm());
+    knokk::Line l (nb * knokk::TPB);
+    if (patMode == 1)
+        l = knokk::write (loop, params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("slide")->load(),
+                          params.getRawParameterValue ("rolls")->load(), seed, g);
+    else writeSimple (loop, l);
+    finishLine (l);
+    // locked bars keep exactly what they had
+    auto old = currentLine();
+    if (old->ticks == l.ticks)
+        for (int b = 0; b < nb; ++b)
+            if (barLocked (b))
+                for (int t = b * knokk::TPB; t < (b + 1) * knokk::TPB && t < l.ticks; ++t)
+                { l.notes[(size_t) t] = old->notes[(size_t) t]; l.flags[(size_t) t] = old->flags[(size_t) t]; l.holds[(size_t) t] = old->holds[(size_t) t]; }
+    if ((int) barLock.size() != nb) barLock.resize ((size_t) nb, false);
+    setLine (std::make_shared<knokk::Line> (l));
+}
+
+/// CREATIVE (one note per chord, sliding when close) and SUB (a clean sub in one of five feels), as Patterns.cs.
+void KnokkinProcessor::writeSimple (const knokk::Loop& a, knokk::Line& l) const
+{
+    const int ticks = l.ticks;
+    if (a.chords.empty()) return;
+    auto chordAt = [&] (int t) { return a.chords[(size_t) std::clamp (t / knokk::BEAT, 0, (int) a.chords.size() - 1)]; };
+    auto root = [&] (int pc, int nearP)
+    {
+        int best = 0, bd = 99;
+        for (int p = rangeLow; p <= rangeHigh; ++p)
+            if (((p - pc) % 12 + 12) % 12 == 0 && std::abs (p - nearP) < bd) { bd = std::abs (p - nearP); best = p; }
+        return best > 0 ? best : rangeLow + ((pc - rangeLow) % 12 + 12) % 12;
+    };
+    int keyRoot = root (a.keyPc, rangeLow + 6);
+    struct Hit { int t, len, p; bool slide; };
+    std::vector<Hit> hits;
+    if (patMode == 0 || subStyle == 0)
+    {
+        int prev = keyRoot, start = 0; auto cur = chordAt (0);
+        for (int t = knokk::BEAT; t <= ticks; t += knokk::BEAT)
+        {
+            auto c = t < ticks ? chordAt (t) : knokk::Chord {};
+            if (t < ticks && c.pc == cur.pc) continue;
+            int p = patMode == 2 ? root (cur.pc, keyRoot) : root (cur.pc, prev);
+            bool slide = patMode == 0 && ! hits.empty() && std::abs (p - prev) <= 7 && p != prev;
+            hits.push_back ({ start, t - start, p, slide });
+            prev = p; start = t; cur = c;
+        }
+    }
+    else
+    {
+        int step = subStyle == 1 ? knokk::TPB : subStyle == 2 ? knokk::TPB / 2 : knokk::BEAT;
+        int push = subStyle == 4 ? knokk::BEAT / 2 : 0;
+        for (int t = 0; t < ticks; t += step)
+        {
+            int at = std::max (0, t - (t > 0 ? push : 0));
+            hits.push_back ({ at, step - (subStyle == 3 || subStyle == 4 ? 4 : 0), root (chordAt (std::min (ticks - 1, t)).pc, keyRoot), false });
+        }
+    }
+    for (auto& h : hits)
+    {
+        if (h.t < 0 || h.t >= ticks) continue;
+        l.notes[(size_t) h.t] = (uint8_t) h.p;
+        l.flags[(size_t) h.t] = (uint8_t) ((h.slide ? 1 : 0) | 2);
+        l.holds[(size_t) h.t] = (uint8_t) std::clamp (std::min (h.len, ticks - h.t), 1, 255);
+    }
+}
+
+/// Every line's finish (Patterns.cs Finish): onto the key's scale, into the 808 range, the octave shift, the grid.
+void KnokkinProcessor::finishLine (knokk::Line& l) const
+{
+    int k = key(), pc = k % 12; bool minor = k < 12;
+    static const int minorSet[] = { 0, 2, 3, 5, 7, 8, 10 }, majorSet[] = { 0, 2, 4, 5, 7, 9, 11 };
+    auto inScale = [&] (int n) { int d = ((n - pc) % 12 + 12) % 12; for (int i = 0; i < 7; ++i) if ((minor ? minorSet : majorSet)[i] == d) return true; return false; };
+    int lo = std::min (rangeLow, rangeHigh - 11), hi = std::max (rangeHigh, lo + 11);
+    auto fold = [&] (int p)
+    {
+        if (p <= 0) return p;
+        if (! inScale (p)) p = inScale (p - 1) ? p - 1 : p + 1;
+        while (p > hi) p -= 12;
+        while (p < lo) p += 12;
+        return std::clamp (p + 12 * octShift, 1, 127);
+    };
+    for (auto& n : l.notes) if (n) n = (uint8_t) fold (n);
+    static const int quant[] = { 0, 6, 12, 24, 96 };
+    int q = quant[std::clamp (quantIndex, 0, 4)];
+    if (q <= 6) return;
+    knokk::Line o (l.ticks);
+    for (int t = 0; t < l.ticks; ++t)
+    {
+        if (! l.notes[(size_t) t]) continue;
+        int s2 = std::min (l.ticks - 1, (int) std::round (t / (double) q) * q);
+        int hold = l.holds[(size_t) t] > 0 ? l.holds[(size_t) t] : q;
+        int len = std::min (std::max (q / 2, (int) std::round (hold / (double) q) * q), l.ticks - s2);
+        if (o.notes[(size_t) s2] && o.holds[(size_t) s2] >= len) continue;
+        o.notes[(size_t) s2] = l.notes[(size_t) t]; o.flags[(size_t) s2] = (uint8_t) ((l.flags[(size_t) t] & 1) | 2); o.holds[(size_t) s2] = (uint8_t) std::clamp (len, 1, 255);
+    }
+    l = o;
+}
+
+void KnokkinProcessor::rewrite()
+{
+    if (! generated) return;
+    writeLine();
+}
+
+void KnokkinProcessor::toggleBarLock (int b)
+{
+    if ((int) barLock.size() < bars()) barLock.resize ((size_t) bars(), false);
+    if (b < 0 || b >= (int) barLock.size()) return;
+    barLock[(size_t) b] = ! barLock[(size_t) b];
+    statusText = barLock[(size_t) b] ? "Bar " + juce::String (b + 1) + " is locked: KNOKK and the knobs leave it as it is" : "Bar " + juce::String (b + 1) + " is unlocked again";
+}
+
+/// RESET on the front: knobs, tail, volume, paint and body back to the start, bar locks off, the line emptied.
+void KnokkinProcessor::resetFront()
+{
+    internalPlay.store (false);
+    setParam ("rolls", 30); setParam ("slide", 0); setParam ("drive", 0); setParam ("density", 40);
+    setParam ("tail", 100); setParam ("volume", 0);
+    body = -1; paint = 0;
+    std::fill (barLock.begin(), barLock.end(), false);
+    internalBpm.store (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical);
+    clearLine();
+    statusText = "Reset: knobs, paint and body back to the start, the line is empty";
+}
+
+void KnokkinProcessor::setBars (int choice)
+{
+    choice = std::clamp (choice, 0, 6);
+    setParam ("bars", (float) choice);
+    int nb = barChoices[choice], ticks = nb * knokk::TPB;
+    auto old = currentLine();
+    auto l = std::make_shared<knokk::Line> (ticks);
+    bool blank = old->empty();
+    if (! blank && old->ticks > 0)
+        for (int t = 0; t < ticks; ++t)
+        {
+            if (t >= old->ticks && ticks <= old->ticks) break;
+            int s = t % old->ticks;
+            l->notes[(size_t) t] = old->notes[(size_t) s]; l->flags[(size_t) t] = old->flags[(size_t) s]; l->holds[(size_t) t] = old->holds[(size_t) s];
+        }
+    barLock.resize ((size_t) nb, false);
+    setLine (l);
+    statusText = juce::String (nb) + (nb == 1 ? " bar" : " bars") + (blank ? "" : ticks > old->ticks ? " - the line repeats to fill them" : " - the first bars are kept");
+}
+
+/// Wear a genre: the tempo moves to where it lives (a lesson as much as a setting); a written line is written again.
+void KnokkinProcessor::pickGenre (int g, const juce::String& how)
+{
+    g = std::clamp (g, 0, kNumGenres - 1);
+    setParam ("genre", (float) g);
+    const auto& gr = kGenres[g];
+    juce::String tempo;
+    if (running.load())
+    {
+        double b = lastBpm.load();
+        bool half = b * 2 >= gr.lo && b * 2 <= gr.hi, dbl = b / 2 >= gr.lo && b / 2 <= gr.hi;
+        tempo = b >= gr.lo && b <= gr.hi ? "your DAW's " + juce::String (b, 0) + " BPM fits"
+              : half ? "your DAW's " + juce::String (b, 0) + " BPM works as half-time"
+              : dbl ? "your DAW's " + juce::String (b, 0) + " BPM works as double-time"
+              : "your DAW is at " + juce::String (b, 0) + " BPM, outside " + gr.name + "'s usual range";
+    }
+    else { internalBpm.store (gr.typical); tempo = "tempo set to " + juce::String (gr.typical) + " BPM"; }
+    rewrite();
+    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo;
+}
+
+juce::String KnokkinProcessor::patternStatus() const
+{
+    static const char* subs[] = { "HOLD", "BARS", "HALF", "BEATS", "PUSH" };
+    static const char* q[] = { "OFF", "1/16", "1/8", "1/4", "BAR" };
+    juce::String s = patMode == 0 ? "CREATIVE: one 808 note per chord" : patMode == 2 ? juce::String ("SUB - ") + subs[subStyle] + ": a clean sub under the chords" : "COMPLEX: the full genre pattern";
+    return s + " - grid " + q[quantIndex] + " - 808 range " + juce::String (knokk::noteName (rangeLow % 12)) + juce::String (rangeLow / 12 - 1) + " to " + juce::String (knokk::noteName (rangeHigh % 12)) + juce::String (rangeHigh / 12 - 1) + " - oct " + (octShift > 0 ? "+" : "") + juce::String (octShift);
 }
 
 void KnokkinProcessor::clearLine()
@@ -258,6 +455,8 @@ void KnokkinProcessor::clearLine()
     int bars = barChoices[std::clamp ((int) params.getRawParameterValue ("bars")->load(), 0, 6)];
     auto l = std::make_shared<knokk::Line> (bars * knokk::TPB);
     { const juce::SpinLock::ScopedLockType lk (lineLock); line = l; }
+    barLock.resize ((size_t) bars, false);
+    generated = false;
     statusText = "Line cleared";
 }
 
@@ -431,6 +630,7 @@ void KnokkinProcessor::notesToLine (const std::vector<knokk::NeuralNote>& notesI
     std::sort (sorted.begin(), sorted.end(), [] (auto& a, auto& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; });
     auto notes = knokk::Neural::lowestVoice (sorted);
     if (notes.empty()) { statusText = "No notes in it"; return; }
+    generated = false;
     double bpm = lastBpm.load(), tps = bpm / 60.0 * knokk::BEAT;
     double end = 0; for (auto& n : notes) end = std::max (end, n.end);
     int needBars = (int) std::ceil (end * tps / knokk::TPB), choice = 6;
@@ -446,6 +646,7 @@ void KnokkinProcessor::notesToLine (const std::vector<knokk::NeuralNote>& notesI
         l->notes[(size_t) t] = (uint8_t) p; l->flags[(size_t) t] = 2; l->holds[(size_t) t] = (uint8_t) std::min (255, len);
     }
     setLine (l);
+    barLock.assign ((size_t) bars, false);
     int stops = 0; for (auto v : l->notes) if (v) ++stops;
     statusText = what + ": " + juce::String (stops) + " stops over " + juce::String (bars) + " bars at " + juce::String ((int) std::round (bpm)) + " BPM";
 }
@@ -481,6 +682,12 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("line", mb.toBase64Encoding(), nullptr);
     state.setProperty ("ticks", l->ticks, nullptr);
     state.setProperty ("seed", (juce::int64) seed, nullptr);
+    juce::String kl, bl; for (bool b : knobLock) kl << (b ? "1" : "0"); for (bool b : barLock) bl << (b ? "1" : "0");
+    state.setProperty ("knoblock", kl, nullptr); state.setProperty ("barlock", bl, nullptr);
+    state.setProperty ("body", body, nullptr); state.setProperty ("paint", paint, nullptr); state.setProperty ("generated", generated, nullptr);
+    state.setProperty ("bpm", internalBpm.load(), nullptr);
+    state.setProperty ("pattern", juce::String (patMode) + "," + juce::String (subStyle) + "," + juce::String (quantIndex) + "," + juce::String (octShift) + ","
+                                  + juce::String (rangeLow) + "," + juce::String (rangeHigh) + "," + juce::String (nameStyle), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -499,7 +706,15 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
         const juce::SpinLock::ScopedLockType lk (lineLock); line = l;
     }
     seed = (uint32_t) (juce::int64) state.getProperty ("seed", (juce::int64) seed);
-    state.removeProperty ("line", nullptr); state.removeProperty ("ticks", nullptr); state.removeProperty ("seed", nullptr);
+    auto kl = state.getProperty ("knoblock").toString(), bl = state.getProperty ("barlock").toString();
+    for (int i = 0; i < 4 && i < kl.length(); ++i) knobLock[(size_t) i] = kl[i] == '1';
+    barLock.clear(); for (int i = 0; i < bl.length(); ++i) barLock.push_back (bl[i] == '1');
+    body = state.getProperty ("body", -1); paint = state.getProperty ("paint", 0); generated = state.getProperty ("generated", false);
+    if (state.hasProperty ("bpm")) internalBpm.store ((double) state.getProperty ("bpm"));
+    auto pat = juce::StringArray::fromTokens (state.getProperty ("pattern").toString(), ",", "");
+    if (pat.size() == 7) { patMode = pat[0].getIntValue(); subStyle = pat[1].getIntValue(); quantIndex = pat[2].getIntValue(); octShift = pat[3].getIntValue();
+                           rangeLow = pat[4].getIntValue(); rangeHigh = pat[5].getIntValue(); nameStyle = pat[6].getIntValue(); }
+    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern" }) state.removeProperty (id, nullptr);
     params.replaceState (state);
 }
 
