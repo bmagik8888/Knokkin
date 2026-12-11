@@ -1,160 +1,160 @@
-New Year|Holidays|#ffd166|#ff4f6d|#0b0b1a|#f4f2eb|WIDEBODY|yellow widebody restomod|DOWNTOWN|#a7cbac|0.24|4
-Lunar New Year|Holidays|#ff3b30|#ffcf3f|#2a0a0a|#f4e6e7|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN|#a79699|0.16|1
-Valentine|Holidays|#ff3f6e|#ffb3c7|#2a0713|#f4e6ec|WIDEBODY|yellow widebody restomod|SUBURB · WET|#a798af|0.24|4
-St Patrick|Holidays|#3ddc84|#ffd166|#06170f|#e5f3ed|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#63cfb6|0.24|0
-Easter|Holidays|#e26a9a|#8bd3c7|#f7eef2|#291e26|DONK|magenta box sedan, lifted, four 15s|SUBURB · WET|#9da7be|0.24|5
-April Fools|Holidays|#b388ff|#ffd166|#16121f|#eeecf7|FASTBACK|blue-violet fastback muscle car|DOWNTOWN · WET|#8cb1e1|0.24|2
-Mother's Day|Holidays|#ff8fab|#ffd6e0|#2b1420|#f4ecf0|BOAT TAIL|burnt-orange 71 boat-tail coupe|SUBURB · WET|#a7b4c4|0.24|1
-Father's Day|Holidays|#4a90e2|#ffb347|#101b2a|#e6ecf5|TRUCK|turquoise El Camino-style, four 15s in the bed|SUBURB · WET|#67b4d7|0.24|7
-Independence|Holidays|#ff3b30|#f5f7ff|#0b1224|#f4e6e7|WAGON|copper 70s estate, sub wall under the tailgate|DOWNTOWN|#a79699|0.24|6
-Halloween|Holidays|#ff7a18|#9b5de5|#140b06|#f4ebe5|WIDEBODY|yellow widebody restomod|DOWNTOWN · FOG|#a7ac90|0.24|4
-Thanksgiving|Holidays|#d9822b|#f2c14e|#1c1108|#f1ebe6|MUSCLE SEDAN|candy-red four-door · black vinyl roof|SUBURB · WET|#99af97|0.24|3
-Christmas|Holidays|#e63946|#2ec4b6|#07130d|#f2e5e8|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · SNOW|#9e95a1|0.16|6
-Hanukkah|Holidays|#4d8bff|#ffd166|#0a1430|#e6ecf7|FASTBACK|blue-violet fastback muscle car|SUBURB · SNOW|#68b2e1|0.16|2
-Kwanzaa|Holidays|#e63946|#2a9d8f|#120d08|#f2e5e8|MUSCLE SEDAN|candy-red four-door · black vinyl roof|SUBURB · WET|#9e95a1|0.24|3
-Diwali|Holidays|#ffb703|#ff4d6d|#170b1e|#f4f0e3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|BACK ALLEY · WET|#a7c289|0.24|3
-Day of the Dead|Holidays|#ff5d8f|#ffca3a|#120b1a|#f4e8ee|FASTBACK|blue-violet fastback muscle car|HILL STREET · FOG|#a7a2ba|0.24|2
-Boxing Day|Holidays|#e63946|#f1faee|#0d1a12|#f2e5e8|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · SNOW|#bed7ff|0.16|3
-New Year's Eve|Holidays|#ffd166|#7f5af0|#080810|#f4f2eb|WIDEBODY|yellow widebody restomod|DOWNTOWN|#a7cbac|0.16|4
-Groundhog|Holidays|#8ecae6|#ffb703|#101a1a|#ebf1f5|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · SNOW|#7fc8d9|0.24|0
-Mardi Gras|Holidays|#9b5de5|#ffd166|#10081a|#ece8f5|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#84a2d8|0.24|5
-Saturday Morning|Cartoon|#ff6b35|#4ecdc4|#1a1030|#f4e9e7|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a7a79b|0.24|1
-Comic Book|Cartoon|#e63946|#1d3557|#f4ecd8|#29191e|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · WET|#9e95a1|0.24|6
-Rubber Hose|Cartoon|#f4f1de|#e07a5f|#101010|#f4f4f5|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a3d6d6|0.24|1
-Anime|Cartoon|#ff4fa3|#5ce1e6|#1b1035|#f4e7f0|FASTBACK|blue-violet fastback muscle car|PALM BOULEVARD|#a79dc1|0.24|2
-Pixel Quest|Cartoon|#57cc99|#ffd166|#0b1026|#e7f1ef|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|PALM BOULEVARD|#6cc9be|0.24|0
-Toon Splash|Cartoon|#00c2ff|#ffde59|#10202a|#e0f0f7|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#4ec5e1|0.24|0
-Bubblegum|Cartoon|#ff5d8f|#7ae7c7|#2a0f1e|#f4e8ee|MUSCLE SEDAN|candy-red four-door · black vinyl roof|NIGHT MARKET · WET|#a7a2ba|0.24|3
-Cel Shade|Cartoon|#ff8c42|#6a4c93|#15151c|#f4ece8|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#a7b39f|0.24|5
-Sketch|Cartoon|#2b2d42|#ef476f|#f7f5ef|#17181e|WAGON|copper 70s estate, sub wall under the tailgate|PALM BOULEVARD|#5d919f|0.24|6
-Saturday Villain|Cartoon|#b5179e|#f72585|#0d0b12|#eee3ef|FASTBACK|blue-violet fastback muscle car|PALM BOULEVARD|#8d8abf|0.24|2
-Basketball|Sports|#ff7a18|#f2c14e|#1a0f08|#f4ebe5|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#ffc48c|0.24|1
-Gridiron|Sports|#4caf50|#f5f7ff|#0a140c|#e6efe9|WIDEBODY|yellow widebody restomod|NIGHT MARKET · WET|#ffc48c|0.24|4
-Baseball|Sports|#e63946|#f1faee|#0f1016|#f2e5e8|FASTBACK|blue-violet fastback muscle car|FREEWAY · WET|#ffc48c|0.24|2
-Soccer|Sports|#2ecc71|#f5f7ff|#08130b|#e4f1ec|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#ffc48c|0.24|0
-Hockey|Sports|#4cc9f0|#f5f7ff|#0a1220|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · SNOW|#ffc48c|0.16|0
-Boxing|Sports|#ff3b30|#ffd166|#170a0a|#f4e6e7|WAGON|copper 70s estate, sub wall under the tailgate|WAREHOUSE ROW · WET|#ffc48c|0.24|6
-Skate|Sports|#ff5d8f|#ffd166|#111014|#f4e8ee|FASTBACK|blue-violet fastback muscle car|NIGHT MARKET · WET|#a7a2ba|0.24|2
-Surf|Sports|#00b4d8|#ffd166|#061a24|#e0eff4|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD|#ffaa78|0.24|7
-Tennis|Sports|#c7f464|#1b4332|#eef2e6|#262c21|BOAT TAIL|burnt-orange 71 boat-tail coupe|WAREHOUSE ROW · WET|#ffc48c|0.24|1
-Motorsport|Sports|#ff3b30|#f5f7ff|#0b0b0d|#f4e6e7|BOAT TAIL|burnt-orange 71 boat-tail coupe|FREEWAY · WET|#ffc48c|0.24|1
-Forest|Nature|#2d6a4f|#95d5b2|#08130b|#e4e9e9|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · FOG|#96aae6|0.24|0
-Ocean|Nature|#0077b6|#90e0ef|#04121c|#e0eaf1|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD · WET|#4eabc8|0.24|7
-Desert|Nature|#e09f3e|#fff3b0|#1c1208|#f2eee8|BOAT TAIL|burnt-orange 71 boat-tail coupe|FREEWAY · WET|#ffaa78|0.24|1
-Arctic|Nature|#0077b6|#caf0f8|#e8f4f8|#121f29|TRUCK|turquoise El Camino-style, four 15s in the bed|SUBURB · SNOW|#96aae6|0.16|7
-Volcano|Nature|#ff4d00|#ffd166|#150707|#f4e7e3|DONK|magenta box sedan, lifted, four 15s|HILL STREET · WET|#ffaa78|0.24|5
-Meadow|Nature|#80b918|#ffd166|#0b1508|#eaf0e5|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · WET|#ffaa78|0.24|6
-Rain|Nature|#5bc0eb|#9bc53d|#0a1118|#e7f0f6|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD · RAIN|#96aae6|0.24|7
-Aurora|Nature|#2ec4b6|#b388ff|#06101a|#e4f1f1|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE · SNOW|#96aae6|0.16|7
-Canyon|Nature|#c1121f|#fdf0d5|#1a0f0a|#efe2e5|WIDEBODY|yellow widebody restomod|HILL STREET · WET|#ffaa78|0.24|4
-Tropical|Nature|#06d6a0|#ffd166|#051a16|#e0f2f0|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD|#ffaa78|0.24|7
-Nebula|Space|#b388ff|#ff5d8f|#0b0618|#eeecf7|FASTBACK|blue-violet fastback muscle car|WAREHOUSE ROW · WET|#96aae6|0.24|2
-Lunar|Space|#c9d1d9|#8b949e|#101014|#f0f2f4|WAGON|copper 70s estate, sub wall under the tailgate|HILL STREET · WET|#96aae6|0.24|6
-Mars|Space|#e85d04|#ffba08|#190b06|#f3e8e3|WIDEBODY|yellow widebody restomod|FREEWAY · WET|#96aae6|0.24|4
-Saturn|Space|#ffd166|#b388ff|#120d1a|#f4f2eb|WIDEBODY|yellow widebody restomod|WAREHOUSE ROW · WET|#96aae6|0.24|4
-Eclipse|Space|#ffcc33|#6c5ce7|#0a0a0f|#f4f1e7|WIDEBODY|yellow widebody restomod|THE BRIDGE|#96aae6|0.24|4
-Comet|Space|#4cc9f0|#f5f7ff|#050b18|#e6f1f6|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE|#96aae6|0.24|7
-Black Hole|Space|#7f5af0|#2cb67d|#050507|#eae8f6|FASTBACK|blue-violet fastback muscle car|FREEWAY · WET|#96aae6|0.24|2
-Starburst|Space|#ff4fa3|#ffd166|#100818|#f4e7f0|DONK|magenta box sedan, lifted, four 15s|HILL STREET|#96aae6|0.24|5
-Observatory|Space|#90e0ef|#f5f7ff|#071018|#ecf3f6|TRUCK|turquoise El Camino-style, four 15s in the bed|HILL STREET · WET|#96aae6|0.24|7
-Solar Flare|Space|#ff7a18|#ffd166|#1a0a05|#f4ebe5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#ffaa78|0.24|3
-70s Sunburst|Retro|#e07a1f|#ffd166|#1a0d05|#f2ebe5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#ffaa78|0.24|3
-80s Neon|Retro|#ff2fb3|#00e5ff|#0a0618|#f4e5f1|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#a792c7|0.24|1
-90s VHS|Retro|#7f5af0|#ff5d8f|#0b0b14|#eae8f6|FASTBACK|blue-violet fastback muscle car|DOWNTOWN · RAIN|#7aa1dc|0.24|2
-Y2K Chrome|Retro|#9fb3c8|#4cc9f0|#0c1118|#edeff3|TRUCK|turquoise El Camino-style, four 15s in the bed|FREEWAY · WET|#ffc48c|0.24|7
-Arcade|Retro|#39ff14|#ff2fb3|#08080f|#e5f5e4|WIDEBODY|yellow widebody restomod|DOWNTOWN · WET|#61db8f|0.24|4
-Cassette|Retro|#e07a1f|#f2c14e|#171008|#f2ebe5|WAGON|copper 70s estate, sub wall under the tailgate|HILL STREET · WET|#9cac93|0.24|6
-Disco|Retro|#ffd166|#ff2fb3|#12081c|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|HILL STREET · WET|#a7cbac|0.24|3
-Polaroid|Retro|#8d6e63|#e76f51|#f2ede4|#211e21|WAGON|copper 70s estate, sub wall under the tailgate|PALM BOULEVARD|#7fa8ab|0.24|6
-Boombox|Retro|#ff7a18|#4cc9f0|#101014|#f4ebe5|DONK|magenta box sedan, lifted, four 15s|THE BRIDGE|#a7ac90|0.24|5
-Pinball|Retro|#ff2fb3|#ffd166|#0d0812|#f4e5f1|WAGON|copper 70s estate, sub wall under the tailgate|BACK ALLEY · WET|#a792c7|0.24|6
-Concrete|Urban|#b0b0b0|#ff7a18|#141414|#eeeff1|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#bed7ff|0.24|3
-Graffiti|Urban|#ff2fb3|#39ff14|#101018|#f4e5f1|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#a792c7|0.24|2
-Nightclub|Urban|#b388ff|#00e5ff|#08060f|#eeecf7|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#8cb1e1|0.24|5
-Subway|Urban|#ffd166|#4cc9f0|#0a0c10|#f4f2eb|BOAT TAIL|burnt-orange 71 boat-tail coupe|BACK ALLEY · RAIN|#a7cbac|0.24|1
-Rooftop|Urban|#ffb703|#4cc9f0|#0c1018|#f4f0e3|WIDEBODY|yellow widebody restomod|BACK ALLEY · WET|#ffc48c|0.24|4
-Vinyl|Urban|#e07a1f|#f5f7ff|#121010|#f2ebe5|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#9cac93|0.24|1
-Boom Bap|Urban|#ffd166|#e63946|#151008|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a7cbac|0.24|3
-Streetlight|Urban|#ffcc33|#4cc9f0|#0a0f14|#f4f1e7|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#a7c99a|0.24|4
-Block Party|Urban|#ff5d8f|#ffd166|#180a14|#f4e8ee|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a7a2ba|0.24|3
-Skyline|Urban|#4cc9f0|#ffd166|#06090f|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|FREEWAY · WET|#ffc48c|0.24|0
-Cherry|Food|#ff3b5c|#ffd166|#22060d|#f4e6ea|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#bed7ff|0.24|3
-Lime|Food|#a7e22e|#f5f7ff|#0a1806|#edf3e6|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#bed7ff|0.24|1
-Orange|Food|#ff8c00|#ffd166|#1a0d05|#f4ece3|WAGON|copper 70s estate, sub wall under the tailgate|DOWNTOWN · WET|#bed7ff|0.24|6
-Blueberry|Food|#5b6cff|#b388ff|#0a0b1a|#e7eaf7|FASTBACK|blue-violet fastback muscle car|NIGHT MARKET · WET|#bed7ff|0.24|2
-Chocolate|Food|#c08552|#f2c14e|#140d08|#efece9|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#bed7ff|0.24|5
-Vanilla|Food|#d4a373|#6b4f3a|#f3ead8|#282422|WIDEBODY|yellow widebody restomod|SUBURB · WET|#bed7ff|0.24|4
-Watermelon|Food|#ff4d6d|#80ed99|#1a0710|#f4e7eb|WAGON|copper 70s estate, sub wall under the tailgate|PALM BOULEVARD|#bed7ff|0.24|6
-Bubble Tea|Food|#d4a373|#ffb3c7|#17100d|#f1eeec|WIDEBODY|yellow widebody restomod|HILL STREET · WET|#bed7ff|0.24|4
-Fire|Elements|#ff4d00|#ffd166|#170705|#f4e7e3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE BRIDGE|#a79c88|0.24|3
-Water|Elements|#00b4d8|#90e0ef|#04121c|#e0eff4|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|PALM BOULEVARD · RAIN|#4ec1d4|0.24|0
-Earth|Elements|#9c6644|#95d5b2|#120e08|#ece9e8|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#96aae6|0.24|1
-Air|Elements|#48cae4|#f5f7ff|#eaf6ff|#1a282e|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE|#96aae6|0.24|7
-Lightning|Elements|#ffe066|#7f5af0|#0a0a14|#f4f3eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|FREEWAY · RAIN|#ffc48c|0.24|3
-Ice|Elements|#0096c7|#caf0f8|#e8f7ff|#12222b|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · SNOW|#4eb6ce|0.16|0
-Magma|Elements|#ff3b30|#ff9f1c|#140505|#f4e6e7|WIDEBODY|yellow widebody restomod|SUBURB · WET|#96aae6|0.24|4
-Storm|Elements|#4cc9f0|#ffd166|#0a0f16|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|FREEWAY · RAIN|#ffc48c|0.24|0
-8FA Signature|Studio|#f5b53d|#ff4a3d|#08090b|#f4efe8|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a3c19d|0.24|1
-Gold Foil|Studio|#d4af37|#fff3b0|#14100a|#f1efe7|WAGON|copper 70s estate, sub wall under the tailgate|WAREHOUSE ROW · WET|#98bf9b|0.24|6
-Platinum|Studio|#c0c6d0|#f5f7ff|#101216|#eff1f3|WAGON|copper 70s estate, sub wall under the tailgate|FREEWAY · WET|#ffc48c|0.24|6
-Noir|Studio|#f5f7ff|#e63946|#08080a|#f4f5f7|FASTBACK|blue-violet fastback muscle car|BACK ALLEY · RAIN|#a3d8e1|0.24|2
-Zen|Studio|#95d5b2|#ffd166|#10150f|#ecf2f1|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · WET|#96aae6|0.24|0
-Dream|Studio|#b388ff|#ffb3c7|#150f22|#eeecf7|FASTBACK|blue-violet fastback muscle car|SUBURB · FOG|#96aae6|0.24|2
-Festival|Studio|#ff8fab|#ffd166|#150a1e|#f4ecf0|FASTBACK|blue-violet fastback muscle car|WAREHOUSE ROW · WET|#a7b4c4|0.24|2
-Minimal|Studio|#111111|#ff3b30|#f5f5f5|#141519|DONK|magenta box sedan, lifted, four 15s|WAREHOUSE ROW · WET|#53878e|0.24|5
-Candy|Studio|#ff8fab|#7ae7c7|#1a0f1a|#f4ecf0|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#a7b4c4|0.24|5
-Juneteenth|Holidays|#e63946|#2a9d8f|#140a06|#f2e5e8|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#9e95a1|0.24|6
-Earth Day|Holidays|#52b788|#4cc9f0|#06140c|#e7f0ee|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#96aae6|0.24|0
-Cinco de Mayo|Holidays|#2a9d8f|#e63946|#120a08|#e3edee|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|NIGHT MARKET|#ffaa78|0.24|0
-Lantern Festival|Holidays|#ff7a18|#ffd166|#1a0805|#f4ebe5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|NIGHT MARKET · WET|#a7ac90|0.24|3
-Claymation|Cartoon|#e07a5f|#81b29a|#1a120c|#f2ebea|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · WET|#9caca9|0.24|3
-Sunday Funnies|Cartoon|#1d3557|#e63946|#f6f1e1|#151920|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD|#5894a6|0.24|7
-Spooky Toon|Cartoon|#7bf1a8|#b388ff|#0e0b14|#eaf4f0|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|NIGHT MARKET · FOG|#79d6c3|0.24|0
-Space Cadet|Cartoon|#ffde59|#ff5d8f|#0a0f24|#f4f3ea|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#a7cfa7|0.24|1
-Golf|Sports|#95d5b2|#f5f7ff|#0b170e|#ecf2f1|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|HILL STREET · WET|#ffc48c|0.24|0
-Track & Field|Sports|#ff5f1f|#f5f7ff|#1a0a08|#f4e9e5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#ffc48c|0.24|3
-Volleyball|Sports|#ffd166|#4cc9f0|#0e1626|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#a7cbac|0.24|3
-Snowboard|Sports|#3a86ff|#ff006e|#e9f3fa|#182130|FASTBACK|blue-violet fastback muscle car|SUBURB · SNOW|#96aae6|0.16|2
-Sakura|Nature|#ffb7c5|#f5f7ff|#1c0f15|#f4f0f3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|HILL STREET · WET|#96aae6|0.24|3
-Swamp|Nature|#8ac926|#6a994e|#0b120a|#ebf1e6|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · RAIN|#96aae6|0.24|6
-Andromeda|Space|#4361ee|#f72585|#070b1c|#e5e9f6|FASTBACK|blue-violet fastback muscle car|FREEWAY · WET|#96aae6|0.24|2
-Supernova|Space|#ff4d6d|#ffd166|#140608|#f4e7eb|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#96aae6|0.24|1
-Synthwave|Retro|#f72585|#4cc9f0|#120624|#f4e4ed|BOAT TAIL|burnt-orange 71 boat-tail coupe|PALM BOULEVARD|#ffaa78|0.24|1
-Jukebox|Retro|#ff3b30|#4cc9f0|#170a08|#f4e6e7|WIDEBODY|yellow widebody restomod|THE BRIDGE|#a79699|0.24|4
-Neon Alley|Urban|#00f5d4|#f15bb5|#07070d|#e0f5f4|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|BACK ALLEY · WET|#4ed7d2|0.24|0
-Trap House|Urban|#ff2a2a|#b0b0b0|#0c0c0c|#f4e4e6|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#a79097|0.24|1
-Mango|Food|#ffb703|#fb8500|#1a1005|#f4f0e3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|NIGHT MARKET · WET|#bed7ff|0.24|3
-Mint Chip|Food|#98f5e1|#c08552|#0b1612|#ecf5f5|TRUCK|turquoise El Camino-style, four 15s in the bed|HILL STREET · WET|#bed7ff|0.24|7
-Crystal|Elements|#a0e7ff|#e0aaff|#0b0f1a|#edf3f7|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE|#86d2e1|0.24|7
-Smoke|Elements|#adb5bd|#ff7a18|#121214|#eeeff2|DONK|magenta box sedan, lifted, four 15s|SUBURB · FOG|#8ac1ca|0.24|5
-8FA Gold|Studio|#ffcc4d|#ff3d3d|#0a0806|#f4f1e9|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a7c9a3|0.24|1
-Midnight Mix|Studio|#5e60ce|#64dfdf|#05070f|#e8e9f3|FASTBACK|blue-violet fastback muscle car|BACK ALLEY · FOG|#6ea3d0|0.24|2
-Trap|Music|#ff3b30|#ffd166|#0a0a0c|#f4e6e7|DONK|magenta box sedan, lifted, four 15s|BACK ALLEY · WET|#a79699|0.24|5
-Drill|Music|#4cc9f0|#adb5bd|#06080d|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|BACK ALLEY · RAIN|#68c8dc|0.24|0
-Lo-Fi|Music|#e9c46a|#a3b18a|#16120f|#f3f1eb|WIDEBODY|yellow widebody restomod|BACK ALLEY · RAIN|#9fc6ad|0.24|4
-Phonk|Music|#9d4edd|#ff006e|#0d0712|#ede7f4|DONK|magenta box sedan, lifted, four 15s|BACK ALLEY · WET|#849dd5|0.24|5
-R&B|Music|#c77dff|#ffb3c7|#14070f|#f0ebf7|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#93ade1|0.24|5
-Gospel|Music|#ffd166|#f5f7ff|#0f0d07|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · WET|#a7cbac|0.24|3
-Afrobeats|Music|#ffb703|#06d6a0|#0b1308|#f4f0e3|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#a7c289|0.24|4
-Reggaeton|Music|#ff6d00|#00b4d8|#120a08|#f4eae3|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#a7a888|0.24|5
-Jazz|Music|#e0a458|#4ea8de|#0a0d14|#f2eeea|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#9cbba7|0.24|1
-Rage|Music|#ff0054|#ffbd00|#0d0306|#f4e1e9|BOAT TAIL|burnt-orange 71 boat-tail coupe|BACK ALLEY · WET|#a782a5|0.24|1
-Retro Console|Gaming|#ff3b3b|#4c9fff|#0f0f17|#f4e6e7|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#a7969d|0.24|3
-Speedrun|Gaming|#39ff14|#f5f7ff|#07120a|#e5f5e4|WIDEBODY|yellow widebody restomod|FREEWAY · WET|#ffc48c|0.24|4
-Boss Fight|Gaming|#ff2e2e|#ff9f1c|#140508|#f4e5e6|BOAT TAIL|burnt-orange 71 boat-tail coupe|WAREHOUSE ROW · WET|#a79298|0.24|1
-Dungeon|Gaming|#c08552|#8ecae6|#0d0b0a|#efece9|DONK|magenta box sedan, lifted, four 15s|BACK ALLEY · FOG|#91b0a5|0.24|5
-Esports|Gaming|#00e5ff|#ff2fb3|#060a14|#e0f3f7|TRUCK|turquoise El Camino-style, four 15s in the bed|BACK ALLEY · WET|#ffc48c|0.24|7
-Headset|Gaming|#7b2cbf|#4cc9f0|#0d0d12|#eae4f2|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#7991cb|0.24|5
-Power Up|Gaming|#ffd60a|#ff5d8f|#100c1c|#f4f2e4|WAGON|copper 70s estate, sub wall under the tailgate|DOWNTOWN · WET|#a7cc8c|0.24|6
-Respawn|Gaming|#4cc9f0|#ff7a18|#081014|#e6f1f6|TRUCK|turquoise El Camino-style, four 15s in the bed|BACK ALLEY · WET|#68c8dc|0.24|7
-Candy Red|Hood Cars|#e3101e|#f5f7ff|#120406|#f2e2e5|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#9d8793|0.24|2
-Box on 28s|Hood Cars|#2f6bff|#d9dde6|#0a0b10|#e4e9f7|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#5ea7e1|0.24|2
-Bubble|Hood Cars|#18c48f|#e6f2ee|#0b1210|#e2f1ee|TRUCK|turquoise El Camino-style, four 15s in the bed|THE HOOD · WET|#56c6ba|0.24|7
-Donk|Hood Cars|#ff8a00|#ffe0a3|#140b03|#f4ece3|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#a7b288|0.24|6
-Glasshouse|Hood Cars|#9b5de5|#e9e1ff|#0c0a14|#ece8f5|DONK|magenta box sedan, lifted, four 15s|THE HOOD · WET|#84a2d8|0.24|5
-Slab|Hood Cars|#c2185b|#ffd166|#08080c|#f0e3ea|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#918aa8|0.24|6
-Swangas|Hood Cars|#c0c6d0|#ff3b30|#0a0a0a|#eff1f3|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#91c7d1|0.24|6
-Pop Trunk|Hood Cars|#ff2fb3|#00e5ff|#0a0612|#f4e5f1|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#a792c7|0.24|1
-Hi-Riser|Hood Cars|#7ed957|#f5f7ff|#06110a|#eaf2ea|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#7acda6|0.24|4
-Chrome Lips|Hood Cars|#e8eaef|#e3101e|#101114|#f3f4f6|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#9fd3dc|0.24|2
-Redline|Hood Cars|#ff3030|#e8c48a|#050506|#f4e5e7|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a79299|0.24|3
+New Year|Holidays|#ffd166|#ff4f6d|#0b0b1a|#f4f2eb|WIDEBODY|yellow widebody restomod|DOWNTOWN|#a7cbac|0.24|4|NONE
+Lunar New Year|Holidays|#ff3b30|#ffcf3f|#2a0a0a|#f4e6e7|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN|#a79699|0.16|1|NONE
+Valentine|Holidays|#ff3f6e|#ffb3c7|#2a0713|#f4e6ec|WIDEBODY|yellow widebody restomod|SUBURB · WET|#a798af|0.24|4|WET
+St Patrick|Holidays|#3ddc84|#ffd166|#06170f|#e5f3ed|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#63cfb6|0.24|0|WET
+Easter|Holidays|#e26a9a|#8bd3c7|#f7eef2|#291e26|DONK|magenta box sedan, lifted, four 15s|SUBURB · WET|#9da7be|0.24|5|WET
+April Fools|Holidays|#b388ff|#ffd166|#16121f|#eeecf7|FASTBACK|blue-violet fastback muscle car|DOWNTOWN · WET|#8cb1e1|0.24|2|WET
+Mother's Day|Holidays|#ff8fab|#ffd6e0|#2b1420|#f4ecf0|BOAT TAIL|burnt-orange 71 boat-tail coupe|SUBURB · WET|#a7b4c4|0.24|1|WET
+Father's Day|Holidays|#4a90e2|#ffb347|#101b2a|#e6ecf5|TRUCK|turquoise El Camino-style, four 15s in the bed|SUBURB · WET|#67b4d7|0.24|7|WET
+Independence|Holidays|#ff3b30|#f5f7ff|#0b1224|#f4e6e7|WAGON|copper 70s estate, sub wall under the tailgate|DOWNTOWN|#a79699|0.24|6|NONE
+Halloween|Holidays|#ff7a18|#9b5de5|#140b06|#f4ebe5|WIDEBODY|yellow widebody restomod|DOWNTOWN · FOG|#a7ac90|0.24|4|NONE
+Thanksgiving|Holidays|#d9822b|#f2c14e|#1c1108|#f1ebe6|MUSCLE SEDAN|candy-red four-door · black vinyl roof|SUBURB · WET|#99af97|0.24|3|WET
+Christmas|Holidays|#e63946|#2ec4b6|#07130d|#f2e5e8|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · SNOW|#9e95a1|0.16|6|NONE
+Hanukkah|Holidays|#4d8bff|#ffd166|#0a1430|#e6ecf7|FASTBACK|blue-violet fastback muscle car|SUBURB · SNOW|#68b2e1|0.16|2|NONE
+Kwanzaa|Holidays|#e63946|#2a9d8f|#120d08|#f2e5e8|MUSCLE SEDAN|candy-red four-door · black vinyl roof|SUBURB · WET|#9e95a1|0.24|3|WET
+Diwali|Holidays|#ffb703|#ff4d6d|#170b1e|#f4f0e3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|BACK ALLEY · WET|#a7c289|0.24|3|WET
+Day of the Dead|Holidays|#ff5d8f|#ffca3a|#120b1a|#f4e8ee|FASTBACK|blue-violet fastback muscle car|HILL STREET · FOG|#a7a2ba|0.24|2|NONE
+Boxing Day|Holidays|#e63946|#f1faee|#0d1a12|#f2e5e8|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · SNOW|#bed7ff|0.16|3|NONE
+New Year's Eve|Holidays|#ffd166|#7f5af0|#080810|#f4f2eb|WIDEBODY|yellow widebody restomod|DOWNTOWN|#a7cbac|0.16|4|NONE
+Groundhog|Holidays|#8ecae6|#ffb703|#101a1a|#ebf1f5|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · SNOW|#7fc8d9|0.24|0|NONE
+Mardi Gras|Holidays|#9b5de5|#ffd166|#10081a|#ece8f5|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#84a2d8|0.24|5|WET
+Saturday Morning|Cartoon|#ff6b35|#4ecdc4|#1a1030|#f4e9e7|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a7a79b|0.24|1|WET
+Comic Book|Cartoon|#e63946|#1d3557|#f4ecd8|#29191e|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · WET|#9e95a1|0.24|6|WET
+Rubber Hose|Cartoon|#f4f1de|#e07a5f|#101010|#f4f4f5|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a3d6d6|0.24|1|WET
+Anime|Cartoon|#ff4fa3|#5ce1e6|#1b1035|#f4e7f0|FASTBACK|blue-violet fastback muscle car|PALM BOULEVARD|#a79dc1|0.24|2|CLEAR
+Pixel Quest|Cartoon|#57cc99|#ffd166|#0b1026|#e7f1ef|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|PALM BOULEVARD|#6cc9be|0.24|0|CLEAR
+Toon Splash|Cartoon|#00c2ff|#ffde59|#10202a|#e0f0f7|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#4ec5e1|0.24|0|WET
+Bubblegum|Cartoon|#ff5d8f|#7ae7c7|#2a0f1e|#f4e8ee|MUSCLE SEDAN|candy-red four-door · black vinyl roof|NIGHT MARKET · WET|#a7a2ba|0.24|3|WET
+Cel Shade|Cartoon|#ff8c42|#6a4c93|#15151c|#f4ece8|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#a7b39f|0.24|5|WET
+Sketch|Cartoon|#2b2d42|#ef476f|#f7f5ef|#17181e|WAGON|copper 70s estate, sub wall under the tailgate|PALM BOULEVARD|#5d919f|0.24|6|CLEAR
+Saturday Villain|Cartoon|#b5179e|#f72585|#0d0b12|#eee3ef|FASTBACK|blue-violet fastback muscle car|PALM BOULEVARD|#8d8abf|0.24|2|CLEAR
+Basketball|Sports|#ff7a18|#f2c14e|#1a0f08|#f4ebe5|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#ffc48c|0.24|1|WET
+Gridiron|Sports|#4caf50|#f5f7ff|#0a140c|#e6efe9|WIDEBODY|yellow widebody restomod|NIGHT MARKET · WET|#ffc48c|0.24|4|WET
+Baseball|Sports|#e63946|#f1faee|#0f1016|#f2e5e8|FASTBACK|blue-violet fastback muscle car|FREEWAY · WET|#ffc48c|0.24|2|WET
+Soccer|Sports|#2ecc71|#f5f7ff|#08130b|#e4f1ec|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#ffc48c|0.24|0|WET
+Hockey|Sports|#4cc9f0|#f5f7ff|#0a1220|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · SNOW|#ffc48c|0.16|0|SNOW
+Boxing|Sports|#ff3b30|#ffd166|#170a0a|#f4e6e7|WAGON|copper 70s estate, sub wall under the tailgate|WAREHOUSE ROW · WET|#ffc48c|0.24|6|WET
+Skate|Sports|#ff5d8f|#ffd166|#111014|#f4e8ee|FASTBACK|blue-violet fastback muscle car|NIGHT MARKET · WET|#a7a2ba|0.24|2|WET
+Surf|Sports|#00b4d8|#ffd166|#061a24|#e0eff4|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD|#ffaa78|0.24|7|CLEAR
+Tennis|Sports|#c7f464|#1b4332|#eef2e6|#262c21|BOAT TAIL|burnt-orange 71 boat-tail coupe|WAREHOUSE ROW · WET|#ffc48c|0.24|1|WET
+Motorsport|Sports|#ff3b30|#f5f7ff|#0b0b0d|#f4e6e7|BOAT TAIL|burnt-orange 71 boat-tail coupe|FREEWAY · WET|#ffc48c|0.24|1|WET
+Forest|Nature|#2d6a4f|#95d5b2|#08130b|#e4e9e9|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · FOG|#96aae6|0.24|0|FOG
+Ocean|Nature|#0077b6|#90e0ef|#04121c|#e0eaf1|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD · WET|#4eabc8|0.24|7|WET
+Desert|Nature|#e09f3e|#fff3b0|#1c1208|#f2eee8|BOAT TAIL|burnt-orange 71 boat-tail coupe|FREEWAY · WET|#ffaa78|0.24|1|WET
+Arctic|Nature|#0077b6|#caf0f8|#e8f4f8|#121f29|TRUCK|turquoise El Camino-style, four 15s in the bed|SUBURB · SNOW|#96aae6|0.16|7|SNOW
+Volcano|Nature|#ff4d00|#ffd166|#150707|#f4e7e3|DONK|magenta box sedan, lifted, four 15s|HILL STREET · WET|#ffaa78|0.24|5|WET
+Meadow|Nature|#80b918|#ffd166|#0b1508|#eaf0e5|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · WET|#ffaa78|0.24|6|WET
+Rain|Nature|#5bc0eb|#9bc53d|#0a1118|#e7f0f6|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD · RAIN|#96aae6|0.24|7|RAIN
+Aurora|Nature|#2ec4b6|#b388ff|#06101a|#e4f1f1|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE · SNOW|#96aae6|0.16|7|SNOW
+Canyon|Nature|#c1121f|#fdf0d5|#1a0f0a|#efe2e5|WIDEBODY|yellow widebody restomod|HILL STREET · WET|#ffaa78|0.24|4|WET
+Tropical|Nature|#06d6a0|#ffd166|#051a16|#e0f2f0|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD|#ffaa78|0.24|7|CLEAR
+Nebula|Space|#b388ff|#ff5d8f|#0b0618|#eeecf7|FASTBACK|blue-violet fastback muscle car|WAREHOUSE ROW · WET|#96aae6|0.24|2|WET
+Lunar|Space|#c9d1d9|#8b949e|#101014|#f0f2f4|WAGON|copper 70s estate, sub wall under the tailgate|HILL STREET · WET|#96aae6|0.24|6|WET
+Mars|Space|#e85d04|#ffba08|#190b06|#f3e8e3|WIDEBODY|yellow widebody restomod|FREEWAY · WET|#96aae6|0.24|4|WET
+Saturn|Space|#ffd166|#b388ff|#120d1a|#f4f2eb|WIDEBODY|yellow widebody restomod|WAREHOUSE ROW · WET|#96aae6|0.24|4|WET
+Eclipse|Space|#ffcc33|#6c5ce7|#0a0a0f|#f4f1e7|WIDEBODY|yellow widebody restomod|THE BRIDGE|#96aae6|0.24|4|CLEAR
+Comet|Space|#4cc9f0|#f5f7ff|#050b18|#e6f1f6|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE|#96aae6|0.24|7|CLEAR
+Black Hole|Space|#7f5af0|#2cb67d|#050507|#eae8f6|FASTBACK|blue-violet fastback muscle car|FREEWAY · WET|#96aae6|0.24|2|WET
+Starburst|Space|#ff4fa3|#ffd166|#100818|#f4e7f0|DONK|magenta box sedan, lifted, four 15s|HILL STREET|#96aae6|0.24|5|CLEAR
+Observatory|Space|#90e0ef|#f5f7ff|#071018|#ecf3f6|TRUCK|turquoise El Camino-style, four 15s in the bed|HILL STREET · WET|#96aae6|0.24|7|WET
+Solar Flare|Space|#ff7a18|#ffd166|#1a0a05|#f4ebe5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#ffaa78|0.24|3|WET
+70s Sunburst|Retro|#e07a1f|#ffd166|#1a0d05|#f2ebe5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#ffaa78|0.24|3|CLEAR
+80s Neon|Retro|#ff2fb3|#00e5ff|#0a0618|#f4e5f1|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#a792c7|0.24|1|CLEAR
+90s VHS|Retro|#7f5af0|#ff5d8f|#0b0b14|#eae8f6|FASTBACK|blue-violet fastback muscle car|DOWNTOWN · RAIN|#7aa1dc|0.24|2|RAIN
+Y2K Chrome|Retro|#9fb3c8|#4cc9f0|#0c1118|#edeff3|TRUCK|turquoise El Camino-style, four 15s in the bed|FREEWAY · WET|#ffc48c|0.24|7|WET
+Arcade|Retro|#39ff14|#ff2fb3|#08080f|#e5f5e4|WIDEBODY|yellow widebody restomod|DOWNTOWN · WET|#61db8f|0.24|4|WET
+Cassette|Retro|#e07a1f|#f2c14e|#171008|#f2ebe5|WAGON|copper 70s estate, sub wall under the tailgate|HILL STREET · WET|#9cac93|0.24|6|WET
+Disco|Retro|#ffd166|#ff2fb3|#12081c|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|HILL STREET · WET|#a7cbac|0.24|3|WET
+Polaroid|Retro|#8d6e63|#e76f51|#f2ede4|#211e21|WAGON|copper 70s estate, sub wall under the tailgate|PALM BOULEVARD|#7fa8ab|0.24|6|CLEAR
+Boombox|Retro|#ff7a18|#4cc9f0|#101014|#f4ebe5|DONK|magenta box sedan, lifted, four 15s|THE BRIDGE|#a7ac90|0.24|5|CLEAR
+Pinball|Retro|#ff2fb3|#ffd166|#0d0812|#f4e5f1|WAGON|copper 70s estate, sub wall under the tailgate|BACK ALLEY · WET|#a792c7|0.24|6|WET
+Concrete|Urban|#b0b0b0|#ff7a18|#141414|#eeeff1|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#bed7ff|0.24|3|WET
+Graffiti|Urban|#ff2fb3|#39ff14|#101018|#f4e5f1|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#a792c7|0.24|2|WET
+Nightclub|Urban|#b388ff|#00e5ff|#08060f|#eeecf7|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#8cb1e1|0.24|5|WET
+Subway|Urban|#ffd166|#4cc9f0|#0a0c10|#f4f2eb|BOAT TAIL|burnt-orange 71 boat-tail coupe|BACK ALLEY · RAIN|#a7cbac|0.24|1|RAIN
+Rooftop|Urban|#ffb703|#4cc9f0|#0c1018|#f4f0e3|WIDEBODY|yellow widebody restomod|BACK ALLEY · WET|#ffc48c|0.24|4|WET
+Vinyl|Urban|#e07a1f|#f5f7ff|#121010|#f2ebe5|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#9cac93|0.24|1|WET
+Boom Bap|Urban|#ffd166|#e63946|#151008|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a7cbac|0.24|3|WET
+Streetlight|Urban|#ffcc33|#4cc9f0|#0a0f14|#f4f1e7|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#a7c99a|0.24|4|WET
+Block Party|Urban|#ff5d8f|#ffd166|#180a14|#f4e8ee|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a7a2ba|0.24|3|WET
+Skyline|Urban|#4cc9f0|#ffd166|#06090f|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|FREEWAY · WET|#ffc48c|0.24|0|WET
+Cherry|Food|#ff3b5c|#ffd166|#22060d|#f4e6ea|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#bed7ff|0.24|3|CLEAR
+Lime|Food|#a7e22e|#f5f7ff|#0a1806|#edf3e6|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#bed7ff|0.24|1|WET
+Orange|Food|#ff8c00|#ffd166|#1a0d05|#f4ece3|WAGON|copper 70s estate, sub wall under the tailgate|DOWNTOWN · WET|#bed7ff|0.24|6|WET
+Blueberry|Food|#5b6cff|#b388ff|#0a0b1a|#e7eaf7|FASTBACK|blue-violet fastback muscle car|NIGHT MARKET · WET|#bed7ff|0.24|2|WET
+Chocolate|Food|#c08552|#f2c14e|#140d08|#efece9|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#bed7ff|0.24|5|WET
+Vanilla|Food|#d4a373|#6b4f3a|#f3ead8|#282422|WIDEBODY|yellow widebody restomod|SUBURB · WET|#bed7ff|0.24|4|WET
+Watermelon|Food|#ff4d6d|#80ed99|#1a0710|#f4e7eb|WAGON|copper 70s estate, sub wall under the tailgate|PALM BOULEVARD|#bed7ff|0.24|6|CLEAR
+Bubble Tea|Food|#d4a373|#ffb3c7|#17100d|#f1eeec|WIDEBODY|yellow widebody restomod|HILL STREET · WET|#bed7ff|0.24|4|WET
+Fire|Elements|#ff4d00|#ffd166|#170705|#f4e7e3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE BRIDGE|#a79c88|0.24|3|CLEAR
+Water|Elements|#00b4d8|#90e0ef|#04121c|#e0eff4|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|PALM BOULEVARD · RAIN|#4ec1d4|0.24|0|RAIN
+Earth|Elements|#9c6644|#95d5b2|#120e08|#ece9e8|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#96aae6|0.24|1|CLEAR
+Air|Elements|#48cae4|#f5f7ff|#eaf6ff|#1a282e|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE|#96aae6|0.24|7|CLEAR
+Lightning|Elements|#ffe066|#7f5af0|#0a0a14|#f4f3eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|FREEWAY · RAIN|#ffc48c|0.24|3|RAIN
+Ice|Elements|#0096c7|#caf0f8|#e8f7ff|#12222b|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · SNOW|#4eb6ce|0.16|0|SNOW
+Magma|Elements|#ff3b30|#ff9f1c|#140505|#f4e6e7|WIDEBODY|yellow widebody restomod|SUBURB · WET|#96aae6|0.24|4|WET
+Storm|Elements|#4cc9f0|#ffd166|#0a0f16|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|FREEWAY · RAIN|#ffc48c|0.24|0|RAIN
+8FA Signature|Studio|#f5b53d|#ff4a3d|#08090b|#f4efe8|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a3c19d|0.24|1|WET
+Gold Foil|Studio|#d4af37|#fff3b0|#14100a|#f1efe7|WAGON|copper 70s estate, sub wall under the tailgate|WAREHOUSE ROW · WET|#98bf9b|0.24|6|WET
+Platinum|Studio|#c0c6d0|#f5f7ff|#101216|#eff1f3|WAGON|copper 70s estate, sub wall under the tailgate|FREEWAY · WET|#ffc48c|0.24|6|WET
+Noir|Studio|#f5f7ff|#e63946|#08080a|#f4f5f7|FASTBACK|blue-violet fastback muscle car|BACK ALLEY · RAIN|#a3d8e1|0.24|2|RAIN
+Zen|Studio|#95d5b2|#ffd166|#10150f|#ecf2f1|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|SUBURB · WET|#96aae6|0.24|0|WET
+Dream|Studio|#b388ff|#ffb3c7|#150f22|#eeecf7|FASTBACK|blue-violet fastback muscle car|SUBURB · FOG|#96aae6|0.24|2|FOG
+Festival|Studio|#ff8fab|#ffd166|#150a1e|#f4ecf0|FASTBACK|blue-violet fastback muscle car|WAREHOUSE ROW · WET|#a7b4c4|0.24|2|WET
+Minimal|Studio|#111111|#ff3b30|#f5f5f5|#141519|DONK|magenta box sedan, lifted, four 15s|WAREHOUSE ROW · WET|#53878e|0.24|5|WET
+Candy|Studio|#ff8fab|#7ae7c7|#1a0f1a|#f4ecf0|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#a7b4c4|0.24|5|WET
+Juneteenth|Holidays|#e63946|#2a9d8f|#140a06|#f2e5e8|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#9e95a1|0.24|6|WET
+Earth Day|Holidays|#52b788|#4cc9f0|#06140c|#e7f0ee|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#96aae6|0.24|0|WET
+Cinco de Mayo|Holidays|#2a9d8f|#e63946|#120a08|#e3edee|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|NIGHT MARKET|#ffaa78|0.24|0|NONE
+Lantern Festival|Holidays|#ff7a18|#ffd166|#1a0805|#f4ebe5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|NIGHT MARKET · WET|#a7ac90|0.24|3|WET
+Claymation|Cartoon|#e07a5f|#81b29a|#1a120c|#f2ebea|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · WET|#9caca9|0.24|3|WET
+Sunday Funnies|Cartoon|#1d3557|#e63946|#f6f1e1|#151920|TRUCK|turquoise El Camino-style, four 15s in the bed|PALM BOULEVARD|#5894a6|0.24|7|CLEAR
+Spooky Toon|Cartoon|#7bf1a8|#b388ff|#0e0b14|#eaf4f0|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|NIGHT MARKET · FOG|#79d6c3|0.24|0|FOG
+Space Cadet|Cartoon|#ffde59|#ff5d8f|#0a0f24|#f4f3ea|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#a7cfa7|0.24|1|CLEAR
+Golf|Sports|#95d5b2|#f5f7ff|#0b170e|#ecf2f1|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|HILL STREET · WET|#ffc48c|0.24|0|WET
+Track & Field|Sports|#ff5f1f|#f5f7ff|#1a0a08|#f4e9e5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#ffc48c|0.24|3|WET
+Volleyball|Sports|#ffd166|#4cc9f0|#0e1626|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#a7cbac|0.24|3|CLEAR
+Snowboard|Sports|#3a86ff|#ff006e|#e9f3fa|#182130|FASTBACK|blue-violet fastback muscle car|SUBURB · SNOW|#96aae6|0.16|2|SNOW
+Sakura|Nature|#ffb7c5|#f5f7ff|#1c0f15|#f4f0f3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|HILL STREET · WET|#96aae6|0.24|3|WET
+Swamp|Nature|#8ac926|#6a994e|#0b120a|#ebf1e6|WAGON|copper 70s estate, sub wall under the tailgate|SUBURB · RAIN|#96aae6|0.24|6|RAIN
+Andromeda|Space|#4361ee|#f72585|#070b1c|#e5e9f6|FASTBACK|blue-violet fastback muscle car|FREEWAY · WET|#96aae6|0.24|2|WET
+Supernova|Space|#ff4d6d|#ffd166|#140608|#f4e7eb|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE BRIDGE|#96aae6|0.24|1|CLEAR
+Synthwave|Retro|#f72585|#4cc9f0|#120624|#f4e4ed|BOAT TAIL|burnt-orange 71 boat-tail coupe|PALM BOULEVARD|#ffaa78|0.24|1|CLEAR
+Jukebox|Retro|#ff3b30|#4cc9f0|#170a08|#f4e6e7|WIDEBODY|yellow widebody restomod|THE BRIDGE|#a79699|0.24|4|CLEAR
+Neon Alley|Urban|#00f5d4|#f15bb5|#07070d|#e0f5f4|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|BACK ALLEY · WET|#4ed7d2|0.24|0|WET
+Trap House|Urban|#ff2a2a|#b0b0b0|#0c0c0c|#f4e4e6|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#a79097|0.24|1|WET
+Mango|Food|#ffb703|#fb8500|#1a1005|#f4f0e3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|NIGHT MARKET · WET|#bed7ff|0.24|3|WET
+Mint Chip|Food|#98f5e1|#c08552|#0b1612|#ecf5f5|TRUCK|turquoise El Camino-style, four 15s in the bed|HILL STREET · WET|#bed7ff|0.24|7|WET
+Crystal|Elements|#a0e7ff|#e0aaff|#0b0f1a|#edf3f7|TRUCK|turquoise El Camino-style, four 15s in the bed|THE BRIDGE|#86d2e1|0.24|7|CLEAR
+Smoke|Elements|#adb5bd|#ff7a18|#121214|#eeeff2|DONK|magenta box sedan, lifted, four 15s|SUBURB · FOG|#8ac1ca|0.24|5|FOG
+8FA Gold|Studio|#ffcc4d|#ff3d3d|#0a0806|#f4f1e9|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#a7c9a3|0.24|1|WET
+Midnight Mix|Studio|#5e60ce|#64dfdf|#05070f|#e8e9f3|FASTBACK|blue-violet fastback muscle car|BACK ALLEY · FOG|#6ea3d0|0.24|2|FOG
+Trap|Music|#ff3b30|#ffd166|#0a0a0c|#f4e6e7|DONK|magenta box sedan, lifted, four 15s|BACK ALLEY · WET|#a79699|0.24|5|WET
+Drill|Music|#4cc9f0|#adb5bd|#06080d|#e6f1f6|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|BACK ALLEY · RAIN|#68c8dc|0.24|0|RAIN
+Lo-Fi|Music|#e9c46a|#a3b18a|#16120f|#f3f1eb|WIDEBODY|yellow widebody restomod|BACK ALLEY · RAIN|#9fc6ad|0.24|4|RAIN
+Phonk|Music|#9d4edd|#ff006e|#0d0712|#ede7f4|DONK|magenta box sedan, lifted, four 15s|BACK ALLEY · WET|#849dd5|0.24|5|WET
+R&B|Music|#c77dff|#ffb3c7|#14070f|#f0ebf7|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#93ade1|0.24|5|WET
+Gospel|Music|#ffd166|#f5f7ff|#0f0d07|#f4f2eb|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · WET|#a7cbac|0.24|3|WET
+Afrobeats|Music|#ffb703|#06d6a0|#0b1308|#f4f0e3|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#a7c289|0.24|4|WET
+Reggaeton|Music|#ff6d00|#00b4d8|#120a08|#f4eae3|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#a7a888|0.24|5|WET
+Jazz|Music|#e0a458|#4ea8de|#0a0d14|#f2eeea|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#9cbba7|0.24|1|WET
+Rage|Music|#ff0054|#ffbd00|#0d0306|#f4e1e9|BOAT TAIL|burnt-orange 71 boat-tail coupe|BACK ALLEY · WET|#a782a5|0.24|1|WET
+Retro Console|Gaming|#ff3b3b|#4c9fff|#0f0f17|#f4e6e7|MUSCLE SEDAN|candy-red four-door · black vinyl roof|WAREHOUSE ROW · WET|#a7969d|0.24|3|WET
+Speedrun|Gaming|#39ff14|#f5f7ff|#07120a|#e5f5e4|WIDEBODY|yellow widebody restomod|FREEWAY · WET|#ffc48c|0.24|4|WET
+Boss Fight|Gaming|#ff2e2e|#ff9f1c|#140508|#f4e5e6|BOAT TAIL|burnt-orange 71 boat-tail coupe|WAREHOUSE ROW · WET|#a79298|0.24|1|WET
+Dungeon|Gaming|#c08552|#8ecae6|#0d0b0a|#efece9|DONK|magenta box sedan, lifted, four 15s|BACK ALLEY · FOG|#91b0a5|0.24|5|FOG
+Esports|Gaming|#00e5ff|#ff2fb3|#060a14|#e0f3f7|TRUCK|turquoise El Camino-style, four 15s in the bed|BACK ALLEY · WET|#ffc48c|0.24|7|WET
+Headset|Gaming|#7b2cbf|#4cc9f0|#0d0d12|#eae4f2|DONK|magenta box sedan, lifted, four 15s|DOWNTOWN · WET|#7991cb|0.24|5|WET
+Power Up|Gaming|#ffd60a|#ff5d8f|#100c1c|#f4f2e4|WAGON|copper 70s estate, sub wall under the tailgate|DOWNTOWN · WET|#a7cc8c|0.24|6|WET
+Respawn|Gaming|#4cc9f0|#ff7a18|#081014|#e6f1f6|TRUCK|turquoise El Camino-style, four 15s in the bed|BACK ALLEY · WET|#68c8dc|0.24|7|WET
+Candy Red|Hood Cars|#e3101e|#f5f7ff|#120406|#f2e2e5|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#9d8793|0.24|2|WET
+Box on 28s|Hood Cars|#2f6bff|#d9dde6|#0a0b10|#e4e9f7|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#5ea7e1|0.24|2|WET
+Bubble|Hood Cars|#18c48f|#e6f2ee|#0b1210|#e2f1ee|TRUCK|turquoise El Camino-style, four 15s in the bed|THE HOOD · WET|#56c6ba|0.24|7|WET
+Donk|Hood Cars|#ff8a00|#ffe0a3|#140b03|#f4ece3|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#a7b288|0.24|6|WET
+Glasshouse|Hood Cars|#9b5de5|#e9e1ff|#0c0a14|#ece8f5|DONK|magenta box sedan, lifted, four 15s|THE HOOD · WET|#84a2d8|0.24|5|WET
+Slab|Hood Cars|#c2185b|#ffd166|#08080c|#f0e3ea|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#918aa8|0.24|6|WET
+Swangas|Hood Cars|#c0c6d0|#ff3b30|#0a0a0a|#eff1f3|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#91c7d1|0.24|6|WET
+Pop Trunk|Hood Cars|#ff2fb3|#00e5ff|#0a0612|#f4e5f1|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#a792c7|0.24|1|WET
+Hi-Riser|Hood Cars|#7ed957|#f5f7ff|#06110a|#eaf2ea|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#7acda6|0.24|4|WET
+Chrome Lips|Hood Cars|#e8eaef|#e3101e|#101114|#f3f4f6|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#9fd3dc|0.24|2|WET
+Redline|Hood Cars|#ff3030|#e8c48a|#050506|#f4e5e7|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a79299|0.24|3|WET

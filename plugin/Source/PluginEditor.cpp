@@ -313,6 +313,8 @@ void KnokkinEditor::timerCallback()
         << "|" << (proc.nnHasResult() ? 1 : 0) << (proc.nnHasSource() ? 1 : 0) << "|" << proc.body << "|" << proc.paint;
     bool live = proc.isRunning() || proc.isCapturing() || proc.nnBusy.load() || proc.internalPlay.load();
     if (live || sig != lastSig) { lastSig = sig; repaint(); if (page == roll) rollView.repaint(); }
+    else if (page == front && pluginThemes()[(size_t) proc.theme()].weather != "NONE")
+        repaint (juce::Rectangle<float> (ox + HeroR.getX() * sc, oy + HeroR.getY() * sc, HeroR.getWidth() * sc, (PanelR.getY() - HeroR.getY()) * sc).toNearestInt());   // the weather moves
 }
 
 juce::String KnokkinEditor::hitAt (P p) const
@@ -509,6 +511,12 @@ void KnokkinEditor::drawHero (juce::Graphics& g)
         juce::Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (r.toNearestInt());
         g.drawImage (heroImage(), r);
+        {
+            // the street's weather, moving (desktop SceneLife); the 808 level drives the gust and the haze
+            bool live = proc.isRunning() || proc.internalPlay.load();
+            weather::draw (g, r, pluginThemes()[(size_t) proc.theme()].accent2, pluginThemes()[(size_t) proc.theme()].weather,
+                           live ? proc.meter() : 0.0, juce::Time::getMillisecondCounterHiRes() / 1000.0);
+        }
         int body = bodyIndex(); const auto& b = carBodies()[(size_t) body];
         auto sr = photoFit (body);
         // the subs breathe and the tail lamps catch the beat while it plays

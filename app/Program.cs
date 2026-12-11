@@ -204,7 +204,8 @@ static class Program
                     int bi = Stage.ForTheme(th.Name, th.Accent); var body = Stage.Bodies[bi];
                     var (cast, amount) = Streets.Cast(th);
                     rows.Add(string.Join("|", th.Name, th.Family, Hx(th.Accent), Hx(th.Accent2), Hx(th.Bg), Hx(th.Text), body.Name, body.About,
-                        Backdrops.Describe(th) ?? Streets.For(th).Name, Hx(cast), amount.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), bi));
+                        Backdrops.Describe(th) ?? Streets.For(th).Name, Hx(cast), amount.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), bi,
+                        Backdrops.HasOwnWeather(th) && Backdrops.Weather(th) != "WET" ? "NONE" : Backdrops.Weather(th)));
                 }
                 File.WriteAllLines(Path.Combine(dir, "themes.txt"), rows);
                 var brows = new List<string>();

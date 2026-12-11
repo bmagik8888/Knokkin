@@ -149,3 +149,118 @@ inline juce::Image scene (int theme, int body, int shift, int w, int h)
     return out;
 }
 } // namespace stage
+
+// The street keeps moving (SceneLife.cs): snow in three depths carried by a gusting wind, rain as long streaks with
+// rings where it lands, light rain on a wet street, fog sliding past in bands, motes in the lamplight on a clear night,
+// and haze on the road breathing with the 808. Every drop is placed from its index and the clock.
+namespace weather
+{
+inline float hash (int i)
+{
+    uint32_t x = (uint32_t) i * 2654435761u;
+    x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16;
+    return (x & 0xffffff) / 16777216.f;
+}
+inline float wrap (float v, float span) { return std::fmod (std::fmod (v, span) + span, span); }
+inline int snowCount (juce::Rectangle<float> r) { return juce::jlimit (30, 240, (int) (r.getWidth() * r.getHeight() / 2200)); }
+inline int rainCount (juce::Rectangle<float> r) { return juce::jlimit (24, 190, (int) (r.getWidth() * r.getHeight() / 2600)); }
+inline void streak (juce::Graphics& g, float x0, float y0, float x1, float y1, float w, juce::Colour c)
+{
+    g.setColour (c); g.drawLine (x0, y0, x1, y1, w);
+}
+
+inline void draw (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour accent2, const juce::String& w, double level, double t)
+{
+    if (w == "NONE" || r.getWidth() < 40) return;
+    double lv = juce::jlimit (0.0, 1.0, level);
+    float W = r.getWidth(), H = r.getHeight();
+    float wind = (float) (.55 + .45 * std::sin (t * .11) + .3 * std::sin (t * .31 + 1.7));
+    float gust = 1.f + (float) (.5 * lv);
+    if (w == "SNOW")
+    {
+        for (int i = 0, n = snowCount (r); i < n; ++i)
+        {
+            float a = hash (i * 3 + 1), c = hash (i * 11 + 3), d = hash (i * 13 + 5), nearF = d * d;
+            float speed = (9 + 42 * nearF) * gust;
+            float y = wrap (c * (H + 30) + (float) (t * speed), H + 30) - 15;
+            float drift = (float) (t * (7 + 26 * nearF) * (wind - .35));
+            float sway = (float) std::sin (t * (.8 + .6 * d) + i * .7) * (4 + 10 * nearF);
+            float x = wrap (a * W + drift + sway, W + 24) - 12;
+            float rad = .6f + 2.4f * nearF * (1.f + .25f * (float) lv);
+            int al = (int) ((34 + 150 * nearF) * (.7 + .4 * lv));
+            if (nearF > .55f) { g.setColour (juce::Colour ((juce::uint8) 236, 242, 255, (juce::uint8) juce::jlimit (0, 255, al / 4))); g.fillEllipse (r.getX() + x - rad * 2, r.getY() + y - rad * 2, rad * 4, rad * 4); }
+            g.setColour (juce::Colour ((juce::uint8) 240, 246, 255, (juce::uint8) juce::jlimit (0, 255, al))); g.fillEllipse (r.getX() + x - rad, r.getY() + y - rad, rad * 2, rad * 2);
+        }
+    }
+    else if (w == "RAIN")
+    {
+        for (int i = 0, n = rainCount (r); i < n; ++i)
+        {
+            float a = hash (i * 5 + 1), c = hash (i * 13 + 7), nearF = hash (i * 17 + 9); nearF *= nearF;
+            float speed = (480 + 820 * nearF) * gust;
+            float y = wrap (c * (H + 80) + (float) (t * speed), H + 80) - 40;
+            float len = 14 + 66 * nearF, slant = (4 + 26 * nearF) * wind;
+            float x = wrap (a * (W + 80) + slant * (y / H) - 40, W + 80) - 40;
+            streak (g, r.getX() + x, r.getY() + y, r.getX() + x + slant, r.getY() + y + len, .8f + 1.1f * nearF,
+                    juce::Colour ((juce::uint8) 206, 224, 244, (juce::uint8) std::min (215, (int) ((34 + 150 * nearF) * (.8 + .45 * lv)))));
+        }
+        for (int i = 0; i < 64; ++i)
+        {
+            float a = hash (i * 53 + 13), b = hash (i * 59 + 21), c = hash (i * 61 + 31);
+            float y = wrap (c * (H + 40) + (float) (t * (260 + 300 * b)) * gust, H + 40) - 20;
+            float x = wrap (a * (W + 40) + wind * (y / H) * 10 - 20, W + 40) - 20;
+            streak (g, r.getX() + x, r.getY() + y, r.getX() + x + wind * 2.2f, r.getY() + y + 3 + 5 * b, .7f,
+                    juce::Colour ((juce::uint8) 200, 218, 238, (juce::uint8) juce::jlimit (0, 255, (int) ((16 + 34 * b) * (.8 + .5 * lv)))));
+        }
+        for (int i = 0; i < 14; ++i)
+        {
+            double ph = std::fmod (t * (.55 + hash (i * 17) * .9) + hash (i * 19), 1.0);
+            if (ph > .92) continue;
+            float sx = r.getX() + hash (i * 23) * W, sy = r.getY() + H * (.74f + .24f * hash (i * 29)), rad = (float) (2 + 16 * ph);
+            g.setColour (juce::Colour ((juce::uint8) 214, 228, 242, (juce::uint8) juce::jlimit (0, 255, (int) (30 * (1 - ph) * (.7 + .6 * lv)))));
+            g.drawEllipse (sx - rad, sy - rad * .30f, rad * 2, rad * .60f, .7f);
+        }
+    }
+    else if (w == "WET")
+    {
+        for (int i = 0, n = juce::jlimit (18, 120, (int) (rainCount (r) * .65f)); i < n; ++i)
+        {
+            float a = hash (i * 5 + 1), c = hash (i * 13 + 7), nearF = hash (i * 17 + 9); nearF *= nearF;
+            float speed = (360 + 460 * nearF) * (1.f + (float) (.25 * lv));
+            float y = wrap (c * (H + 60) + (float) (t * speed), H + 60) - 30;
+            float len = 10 + 32 * nearF, slant = (3 + 14 * nearF) * wind;
+            float x = wrap (a * (W + 60) + slant * (y / H) - 30, W + 60) - 30;
+            streak (g, r.getX() + x, r.getY() + y, r.getX() + x + slant, r.getY() + y + len, .65f + .75f * nearF,
+                    juce::Colour ((juce::uint8) 208, 226, 246, (juce::uint8) juce::jlimit (0, 255, (int) ((30 + 95 * nearF) * (.78 + .4 * lv)))));
+        }
+    }
+    else if (w == "FOG")
+    {
+        float alpha = (float) (.030 + .018 * lv);
+        for (int i = 0; i < 4; ++i)
+        {
+            float a = hash (i * 31 + 5), b = hash (i * 37 + 9), bw = W * (1.2f + .6f * b), bh = H * (.19f + .13f * a);
+            float y = r.getY() + H * (.20f + .18f * i) + (float) (std::sin (t * .22 + i) * 5);
+            float x = wrap ((float) (t * (6 + 12 * b) * (wind + .2)) + a * W, W + bw) - bw;
+            g.setColour (juce::Colour (214, 226, 236).withAlpha (alpha)); g.fillRect (r.getX() + x, y, bw, bh);
+        }
+    }
+    else
+    {
+        for (int i = 0; i < 36; ++i)
+        {
+            float a = hash (i * 41 + 3), b = hash (i * 43 + 7), c = hash (i * 47 + 11);
+            float x = wrap (a * W + (float) (t * 4 * wind), W + 4) - 2, y = wrap (c * H + (float) (t * (2 + 7 * b)), H + 4) - 2;
+            g.setColour (juce::Colour ((juce::uint8) 236, 240, 246, (juce::uint8) juce::jlimit (0, 255, (int) ((12 + 44 * b) * (.6 + .7 * lv)))));
+            g.fillEllipse (r.getX() + x, r.getY() + y, 1.6f, 1.6f);
+        }
+    }
+    auto haze = juce::Colour (214, 226, 236).interpolatedWith (accent2, .5f);
+    float mist = w == "FOG" ? .030f : w == "CLEAR" ? .026f : .018f;
+    for (int i = 0; i < 3; ++i)
+    {
+        g.setColour (haze.withAlpha ((float) juce::jlimit (0.0, 1.0, mist * (1 + i * .5) * (.75 + .55 * lv))));
+        g.fillRect (r.getX(), r.getY() + H * (.64f + i * .13f), W, H * .12f);
+    }
+}
+} // namespace weather
