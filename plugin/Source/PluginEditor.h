@@ -128,7 +128,7 @@ private:
     std::vector<std::pair<juce::String, R>> buttons;
     int bankTab = 0, themeFamily = 0, themePage = 0;
     std::vector<int> themeHistory; int themeHistPos = -1;
-    bool nnBassOnly = true; int nnRange = 0;
+    bool nnBassOnly = true; int nnRange = 1;   // Knokk Finder: the low end, up to C3
     // dragging a knob or a value, or a file out of the plug-in
     juce::String dragId, pressId; float dragY0 = 0, dragV0 = 0; bool dragStarted = false;
     juce::Image hero, carImg, shadeImg; juce::String heroKey, carKey, shadeKey;

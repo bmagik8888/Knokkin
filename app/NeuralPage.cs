@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 
 namespace Subline;
 
@@ -16,7 +16,7 @@ public sealed partial class MainForm
     float[,] nnNote, nnOnset;
     List<Neural.Note> nnNotes = new();
     bool nnBusy, nnBassOnly = true; double nnProgress; CancellationTokenSource nnCts;
-    int nnRange;   // 0 all keys, 1 bass (to C3), 2 low bass (to C2), 3 no sub (from C2)
+    int nnRange = 1;   // KNOKK FINDER listens to the low end only by default (round 38). 0 all keys, 1 bass (to C3), 2 low bass (to C2), 3 no sub (from C2)
     static readonly (string Name, int Lo, int Hi)[] NnRanges = { ("ALL KEYS", 21, 108), ("BASS · TO C3", 21, 48), ("LOW · TO C2", 21, 36), ("ABOVE C2", 36, 108) };
     View nnBack = View.Main;
 
@@ -31,14 +31,14 @@ public sealed partial class MainForm
         trainsOpen = false; editing = false;
         if (nnAudio == null && loop.Audio != null) SetNeuralSource(loop.Audio, loop.Name);
         view = View.Neural;
-        status = Neural.Available ? "Neural Note: bring in audio, then TRANSCRIBE" : "The Neural Note model is missing next to the program";
+        status = Neural.Available ? "Knokk Finder: bring in a loop, then TRANSCRIBE to find its bass line" : "The Knokk Finder model is missing next to the program";
         Invalidate();
     }
 
     void NeuralLoad(string path)
     {
         if (path.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".midi", StringComparison.OrdinalIgnoreCase)) { ImportMidi(path); return; }
-        try { SetNeuralSource(Wav.ReadMono(path), Path.GetFileNameWithoutExtension(path)); status = $"Loaded {nnName} for Neural Note · press TRANSCRIBE"; NeuralTranscribe(); }
+        try { SetNeuralSource(Wav.ReadMono(path), Path.GetFileNameWithoutExtension(path)); status = $"Loaded {nnName} for Knokk Finder · press TRANSCRIBE"; NeuralTranscribe(); }
         catch (Exception ex) { status = "Couldn't read that audio: " + ex.Message; }
         Invalidate();
     }
@@ -47,7 +47,7 @@ public sealed partial class MainForm
     {
         if (nnAudio == null) { status = "Nothing to transcribe yet: CAPTURE, LOAD AUDIO or drop a WAV here"; return; }
         if (nnBusy) { nnCts?.Cancel(); return; }
-        if (!Neural.Available) { status = "The Neural Note model is missing next to the program"; return; }
+        if (!Neural.Available) { status = "The Knokk Finder model is missing next to the program"; return; }
         nnBusy = true; nnProgress = 0; nnCts = new CancellationTokenSource();
         var audio = nnAudio; var ct = nnCts.Token; var set = nn;
         status = "Transcribing with the neural network…";
@@ -59,12 +59,12 @@ public sealed partial class MainForm
                 BeginInvoke(() =>
                 {
                     nnNote = note; nnOnset = onset; nnNotes = notes; nnBusy = false;
-                    status = $"Neural Note found {notes.Count} notes in {audio.Length / (double)Engine.SampleRate:0.0} s" + (notes.Count > 0 ? $" ({Gen.NoteName(notes.Min(x => x.Pitch), loop.Key)} to {Gen.NoteName(notes.Max(x => x.Pitch), loop.Key)})" : "");
+                    status = $"Knokk Finder found {notes.Count} notes in {audio.Length / (double)Engine.SampleRate:0.0} s" + (notes.Count > 0 ? $" ({Gen.NoteName(notes.Min(x => x.Pitch), loop.Key)} to {Gen.NoteName(notes.Max(x => x.Pitch), loop.Key)})" : "");
                     Invalidate();
                 });
             }
             catch (OperationCanceledException) { BeginInvoke(() => { nnBusy = false; status = "Transcription cancelled"; Invalidate(); }); }
-            catch (Exception ex) { BeginInvoke(() => { nnBusy = false; status = "Neural Note couldn't run: " + ex.Message; Invalidate(); }); }
+            catch (Exception ex) { BeginInvoke(() => { nnBusy = false; status = "Knokk Finder couldn't run: " + ex.Message; Invalidate(); }); }
         });
     }
 
@@ -105,7 +105,7 @@ public sealed partial class MainForm
                     var kept = NnKept;
                     if (kept.Count == 0) { status = "Nothing transcribed yet: press TRANSCRIBE"; break; }
                     var ticks = Neural.ToTicks(kept, loop.Bpm, 3);
-                    LoadNotesAsLine(ticks, "Neural Note line");
+                    LoadNotesAsLine(ticks, "Knokk Finder line");
                     break;
                 }
             case "save":
@@ -115,7 +115,7 @@ public sealed partial class MainForm
                     var ticks = Neural.ToTicks(kept, loop.Bpm, 1);
                     int end = ticks.Max(p => p.End);
                     var l = new Line(Math.Max(Gen.TPB, (end + Gen.TPB - 1) / Gen.TPB * Gen.TPB)) { Poly = ticks };
-                    using var d = new SaveFileDialog { Filter = "MIDI file|*.mid", FileName = $"{(string.IsNullOrEmpty(nnName) ? "Neural Note" : nnName)} {loop.Bpm:0} BPM.mid" };
+                    using var d = new SaveFileDialog { Filter = "MIDI file|*.mid", FileName = $"{(string.IsNullOrEmpty(nnName) ? "Knokk Finder" : nnName)} {loop.Bpm:0} BPM.mid" };
                     if (d.ShowDialog(this) == DialogResult.OK) { File.WriteAllBytes(d.FileName, Gen.Midi(l, loop.Bpm)); status = $"Saved {ticks.Count} notes to {Path.GetFileName(d.FileName)}"; }
                     break;
                 }
@@ -147,8 +147,8 @@ public sealed partial class MainForm
     {
         var area = new RectangleF(24, 66, 712, 388);
         DrawPanel(g, area);
-        using (var f = F(16, true)) Spaced(g, "NEURAL NOTE", f, TextC, 46, 76, .14f, 1);
-        using (var f = F(7)) Spaced(g, "AUDIO TO MIDI · BASIC PITCH NETWORK (THE MODEL NEURALNOTE V1 RUNS) · ON THIS COMPUTER · ESC BACK", f, Soft(.75), 714, 82, .06f, -1);
+        using (var f = F(16, true)) Spaced(g, "KNOKK FINDER", f, TextC, 46, 76, .14f, 1);
+        using (var f = F(7)) Spaced(g, "FINDS THE LOW END · BASIC PITCH NETWORK · ON THIS COMPUTER · ESC BACK", f, Soft(.75), 714, 82, .06f, -1);
         // the source
         var src = new RectangleF(46, 104, 210, 38);
         using (var p = Round(src, 5))

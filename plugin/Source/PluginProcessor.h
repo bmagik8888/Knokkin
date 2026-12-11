@@ -80,6 +80,14 @@ public:
     // ---- how lines are written: the deck's PATTERN and GRID rows
     int patMode = 1, subStyle = 0, quantIndex = 1, octShift = 0, rangeLow = 22, rangeHigh = 46, nameStyle = 1;
     juce::String patternStatus() const;
+    // ---- the key's scale and how notes are spelled (# or b)
+    int scaleMode = 0;   // 0 the key's own (natural minor or major), then the modes, pentatonics and blues
+    int spelling = 0;    // 0 as the key is written, 1 sharps, 2 flats
+    static const juce::StringArray& scaleNames();
+    std::vector<int> scaleSteps() const;
+    juce::String noteSpelled (int pc) const;
+    juce::String keyLabel (int k) const;
+    std::shared_ptr<knokk::Line> heardLine;
     // ---- the stereo deck's RANDOM and LOCK
     bool deckLock = false;
     void randomDeck();

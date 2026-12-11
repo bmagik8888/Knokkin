@@ -269,13 +269,10 @@ int KnokkinEditor::bodyIndex() const
 
 juce::String KnokkinEditor::noteName (int n) const
 {
-    int k = proc.key(), pc = k % 12; bool minor = k < 12;
-    // flats for the flat keys, sharps for the rest (Gen.NamesFor)
-    bool flats = minor ? (pc == 0 || pc == 2 || pc == 3 || pc == 5 || pc == 7 || pc == 8 || pc == 10) : (pc == 1 || pc == 3 || pc == 5 || pc == 8 || pc == 10);
-    return juce::String ((flats ? kFlats : kSharps)[((n % 12) + 12) % 12]) + juce::String (n / 12 - 1 + kNameShift[juce::jlimit (0, 2, proc.nameStyle)]);
+    return proc.noteSpelled (n % 12) + juce::String (n / 12 - 1 + kNameShift[juce::jlimit (0, 2, proc.nameStyle)]);
 }
 
-juce::String KnokkinEditor::keyName (int k) const { return KnokkinProcessor::keyNames()[k]; }
+juce::String KnokkinEditor::keyName (int k) const { return proc.keyLabel (k); }
 
 void KnokkinEditor::setPage (Page p)
 {
@@ -788,7 +785,7 @@ void KnokkinEditor::drawStrip (juce::Graphics& g)
     spaced (g, "KNOKK", 9.5f, true, inkOn (T.accent2), NewLineR.getCentreX(), NewLineR.getY() + 7, .16f);
     spaced (g, "GENERATE" + DOT() + "N", 6.2f, false, A (inkOn (T.accent2), .78), NewLineR.getCentreX(), NewLineR.getY() + 22, .12f);
     chip (g, "editroll", R (EditBtnR.getX(), EditBtnR.getY(), 64, EditBtnR.getHeight()), "EDIT ROLL", false, false, 6.6f);
-    chip (g, "follow", R (EditBtnR.getX() + 68, EditBtnR.getY(), EditBtnR.getWidth() - 68, EditBtnR.getHeight()), proc.nnBusy.load() ? "LISTENING " + juce::String ((int) (proc.nnProgress.load() * 100)) + "%" : juce::String ("FOLLOW BASS"),
+    chip (g, "follow", R (EditBtnR.getX() + 68, EditBtnR.getY(), EditBtnR.getWidth() - 68, EditBtnR.getHeight()), proc.nnBusy.load() ? "FINDING " + juce::String ((int) (proc.nnProgress.load() * 100)) + "%" : juce::String ("KNOKK FINDER"),
           proc.following && proc.hasHeard, false, 6.6f);
     drawNoteRow (g);
     drawScope (g, ScopeR, sound());
@@ -1091,24 +1088,38 @@ void KnokkinEditor::drawKeyPicker (juce::Graphics& g)
 {
     drawPanel (g, R (24, 66, 712, 388));
     spaced (g, "KEY", 16, true, T.text, 46, 76, .14f, 1);
-    spaced (g, "THE KEY OF THE NEW LOOP" + DOT() + "ESC BACK", 7.5f, false, T.soft (.8), 714, 84, .08f, -1);
-    spaced (g, "MINOR", 7, true, T.soft (.8), 60, 106, .16f, 1);
-    spaced (g, "MAJOR", 7, true, T.soft (.8), 60, 214, .16f, 1);
+    spaced (g, "EVERY KEY IN # AND b" + DOT() + "AND ITS SCALE" + DOT() + "ESC BACK", 7.5f, false, T.soft (.8), 492, 84, .08f, -1);
+    const char* spell[] = { "AUTO", "# SHARPS", "b FLATS" };
+    float sx[] = { 500, 564, 642 }, sw[] = { 60, 74, 72 };
+    for (int i = 0; i < 3; ++i) chip (g, "spell" + juce::String (i), R (sx[i], 76, sw[i], 22), spell[i], proc.spelling == i, false, 7.5f);
+    static const char* sh[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const char* fl[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    spaced (g, "MINOR", 7, true, T.soft (.8), 60, 104, .16f, 1);
+    spaced (g, "MAJOR", 7, true, T.soft (.8), 60, 188, .16f, 1);
     int k = proc.key();
     for (int pc = 0; pc < 12; ++pc)
         for (int row = 0; row < 2; ++row)
         {
             bool minor = row == 0;
-            R r (60.f + (pc % 6) * 108, (row == 0 ? 122.f : 230.f) + (pc / 6) * 40, 100, 32);
+            R r (60.f + (pc % 6) * 108, (row == 0 ? 116.f : 200.f) + (pc / 6) * 34, 100, 30);
             int idx = minor ? pc : 12 + pc;
-            bool on = k == idx, hv = over (r);
+            bool on = k == idx, hv = over (r), black = juce::String (sh[pc]) != fl[pc];
             btn ("key" + juce::String (minor ? 1 : 0) + "_" + juce::String (pc), r);
             fillRound (g, r, 4, on ? A (T.accent, .2) : A (T.bg, .5));
             strokeRound (g, r, 4, on ? T.accent : hv ? A (T.text, .45) : T.edge, on ? 1.5f : 1.f);
-            spaced (g, keyName (idx), 10, true, on ? T.strong() : hv ? T.text : (T.light ? T.text : T.pale), r.getCentreX(), r.getY() + 9, .06f);
+            // the black keys show both names: the chosen spelling first
+            juce::String a = black ? (proc.spelling == 2 ? juce::String (fl[pc]) + " / " + sh[pc] : juce::String (sh[pc]) + " / " + fl[pc]) : juce::String (sh[pc]);
+            auto col = on ? T.strong() : hv ? T.text : (T.light ? T.text : T.pale);
+            spaced (g, a, 10, true, col, r.getCentreX(), r.getY() + 4, .04f);
+            spaced (g, minor ? "MINOR" : "MAJOR", 5.6f, false, T.soft (.7), r.getCentreX(), r.getY() + 19, .14f);
         }
-    spaced (g, "PICKED: " + keyName (k).toUpperCase() + DOT() + "PRESS GENERATE ON THE STEREO DECK", 8, false, A (T.accent, .85), 60, 320, .08f, 1);
-    spaced (g, "A MINOR KEY SUITS MOST 808 LINES; MAJOR IS HERE FOR POP, GOSPEL AND COUNTRY.", 7, false, T.soft (.65), 60, 342, .04f, 1);
+    spaced (g, "SCALE", 7, true, T.soft (.8), 60, 272, .16f, 1);
+    const auto& sn = KnokkinProcessor::scaleNames();
+    for (int i = 0; i < sn.size(); ++i)
+        chip (g, "scale" + juce::String (i), R (60.f + (i % 6) * 108, 284.f + (i / 6) * 28, 100, 22), sn[i], proc.scaleMode == i, false, 7);
+    spaced (g, "PICKED: " + keyName (k).toUpperCase() + DOT() + "NOTES " + [this] { juce::String t; for (int st : proc.scaleSteps()) t << proc.noteSpelled (proc.key() % 12 + st) << " "; return t.trim(); }()
+               + DOT() + "PRESS GENERATE ON THE STEREO DECK", 8, false, A (T.accent, .85), 60, 350, .06f, 1);
+    spaced (g, "A MINOR KEY SUITS MOST 808 LINES; PHRYGIAN AND HARMONIC MINOR FOR DARK DRILL AND TRAP, DORIAN FOR R&B AND LO-FI.", 7, false, T.soft (.65), 60, 370, .04f, 1);
 }
 
 // ---------------------------------------------------------------------------------------------- the stereo deck
@@ -1226,7 +1237,7 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     int lg = juce::jlimit (0, 2, (int) pv ("legato")), ft = juce::jlimit (0, 4, (int) pv ("filter"));
     deckButton (g, "legato", R (38, 290, 124, 22), "LEGATO" + DOT() + legato[lg], lg > 0, 6.8f);
     deckButton (g, "dfilter", R (166, 290, 124, 22), "FILTER" + DOT() + filters[ft], ft > 0, 6.8f);
-    spaced (g, "CAPTURE EAR" + DOT() + "808 & BASS DETECTOR", 6.5f, true, A (juce::Colours::white, .62), 40, 320, .12f, 1);
+    spaced (g, "KNOKK FINDER" + DOT() + "LOW END ONLY", 6.5f, true, A (juce::Colours::white, .62), 40, 320, .12f, 1);
     auto& nn = proc.nnSettings;
     deckButton (g, "det:range", R (38, 332, 48, 22), nnRange == 0 ? juce::String ("ALL") : nnRange == 1 ? juce::String ("TO C3") : nnRange == 2 ? juce::String ("TO C2") : juce::String ("ABV C2"), nnRange > 0, 5.8f);
     deckButton (g, "det:sens", R (88, 332, 48, 22), "SENS " + juce::String ((int) nn.noteSens), nn.noteSens >= 60, 5.8f);
@@ -1258,7 +1269,7 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     spaced (g, "PATTERN", 6.3f, true, A (juce::Colours::white, .55), 40, y - 11, .16f, 1);
     spaced (g, "GRID" + DOT() + "RANGE" + DOT() + "NAMES", 6.3f, true, A (juce::Colours::white, .55), 400, y - 11, .16f, 1);
     const char* subs[] = { "HOLD", "BARS", "HALF", "BEATS", "PUSH" }; const char* quant[] = { "OFF", "1/16", "1/8", "1/4", "BAR" };
-    bool follow = proc.following && proc.hasHeard;
+    bool follow = proc.hasHeard && proc.heardLine != nullptr && ! proc.generated;
     deckButton (g, "pat:creative", R (38, y, 70, 22), "CREATIVE", proc.patMode == 0 && ! follow, 6.4f);
     deckButton (g, "pat:complex", R (110, y, 70, 22), "COMPLEX", proc.patMode == 1 && ! follow, 6.4f);
     deckButton (g, "pat:sub", R (182, y, 78, 22), "SUB" + DOT() + subs[juce::jlimit (0, 4, proc.subStyle)], proc.patMode == 2 && ! follow, 6.4f);
@@ -1291,8 +1302,8 @@ void KnokkinEditor::nnRow (juce::Graphics& g, const juce::String& id, float y, c
 void KnokkinEditor::drawNeural (juce::Graphics& g)
 {
     drawPanel (g, R (24, 66, 712, 388));
-    spaced (g, "NEURAL NOTE", 16, true, T.text, 46, 76, .14f, 1);
-    spaced (g, "AUDIO TO MIDI" + DOT() + "BASIC PITCH NETWORK (THE MODEL NEURALNOTE V1 RUNS)" + DOT() + "IN THE PLUG-IN" + DOT() + "ESC BACK", 7, false, T.soft (.75), 714, 82, .06f, -1);
+    spaced (g, "KNOKK FINDER", 16, true, T.text, 46, 76, .14f, 1);
+    spaced (g, "FINDS THE LOW END" + DOT() + "BASIC PITCH NETWORK" + DOT() + "IN THE PLUG-IN" + DOT() + "ESC BACK", 7, false, T.soft (.75), 714, 82, .06f, -1);
     R src (46, 104, 210, 38);
     fillRound (g, src, 5, A (T.bg, .6)); strokeRound (g, src, 5, T.edge);
     spaced (g, "SOURCE", 6.3f, true, T.soft (.7), src.getX() + 8, src.getY() + 5, .14f, 1);
@@ -1501,6 +1512,13 @@ void KnokkinEditor::click (const juce::String& id, bool right)
     else if (id.startsWith ("fam")) { themeFamily = id.substring (3).getIntValue(); themePage = 0; }
     else if (id.startsWith ("th") && id.substring (2).containsOnly ("0123456789")) setTheme (id.substring (2).getIntValue());
     else if (id.startsWith ("genre") && id.substring (5).containsOnly ("0123456789") && id.length() > 5) proc.pickGenre (id.substring (5).getIntValue(), "");
+    else if (id.startsWith ("spell") && id.length() == 6) { proc.spelling = id.getLastCharacters (1).getIntValue(); proc.statusText = "Notes spelled " + juce::String (proc.spelling == 1 ? "with sharps (#)" : proc.spelling == 2 ? "with flats (b)" : "as the key is written"); }
+    else if (id.startsWith ("scale") && id.substring (5).containsOnly ("0123456789"))
+    {
+        proc.scaleMode = id.substring (5).getIntValue();
+        if (proc.generated) proc.rewrite();
+        proc.statusText = "Scale: " + keyName (proc.key()) + " - the line keeps to its notes";
+    }
     else if (id.startsWith ("key") && id.contains ("_"))
     {
         bool minor = id[3] == '1'; int pc = id.fromFirstOccurrenceOf ("_", false, false).getIntValue();
@@ -1526,7 +1544,7 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         else if (what == "keep") nnBassOnly = ! nnBassOnly;
         proc.renote();
         if (proc.hasHeard && proc.following) proc.followHeard();
-        proc.statusText = "Capture ear: sens " + juce::String ((int) nn.noteSens) + ", split " + juce::String ((int) nn.splitSens) + ", shortest note " + juce::String ((int) nn.minNoteMs) + " ms";
+        proc.statusText = "Knokk Finder: sens " + juce::String ((int) nn.noteSens) + ", split " + juce::String ((int) nn.splitSens) + ", shortest note " + juce::String ((int) nn.minNoteMs) + " ms";
     }
     else if (id == "prev808") stepSound (-1);
     else if (id == "next808") stepSound (1);
@@ -1592,7 +1610,12 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         proc.statusText = "Body: " + carBodies()[(size_t) proc.body].name + DOT() + carBodies()[(size_t) proc.body].about;
     }
     else if (id == "editroll") { setPage (roll); proc.statusText = "Piano roll: click to add or remove, drag to move, drag the end to stretch, right-click to slide"; }
-    else if (id == "follow") { if (proc.nnBusy.load()) proc.statusText = "Still listening for the bass line..."; else proc.setFollowing (! (proc.following && proc.hasHeard)); }
+    else if (id == "follow")
+    {
+        if (proc.nnBusy.load()) proc.statusText = "Knokk Finder is still finding the bass line...";
+        else if (! proc.hasHeard) proc.statusText = "KNOKK FINDER finds the low end of a loop: CAPTURE it or LOAD it, then KNOKK for ideas on it";
+        else proc.setFollowing (! proc.following);
+    }
     else if (id == "deckrandom") proc.randomDeck();
     else if (id == "decklock") { proc.deckLock = ! proc.deckLock; proc.statusText = proc.deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; }
     else if (id == "roll:clear") { proc.clearLine(); rollView.repaint(); }
@@ -1803,7 +1826,9 @@ void KnokkinEditor::patternCommand (const juce::String& id, bool back)
     else if (id == "pat:sub") { if (proc.patMode == 2) proc.subStyle = (proc.subStyle + dir + 5) % 5; proc.patMode = 2; }
     else if (id == "pat:follow")
     {
-        proc.setFollowing (! (proc.following && proc.hasHeard)); return;
+        if (! proc.hasHeard || proc.heardLine == nullptr) { proc.statusText = "FOLLOW BASS needs a CAPTURE or a LOADed loop: Knokk Finder finds its bass line"; return; }
+        proc.setLine (std::make_shared<knokk::Line> (*proc.heardLine)); proc.generated = false;
+        proc.statusText = "The exact bass line Knokk Finder heard - KNOKK writes new ideas on it"; return;
     }
     else if (id == "grid:quant") proc.quantIndex = (proc.quantIndex + dir + 5) % 5;
     else if (id == "grid:octdown") proc.octShift = std::max (-2, proc.octShift - 1);

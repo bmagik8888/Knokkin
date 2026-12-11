@@ -69,22 +69,24 @@ struct Style { std::vector<std::vector<int>> pats; int pitch = 0; bool rolls = f
 
 inline const Style* styleFor (int genre)
 {
-    static const Style trap   { { {0}, {0,36}, {0,36,72}, {0,30,60}, {0,36,54,72}, {0,18,36,66,84}, {0,12,36,54,72,84} }, 0, true, 1, 0, "trap" };
-    static const Style drill  { { {0,42}, {0,18,42}, {0,18,42,66}, {0,18,42,60,78}, {0,12,30,42,66,84} }, 0, true, 1.7, 0, "drill" };
-    static const Style boombap{ { {0}, {0,60}, {0,36,60}, {0,30,48,78}, {0,24,36,60,84}, {0,18,36,48,66,84} }, 0, false, .8, 0, "boom bap" };
-    static const Style westc  { { {0,60}, {0,36,60}, {0,30,48,78}, {0,24,42,60,84} }, 0, false, 1.8, 0, "g-funk" };
-    static const Style rnb    { { {0}, {0,60}, {0,36,60}, {0,30,48,78} }, 0, false, 1.4, 0, "r&b" };
-    static const Style house  { { {12,36,60,84}, {12,30,36,60,84}, {12,36,42,60,84,90}, {6,12,36,60,66,84} }, 2, false, .3, 9, "house" };
+    static const Style trap   { { {0}, {0,36}, {0,36,72}, {0,24,36,72}, {0,30,60}, {0,36,42,72,90}, {0,30,36,66,84}, {0,36,54,72}, {0,6,36,48,72,78},
+                                  {0,18,36,66,84}, {0,18,36,60,72,90}, {0,12,36,54,72,84} }, 0, true, 1, 0, "trap" };
+    static const Style drill  { { {0,42}, {0,18,42}, {0,30,42,66}, {0,18,42,66}, {0,18,42,54,78}, {0,30,42,66,90}, {0,18,42,60,78}, {0,12,42,60,66,90},
+                                  {0,12,30,42,66,84} }, 0, true, 1.7, 0, "drill" };
+    static const Style boombap{ { {0}, {0,60}, {0,36,60}, {0,42,60,90}, {0,18,60,78}, {0,30,48,78}, {0,24,36,60,84}, {0,18,36,48,66,84} }, 0, false, .8, 0, "boom bap" };
+    static const Style westc  { { {0,60}, {0,36,60}, {0,42,60,84}, {0,30,48,78}, {0,18,48,66,84}, {0,24,42,60,84} }, 4, false, 1.8, 0, "g-funk" };
+    static const Style rnb    { { {0}, {0,60}, {0,36,60}, {0,42,72}, {0,30,48,78}, {0,30,60,78} }, 0, false, 1.4, 0, "r&b" };
+    static const Style house  { { {12,36,60,84}, {6,30,54,78}, {12,36,60,78,84}, {12,30,36,60,84}, {12,24,36,60,72,84}, {12,36,42,60,84,90}, {6,12,36,60,66,84} }, 2, false, .3, 9, "house" };
     static const Style trance { { {12,36,60,84}, {12,18,36,42,60,66,84,90}, {6,12,18,30,36,42,54,60,66,78,84,90} }, 0, false, 0, 5, "rolling" };
     static const Style techno { { {12,36,60,84}, {0,12,24,36,48,60,72,84}, {6,12,18,30,36,42,54,60,66,78,84,90} }, 0, false, .2, 5, "techno" };
-    static const Style dnb    { { {0}, {0,60}, {0,42,60}, {0,30,60,84}, {0,18,42,60,78} }, 0, false, 1.3, 0, "dnb" };
-    static const Style dub    { { {0}, {0,48}, {0,36,48}, {0,12,48,66,72}, {0,24,36,48,60,84} }, 0, false, 1.1, 0, "half-time" };
+    static const Style dnb    { { {0}, {0,60}, {0,24,66}, {0,42,60}, {0,36,60,90}, {0,42,48,84}, {0,30,60,84}, {0,18,42,60,78} }, 0, false, 1.3, 0, "dnb" };
+    static const Style dub    { { {0}, {0,48}, {0,36,48}, {0,48,66,72}, {0,12,48,66,72}, {0,24,36,48,60,84} }, 0, false, 1.1, 0, "half-time" };
     static const Style fbass  { { {0,48}, {0,36,48,84}, {0,24,36,48,72} }, 0, false, 1, 0, "future" };
-    static const Style jersey { { {0,16,32,48,72}, {0,16,32,48,64,72,80}, {0,12,16,32,48,60,64,72,80} }, 0, true, .5, 10, "jersey bounce" };
+    static const Style jersey { { {0,16,32,48,72}, {0,16,32,56,72,88}, {0,16,32,48,64,72,80}, {0,12,16,32,48,60,64,72,80} }, 0, true, .5, 10, "jersey bounce" };
     static const Style garage { { {0,30,66}, {0,30,48,66,90}, {0,18,30,48,66,84} }, 0, false, .7, 14, "2-step" };
     static const Style grime  { { {0}, {0,36}, {0,36,66}, {0,24,36,66,84} }, 0, false, .5, 12, "grime" };
-    static const Style afro   { { {0,36,60}, {0,18,36,60,78}, {0,18,30,48,66,84} }, 0, false, .8, 14, "afro" };
-    static const Style dembow { { {0,36,48,84}, {0,18,36,48,66,84}, {0,18,36,42,48,66,84,90} }, 0, false, .6, 14, "dembow" };
+    static const Style afro   { { {0,36,60}, {0,24,42,60,78}, {0,18,36,60,78}, {0,30,48,66,84}, {0,18,30,48,66,84} }, 4, false, .8, 14, "afro" };
+    static const Style dembow { { {0,36,48,84}, {0,18,48,66}, {0,30,36,48,78,84}, {0,18,36,48,66,84}, {0,18,36,42,48,66,84,90} }, 0, false, .6, 14, "dembow" };
     static const Style funk   { { {0,18,36,48,66}, {0,12,18,30,48,60,66,78}, {0,6,18,30,36,48,60,66,78,90} }, 4, false, .6, 8, "funk" };
     static const Style disco  { { {12,36,60,84}, {0,12,24,36,48,60,72,84} }, 2, false, .2, 10, "disco" };
     static const Style soul   { { {0,48}, {0,24,48,72}, {0,24,36,48,72} }, 3, false, .7, 0, "soul" };
@@ -164,7 +166,7 @@ inline void relink (Line& l)
 
 /// Gen.Write: rhythm from one-bar templates (A B A C A B A D), chord changes placed on hits, roots in the 808
 /// register, rolls, slides and early releases.
-inline Line write (const Loop& a, double stops, double slide, double rolls, uint32_t seed, int genre)
+inline Line write (const Loop& a, double stops, double slide, double rolls, uint32_t seed, int genre, int flavour = 0)
 {
     Rng r (seed);
     const auto& gr = kGenres[std::clamp (genre, 0, kNumGenres - 1)];
@@ -250,7 +252,23 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         int base = std::clamp ((int) std::round (std::clamp (stops / 100 * gr.density, 0.0, 1.0) * (np - 1)), 0, np - 1);
         auto at = [&] (int i) { Template t { 1, 1, style->pats[(size_t) std::clamp (i, 0, np - 1)] }; return t; };
         auto jitter = [&] { double u = r.next(); return u < .25 ? -1 : u < .5 ? 1 : 0; };
-        A = at (base); B = at (base + jitter()); C = at (base + jitter()); D = at (std::min (np - 1, base + 1));
+        auto jit2 = [&] { double u = r.next(); return u < .2 ? -2 : u < .4 ? -1 : u < .6 ? 1 : u < .75 ? 2 : 0; };
+        A = at (base); B = at (base + jit2()); C = at (base + jit2()); D = at (std::min (np - 1, base + 1 + (r.next() < .4 ? 1 : 0)));
+        // each idea varies inside the style: a hit pushed a 16th, a pickup into the next bar, a hit left out
+        auto vary = [&] (Template& t, bool fill)
+        {
+            auto& h = t.hits;
+            if (h.size() > 1 && r.next() < .35)
+            {
+                size_t k = 1 + (size_t) (r.next() * (double) (h.size() - 1)); if (k >= h.size()) k = h.size() - 1;
+                int to = h[k] + (r.next() < .5 ? -6 : 6);
+                if (to > 0 && to < TPB && std::find (h.begin(), h.end(), to) == h.end()) h[k] = to;
+            }
+            if (fill && r.next() < .45) { int pu = r.next() < .5 ? 90 : 84; if (std::find (h.begin(), h.end(), pu) == h.end()) h.push_back (pu); }
+            if (h.size() > 2 && r.next() < .15) h.erase (h.begin() + 1 + (std::ptrdiff_t) (r.next() * (double) (h.size() - 1)) % (std::ptrdiff_t) (h.size() - 1));
+            std::sort (h.begin(), h.end());
+        };
+        vary (B, false); vary (C, false); vary (D, true);
         // trap-family 808 rolls: the last beat of a bar turns into 32nds or a triplet run
         auto roll = [&] (Template& t)
         {
@@ -261,6 +279,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         if (style->rolls) { if (r.next() < rollP) roll (C); if (r.next() < std::min (1.0, rollP * 1.5)) roll (D); }
         slideP = std::clamp (slideP * style->slide, 0.0, .98);
     }
+    if (flavour == 1) { slideP = std::clamp (slideP * 1.6 + .08, 0.0, .98); rollP = std::clamp (rollP * 1.3, 0.0, .95); }
     const Template* order[8] = { &A, &B, &A, &C, &A, &B, &A, &D };
 
     // 1. rhythm
@@ -303,7 +322,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
     auto octave = [&] (int n) { return n + 12 <= HIGH ? n + 12 : n - 12 >= LOW ? n - 12 : n; };
     int creativeFrom = bars >= 4 && r.next() < .2 ? ticks - 36 : ticks;
     int last = 0, lastAt = -99, lastChord = -1, inChord = 0;
-    int pmode = style != nullptr ? style->pitch : 0;
+    int pmode = flavour == 1 ? 5 : style != nullptr ? style->pitch : 0;   // CREATIVE: a melodic 808 that jumps octaves, fifths and sevenths
     auto fold = [&] (int n) { while (n > HIGH + 6) n -= 12; while (n < LOW) n += 12; return n; };
     for (int t = 0; t < ticks; ++t)
     {
@@ -323,6 +342,13 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
             note = beforeChange ? fold (rootNote (a.chords[(size_t) chordOf[(size_t) nextT]].pc) - 1) : fold (inChord % 3 == 1 ? third : inChord % 3 == 2 ? fifth : root + 12);
         }
         else if (pmode == 4) { int k = ++inChord % 4; note = k == 1 ? root + 12 <= HIGH + 12 ? root + 12 : root : k == 2 ? fold (root + 7) : k == 3 ? fold (root + 10) : root; }   // funk
+        else if (pmode == 5)
+        {
+            ++inChord;
+            double u = r.next(); bool offBeat = t % BEAT != 0;
+            note = u < (offBeat ? .25 : .45) ? root : u < (offBeat ? .62 : .72) ? (root + 12 <= HIGH + 12 ? root + 12 : root - 12)
+                 : u < .84 ? fold (root + 7) : u < .94 ? fold (root + 10) : fold (root + (cc.minor ? 3 : 4));
+        }
         else note = t >= creativeFrom ? octave (root) : root;
         line.notes[(size_t) t] = (uint8_t) std::clamp (note + gr.reg, 1, 127); last = note; lastAt = t;
     }
@@ -336,7 +362,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         if (change && t - prevAt <= 12 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * .7) line.flags[(size_t) t] |= 1;
         else if (change && t - prevAt > 12 && t >= 12 && t - 12 < startOf (chordOf[(size_t) t]) && r.next() < slideP * .5)
         { line.notes[(size_t) t - 12] = (uint8_t) rootNote (a.chords[(size_t) chordOf[(size_t) prevAt]].pc); line.flags[(size_t) t] |= 1; }
-        else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * .3) line.flags[(size_t) t] |= 1;
+        else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * (flavour == 1 ? .55 : .3)) line.flags[(size_t) t] |= 1;
         prevAt = t;
     }
     for (auto [b, h] : cut)

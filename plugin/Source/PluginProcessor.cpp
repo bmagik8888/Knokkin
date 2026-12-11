@@ -68,7 +68,8 @@ KnokkinProcessor::KnokkinProcessor() : AudioProcessor (buses()), params (*this, 
     line = std::make_shared<knokk::Line> (8 * knokk::TPB);   // a new plug-in opens with an empty line, ready to KNOKK
     internalBpm.store (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical);
     barLock.assign (8, false);
-    statusText = "Empty line: press KNOKK, play MIDI from your DAW, or capture audio for Neural Note";
+    statusText = "Empty line: press KNOKK, play MIDI from your DAW, or CAPTURE a loop for Knokk Finder";
+    nnSettings.lowKey = 21; nnSettings.highKey = 48;   // Knokk Finder listens to the low end only (up to C3)
 }
 
 KnokkinProcessor::~KnokkinProcessor()
@@ -314,9 +315,9 @@ void KnokkinProcessor::writeLine()
         loop.keyPc = heardLoop.keyPc; loop.keyMinor = heardLoop.keyMinor;
     }
     knokk::Line l (nb * knokk::TPB);
-    if (patMode == 1)
+    if (patMode == 0 || patMode == 1)   // COMPLEX: the genre's style; CREATIVE: the same rhythms with a melodic, sliding 808
         l = knokk::write (loop, params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("slide")->load(),
-                          params.getRawParameterValue ("rolls")->load(), seed, g);
+                          params.getRawParameterValue ("rolls")->load(), seed, g, patMode == 0 ? 1 : 0);
     else writeSimple (loop, l);
     finishLine (l);
     // locked bars keep exactly what they had
@@ -382,13 +383,14 @@ void KnokkinProcessor::writeSimple (const knokk::Loop& a, knokk::Line& l) const
 void KnokkinProcessor::finishLine (knokk::Line& l) const
 {
     int k = key(), pc = k % 12; bool minor = k < 12;
-    static const int minorSet[] = { 0, 2, 3, 5, 7, 8, 10 }, majorSet[] = { 0, 2, 4, 5, 7, 9, 11 };
-    auto inScale = [&] (int n) { int d = ((n - pc) % 12 + 12) % 12; for (int i = 0; i < 7; ++i) if ((minor ? minorSet : majorSet)[i] == d) return true; return false; };
+    juce::ignoreUnused (minor);
+    auto steps = scaleSteps();
+    auto inScale = [&] (int n) { int d = ((n - pc) % 12 + 12) % 12; return std::find (steps.begin(), steps.end(), d) != steps.end(); };
     int lo = std::min (rangeLow, rangeHigh - 11), hi = std::max (rangeHigh, lo + 11);
     auto fold = [&] (int p)
     {
         if (p <= 0) return p;
-        if (! inScale (p)) p = inScale (p - 1) ? p - 1 : p + 1;
+        if (! inScale (p)) p = inScale (p - 1) ? p - 1 : inScale (p + 1) ? p + 1 : inScale (p - 2) ? p - 2 : p + 2;
         while (p > hi) p -= 12;
         while (p < lo) p += 12;
         return std::clamp (p + 12 * octShift, 1, 127);
@@ -476,7 +478,7 @@ void KnokkinProcessor::pickGenre (int g, const juce::String& how)
     else { internalBpm.store (gr.typical); tempo = "tempo set to " + juce::String (gr.typical) + " BPM"; }
     int snd = soundForGenre (g);
     setParam ("sound", (float) snd);
-    rewrite();
+    knokk (true);   // the whole pattern switches to one that belongs to the genre (its style, its knobs, its sound)
     statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo + ", " + juce::String (bank()[(size_t) snd].name);
 }
 
@@ -670,7 +672,7 @@ bool KnokkinProcessor::loadAudioFile (const juce::File& f)
 void KnokkinProcessor::transcribe()
 {
     if (nnBusy.load()) return;
-    if (! knokk::Neural::get().available()) { statusText = "Neural Note is off: " + knokk::Neural::get().problem(); return; }
+    if (! knokk::Neural::get().available()) { statusText = "Knokk Finder is off: " + knokk::Neural::get().problem(); return; }
     std::vector<float> a; double rate;
     { const juce::ScopedLock sl (nnLock); a = nnAudio; rate = nnRate; }
     if (a.empty()) { statusText = "Nothing to transcribe yet: CAPTURE or drop a WAV"; return; }
@@ -690,7 +692,7 @@ void KnokkinProcessor::transcribe()
             nnStatus = "Heard " + juce::String ((int) nnNotes.size()) + " notes in " + juce::String (a.size() / rate, 1) + " s";
             if (autoFollow) followPending.store (true);
         }
-        else { const juce::ScopedLock sl (nnLock); nnStatus = nnCancel.load() ? "Transcription cancelled" : "Neural Note couldn't run: " + knokk::Neural::get().problem(); }
+        else { const juce::ScopedLock sl (nnLock); nnStatus = nnCancel.load() ? "Transcription cancelled" : "Knokk Finder couldn't run: " + knokk::Neural::get().problem(); }
         nnBusy.store (false);
     });
 }
@@ -761,6 +763,50 @@ juce::File KnokkinProcessor::writeNeuralMidi (bool bassOnly)
     return f;
 }
 
+const juce::StringArray& KnokkinProcessor::scaleNames()
+{
+    static const juce::StringArray n { "KEY'S OWN", "HARMONIC MINOR", "MELODIC MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "LOCRIAN", "MINOR PENT", "MAJOR PENT", "BLUES", "PHRYGIAN DOM" };
+    return n;
+}
+
+std::vector<int> KnokkinProcessor::scaleSteps() const
+{
+    switch (scaleMode)
+    {
+        case 1: return { 0, 2, 3, 5, 7, 8, 11 };
+        case 2: return { 0, 2, 3, 5, 7, 9, 11 };
+        case 3: return { 0, 2, 3, 5, 7, 9, 10 };
+        case 4: return { 0, 1, 3, 5, 7, 8, 10 };
+        case 5: return { 0, 2, 4, 6, 7, 9, 11 };
+        case 6: return { 0, 2, 4, 5, 7, 9, 10 };
+        case 7: return { 0, 1, 3, 5, 6, 8, 10 };
+        case 8: return { 0, 3, 5, 7, 10 };
+        case 9: return { 0, 2, 4, 7, 9 };
+        case 10: return { 0, 3, 5, 6, 7, 10 };
+        case 11: return { 0, 1, 4, 5, 7, 8, 10 };
+        default: break;
+    }
+    return key() < 12 ? std::vector<int> { 0, 2, 3, 5, 7, 8, 10 } : std::vector<int> { 0, 2, 4, 5, 7, 9, 11 };
+}
+
+/// A note's name: as the key is written (Gen.NamesFor: flats for F, Bb, Eb, Ab, Db, Gb and their relative minors), or
+/// all sharps, or all flats.
+juce::String KnokkinProcessor::noteSpelled (int pc) const
+{
+    static const char* sharps[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const char* flats[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    pc = ((pc % 12) + 12) % 12;
+    bool useFlats = spelling == 2;
+    if (spelling == 0) { int k = key(), major = k < 12 ? (k % 12 + 3) % 12 : k % 12; useFlats = major == 5 || major == 10 || major == 3 || major == 8 || major == 1 || major == 6; }
+    return (useFlats ? flats : sharps)[pc];
+}
+
+juce::String KnokkinProcessor::keyLabel (int k) const
+{
+    juce::String name = noteSpelled (k % 12);
+    return name + (scaleMode == 0 ? (k < 12 ? " minor" : " major") : " " + scaleNames()[scaleMode].toLowerCase());
+}
+
 // ------------------------------------------------------------------------------------------------ the bass engine
 
 /// What CAPTURE or LOAD heard becomes the line: the bass voice, at the loop's tempo, on the bar grid; its key is
@@ -818,16 +864,18 @@ void KnokkinProcessor::followHeard()
     }
     heardLoop = heard; hasHeard = true; following = true;
     notesToLine (notes, "The heard bass line", bpm);
-    generated = false;
-    statusText = "Heard the bass line: " + keyNames()[key()] + ", " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String ((int) std::round (bpm))
-               + " BPM. KNOKK writes " + kGenres[std::clamp (genre(), 0, kNumGenres - 1)].name + " patterns over its chords";
+    heardLine = std::make_shared<knokk::Line> (*currentLine());
+    // KNOKK FINDER only finds the low end: what you get is a pattern idea built on it, ready in one click
+    knokk (true);
+    statusText = "Knokk Finder found the bass line: " + keyNames()[key()] + ", " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String ((int) std::round (bpm))
+               + " BPM - here's a " + kGenres[std::clamp (genre(), 0, kNumGenres - 1)].name + " idea on it; KNOKK for more";
 }
 
 void KnokkinProcessor::setFollowing (bool on)
 {
     if (on && ! hasHeard) { statusText = "FOLLOW BASS needs a CAPTURE or a LOADed loop first: the bass engine finds the bass line in it"; return; }
     following = on;
-    if (on) followHeard();
+    if (on) { knokk (true); statusText = "Ideas on the bass line Knokk Finder found - KNOKK for more"; }
     else { knokk (true); statusText = "Back to the genre's own chords"; }
 }
 
@@ -917,6 +965,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("body", body, nullptr); state.setProperty ("paint", paint, nullptr); state.setProperty ("generated", generated, nullptr);
     state.setProperty ("bpm", internalBpm.load(), nullptr);
     state.setProperty ("decklock", deckLock, nullptr);
+    state.setProperty ("scale", scaleMode, nullptr); state.setProperty ("spelling", spelling, nullptr);
     state.setProperty ("pattern", juce::String (patMode) + "," + juce::String (subStyle) + "," + juce::String (quantIndex) + "," + juce::String (octShift) + ","
                                   + juce::String (rangeLow) + "," + juce::String (rangeHigh) + "," + juce::String (nameStyle), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
@@ -943,10 +992,11 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
     body = state.getProperty ("body", -1); paint = state.getProperty ("paint", 0); generated = state.getProperty ("generated", false);
     if (state.hasProperty ("bpm")) internalBpm.store ((double) state.getProperty ("bpm"));
     deckLock = state.getProperty ("decklock", false);
+    scaleMode = juce::jlimit (0, 11, (int) state.getProperty ("scale", 0)); spelling = juce::jlimit (0, 2, (int) state.getProperty ("spelling", 0));
     auto pat = juce::StringArray::fromTokens (state.getProperty ("pattern").toString(), ",", "");
     if (pat.size() == 7) { patMode = pat[0].getIntValue(); subStyle = pat[1].getIntValue(); quantIndex = pat[2].getIntValue(); octShift = pat[3].getIntValue();
                            rangeLow = pat[4].getIntValue(); rangeHigh = pat[5].getIntValue(); nameStyle = pat[6].getIntValue(); }
-    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock" }) state.removeProperty (id, nullptr);
+    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling" }) state.removeProperty (id, nullptr);
     params.replaceState (state);
 }
 
