@@ -69,7 +69,8 @@ KnokkinProcessor::KnokkinProcessor() : AudioProcessor (buses()), params (*this, 
     internalBpm.store (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical);
     barLock.assign (8, false);
     statusText = "Empty line: press KNOKK, play MIDI from your DAW, or CAPTURE a loop for Knokk Finder";
-    nnSettings.lowKey = 21; nnSettings.highKey = 48;   // Knokk Finder listens to the low end only (up to C3)
+    nnSettings.lowKey = 21; nnSettings.highKey = 48;
+    knokk::KitLibrary::get().ensureLoaded();   // the person's MIDI kits are read in the background   // Knokk Finder listens to the low end only (up to C3)
 }
 
 KnokkinProcessor::~KnokkinProcessor()
@@ -286,6 +287,7 @@ void KnokkinProcessor::knokk (bool newSeed)
     generated = true;
     bool locks = false; for (bool b : barLock) locks = locks || b;
     int rolled = 0; for (bool k : knobLock) if (! k) ++rolled;
+    if (patMode == 3 && lastKit.isNotEmpty()) { statusText = lastKit; return; }
     statusText = locks ? "A knokk around the locked bars"
                : rolled > 0 ? "Knokk - " + juce::String (rolled) + " unlocked knob" + (rolled == 1 ? "" : "s") + " rolled"
                             : juce::String ("Knokk - every knob is locked");
@@ -315,10 +317,12 @@ void KnokkinProcessor::writeLine()
         loop.keyPc = heardLoop.keyPc; loop.keyMinor = heardLoop.keyMinor;
     }
     knokk::Line l (nb * knokk::TPB);
-    if (patMode == 0 || patMode == 1)   // COMPLEX: the genre's style; CREATIVE: the same rhythms with a melodic, sliding 808
+    if (patMode == 3 && writeKit (l)) {}
+    else if (patMode == 0 || patMode == 1 || patMode == 3)   // COMPLEX: the genre's style; CREATIVE: the same rhythms with a melodic, sliding 808
         l = knokk::write (loop, params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("slide")->load(),
                           params.getRawParameterValue ("rolls")->load(), seed, g, patMode == 0 ? 1 : 0);
     else writeSimple (loop, l);
+    if (patMode != 3) lastKit = {};
     finishLine (l);
     // locked bars keep exactly what they had
     auto old = currentLine();
@@ -479,14 +483,15 @@ void KnokkinProcessor::pickGenre (int g, const juce::String& how)
     int snd = soundForGenre (g);
     setParam ("sound", (float) snd);
     knokk (true);   // the whole pattern switches to one that belongs to the genre (its style, its knobs, its sound)
-    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo + ", " + juce::String (bank()[(size_t) snd].name);
+    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo + ", " + juce::String (bank()[(size_t) snd].name) + (patMode == 3 && lastKit.isNotEmpty() ? " - " + lastKit : juce::String());
 }
 
 juce::String KnokkinProcessor::patternStatus() const
 {
     static const char* subs[] = { "HOLD", "BARS", "HALF", "BEATS", "PUSH" };
     static const char* q[] = { "OFF", "1/16", "1/8", "1/4", "BAR" };
-    juce::String s = patMode == 0 ? "CREATIVE: one 808 note per chord" : patMode == 2 ? juce::String ("SUB - ") + subs[subStyle] + ": a clean sub under the chords" : "COMPLEX: the full genre pattern";
+    juce::String s = patMode == 3 ? juce::String ("MIDI KITS: patterns from your own MIDI packs (") + juce::String (knokk::KitLibrary::get().count()) + ")"
+                   : patMode == 0 ? "CREATIVE: a melodic 808 on the genre's rhythms" : patMode == 2 ? juce::String ("SUB - ") + subs[subStyle] + ": a clean sub under the chords" : "COMPLEX: the full genre pattern";
     return s + " - grid " + q[quantIndex] + " - 808 range " + juce::String (knokk::noteName (rangeLow % 12)) + juce::String (rangeLow / 12 - 1) + " to " + juce::String (knokk::noteName (rangeHigh % 12)) + juce::String (rangeHigh / 12 - 1) + " - oct " + (octShift > 0 ? "+" : "") + juce::String (octShift);
 }
 
@@ -805,6 +810,41 @@ juce::String KnokkinProcessor::keyLabel (int k) const
 {
     juce::String name = noteSpelled (k % 12);
     return name + (scaleMode == 0 ? (k < 12 ? " minor" : " major") : " " + scaleNames()[scaleMode].toLowerCase());
+}
+
+/// MIDI KITS: one of the person's own patterns for this genre and this sound (808, bass, sub, Reese, donk), its
+/// rhythm, lengths and slides kept, its notes moved onto this key's home note in the 808 register, repeated or cut to
+/// the loop's bars. The seed picks it, so a knob move keeps the same pattern and KNOKK brings another.
+bool KnokkinProcessor::writeKit (knokk::Line& l)
+{
+    auto& lib = knokk::KitLibrary::get();
+    lib.ensureLoaded();
+    if (! lib.ready()) { lastKit = "MIDI KITS are still being read..."; return false; }
+    int g = genre();
+    const auto& snd = bank()[(size_t) std::clamp ((int) params.getRawParameterValue ("sound")->load(), 0, (int) bank().size() - 1)];
+    auto list = lib.matching (kGenres[std::clamp (g, 0, kNumGenres - 1)].name, snd.category);
+    if (list.empty()) { lastKit = juce::String ("No MIDI KITS for ") + kGenres[g].name + ": the genre's own style wrote this one"; return false; }
+    knokk::Rng r (seed ^ 0x51D3u);
+    auto p = lib.at (list[(size_t) std::min ((int) list.size() - 1, (int) (r.next() * list.size()))]);
+    int pc = key() % 12;
+    int home = 24 + pc; if (home > 33) home -= 12;   // the home note in the 808 register (A#0 to A1)
+    std::vector<int> pitches; for (auto& n : p.notes) pitches.push_back (home + n.iv);
+    std::sort (pitches.begin(), pitches.end());
+    int shift = 0, med = pitches[pitches.size() / 2];
+    while (med + shift > knokk::HIGH) shift -= 12;
+    while (med + shift < knokk::LOW + 2) shift += 12;
+    int patTicks = p.bars * knokk::TPB;
+    for (int start = 0; start < l.ticks; start += patTicks)
+        for (auto& n : p.notes)
+        {
+            int t = start + n.t;
+            if (t >= l.ticks) break;
+            l.notes[(size_t) t] = (uint8_t) std::clamp (home + n.iv + shift, 1, 127);
+            l.flags[(size_t) t] = (uint8_t) ((n.slide ? 1 : 0) | 2);
+            l.holds[(size_t) t] = (uint8_t) std::clamp (std::min (n.len, l.ticks - t), 1, 255);
+        }
+    lastKit = "MIDI KITS: " + p.name + " (" + p.genre + " " + p.type + ", " + juce::String ((int) std::round (p.bpm)) + " BPM) in " + keyNames()[key()];
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------ the bass engine

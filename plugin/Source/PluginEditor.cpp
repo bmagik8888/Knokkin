@@ -1270,11 +1270,14 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     spaced (g, "GRID" + DOT() + "RANGE" + DOT() + "NAMES", 6.3f, true, A (juce::Colours::white, .55), 400, y - 11, .16f, 1);
     const char* subs[] = { "HOLD", "BARS", "HALF", "BEATS", "PUSH" }; const char* quant[] = { "OFF", "1/16", "1/8", "1/4", "BAR" };
     bool follow = proc.hasHeard && proc.heardLine != nullptr && ! proc.generated;
-    deckButton (g, "pat:creative", R (38, y, 70, 22), "CREATIVE", proc.patMode == 0 && ! follow, 6.4f);
-    deckButton (g, "pat:complex", R (110, y, 70, 22), "COMPLEX", proc.patMode == 1 && ! follow, 6.4f);
-    deckButton (g, "pat:sub", R (182, y, 78, 22), "SUB" + DOT() + subs[juce::jlimit (0, 4, proc.subStyle)], proc.patMode == 2 && ! follow, 6.4f);
-    deckButton (g, "pat:follow", R (262, y, 84, 22), follow ? "FOLLOW" + DOT() + "BASS" : "FOLLOW" + DOT() + "ROOTS", follow, 6.2f);
-    deckButton (g, "pat:spin", R (348, y, 46, 22), "SPIN", false, 6.4f);
+    deckButton (g, "pat:creative", R (38, y, 62, 22), "CREATIVE", proc.patMode == 0 && ! follow, 6.2f);
+    deckButton (g, "pat:complex", R (102, y, 62, 22), "COMPLEX", proc.patMode == 1 && ! follow, 6.2f);
+    {
+        auto& lib = knokk::KitLibrary::get();
+        deckButton (g, "pat:kits", R (166, y, 70, 22), lib.scanning() ? juce::String ("READING...") : "KITS" + DOT() + juce::String (lib.count()), proc.patMode == 3 && ! follow, 6.0f);
+    }
+    deckButton (g, "pat:sub", R (238, y, 70, 22), "SUB" + DOT() + subs[juce::jlimit (0, 4, proc.subStyle)], proc.patMode == 2 && ! follow, 6.0f);
+    deckButton (g, "pat:follow", R (310, y, 84, 22), follow ? "FOLLOW" + DOT() + "BASS" : "FOLLOW" + DOT() + "ROOTS", follow, 6.0f);
     deckButton (g, "grid:quant", R (400, y, 64, 22), juce::String ("Q ") + quant[juce::jlimit (0, 4, proc.quantIndex)], proc.quantIndex > 0, 6.4f);
     deckButton (g, "grid:octdown", R (466, y, 22, 22), U ("\xe2\x88\x92"), false, 7.5f);
     spaced (g, "OCT " + juce::String (proc.octShift > 0 ? "+" : "") + juce::String (proc.octShift), 6.6f, true, hex (0xc9ccd2), 512, y + 7, .1f);
@@ -1821,6 +1824,26 @@ void KnokkinEditor::neuralCommand (const juce::String& id, bool back)
 void KnokkinEditor::patternCommand (const juce::String& id, bool back)
 {
     int dir = back ? -1 : 1;
+    if (id == "pat:kits")
+    {
+        if (back)
+        {
+            // right-click: add a folder of MIDI packs
+            chooser = std::make_unique<juce::FileChooser> ("Add a folder of 808 / bass MIDI patterns", juce::File(), "*");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc)
+            {
+                auto f = fc.getResult();
+                if (f.isDirectory()) { knokk::KitLibrary::get().addFolder (f); proc.statusText = "Reading the MIDI patterns in " + f.getFileName() + "..."; }
+                repaint();
+            });
+            return;
+        }
+        knokk::KitLibrary::get().ensureLoaded();
+        proc.patMode = 3;
+        proc.generated = true; proc.knokk (true);
+        if (proc.lastKit.isEmpty()) proc.statusText = proc.patternStatus();
+        return;
+    }
     if (id == "pat:creative") proc.patMode = 0;
     else if (id == "pat:complex") proc.patMode = 1;
     else if (id == "pat:sub") { if (proc.patMode == 2) proc.subStyle = (proc.subStyle + dir + 5) % 5; proc.patMode = 2; }

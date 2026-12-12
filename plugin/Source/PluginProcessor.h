@@ -5,6 +5,7 @@
 #include "Writer.h"
 #include "PluginThemes.h"
 #include "NeuralNet.h"
+#include "KitLibrary.h"
 #include <array>
 
 /// KNOKKIN' as a plug-in: an 808 instrument for any DAW. It plays MIDI from the DAW through the KNOKK BANK and the
@@ -78,7 +79,7 @@ public:
     int key() const { return (int) params.getRawParameterValue ("key")->load(); }
     void setParam (const juce::String& id, float value);
     // ---- how lines are written: the deck's PATTERN and GRID rows
-    int patMode = 1, subStyle = 0, quantIndex = 1, octShift = 0, rangeLow = 22, rangeHigh = 46, nameStyle = 1;
+    int patMode = 3, subStyle = 0, quantIndex = 1, octShift = 0, rangeLow = 22, rangeHigh = 46, nameStyle = 1;
     juce::String patternStatus() const;
     // ---- the key's scale and how notes are spelled (# or b)
     int scaleMode = 0;   // 0 the key's own (natural minor or major), then the modes, pentatonics and blues
@@ -88,6 +89,9 @@ public:
     juce::String noteSpelled (int pc) const;
     juce::String keyLabel (int k) const;
     std::shared_ptr<knokk::Line> heardLine;
+    // ---- MIDI KITS (patMode 3): a pattern from the person's own MIDI packs, fitted to the genre, sound and key
+    juce::String lastKit;
+    bool writeKit (knokk::Line& l);
     // ---- the stereo deck's RANDOM and LOCK
     bool deckLock = false;
     void randomDeck();

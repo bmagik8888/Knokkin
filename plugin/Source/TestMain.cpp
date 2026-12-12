@@ -89,6 +89,26 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && juce::String (argv[1]) == "--sounds") return soundsTest();
+    if (argc > 1 && juce::String (argv[1]) == "--kits")
+    {
+        auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto& lib = knokk::KitLibrary::get(); lib.scanNow();
+        std::cout << "kits: " << lib.summary() << " in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000, 1) << " s" << std::endl;
+        for (int i = 0; i < lib.count(); i += std::max (1, lib.count() / 8))
+        {
+            auto p = lib.at (i); juce::String h; for (auto& n : p.notes) { if (n.t >= 96) break; h << n.t << (n.slide ? "~" : "") << "(" << n.iv << ") "; }
+            std::cout << "  " << p.name << " | " << p.genre << " " << p.type << " " << p.bpm << " BPM, " << p.bars << " bars, home " << p.tonic << (p.minor ? "m" : "") << " | bar 1: " << h << std::endl;
+        }
+        KnokkinProcessor q; q.patMode = 3;
+        for (auto gname : { "Trap", "Drill", "R&B", "West Coast", "Rage", "House" })
+        {
+            int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == gname) gi = i;
+            q.pickGenre (gi, "");
+            int st = 0; for (auto n : q.currentLine()->notes) if (n) ++st;
+            std::cout << "  " << gname << ": " << st << " stops - " << q.statusText << std::endl;
+        }
+        return lib.count() > 0 ? 0 : 1;
+    }
     if (argc > 2 && juce::String (argv[1]) == "--car")
     {
         auto th = pluginThemes()[(size_t) defaultTheme()];
