@@ -406,3 +406,64 @@ Bayse has no genres, themes or scenes of its own (finding fnd_2), so everything 
 - In a DAW: MIDI notes play the 808 (overlapping notes glide when SLIDE > 0); KNOKK writes a line for genre, key and bars (1-64); with PLAY LINE WITH DAW the line follows the host's PPQ position and tempo and is sent out as MIDI; DRAG MIDI drags the line into the DAW as a .mid clip; line, seed, sound and knobs are saved with the project.
 - Tested without a DAW (`KnokkinTest`): 275 sounds built in about 0.9 s, an 8-bar Trap line of 30 stops played for 13.7 s with sound, 35 MIDI note-ons out, a MIDI note in played while stopped, the line survived a save and reload. `KnokkinTest --host` loaded the finished KNOKKIN.vst3 as a DAW does: found as an instrument by EightFold Audio, a note played (peak 0.76), the editor opened.
 - Not in the plug-in yet: piano roll, Neural Note, CAPTURE, theme bank and moving street, unison/FX deck. No AAX (Pro Tools).
+
+## Round 29 - the plug-in finished for Windows and Mac, on GitHub
+
+- The plug-in now carries **all 160 themes** (each theme's street with its own car, exported by `Subline.exe --stageexportall`), with a theme menu grouped by family, BACK / FORWARD through the themes worn and RANDOM; the theme's colour runs through the knobs and rims, and the theme is saved with the project.
+- **Line editing** in the plug-in: click an empty 16th step to add a stop (the note under the mouse, in the 808 register), click a stop to remove it, drag it up or down to change its note, right-click to make it slide in; every stop rings to the next (Relink).
+- **Builds on GitHub** (`bmagik8888/Knokkin`, branch `plugin-windows-mac`, pull request #1): `.github/workflows/plugin.yml` builds Windows (VST3 + app) and Mac (universal VST3 + AU + app) on every push, runs KnokkinTest and loads the VST3 as a DAW does. Both passed (Mac: 275 sounds, HOST PASS, the binary holds both arm64 and x86_64). Apple Silicon Mac runners were repeatedly unavailable, so the Mac job runs on an Intel Mac and builds the universal plug-in there.
+- On the Mac the labels use Helvetica Neue at 90% (no Segoe UI there) so every one fits on one line.
+- The finished plug-ins are in `app/dist`: KNOKKIN-Plugin-Windows.zip (with an install script) and KNOKKIN-Plugin-Mac.zip (with install-mac.command, which copies the VST3 and AU into ~/Library/Audio/Plug-Ins, lifts the download quarantine and signs them for that Mac).
+
+## Round 30 - the rest of the app in the plug-in, drag and drop, installed
+
+- **DECK page**: the desktop engine carried over in full (Engine.cs and Fx.cs): unison 1-8 with detune and spread, growl (Dragon) and sub, FM, swing (off-beat 16ths up to half a 16th late), the 4-pole filter (LP24, LP12, BP, HP) with cutoff and reso, the amp envelope (attack, decay, sustain, release), legato modes, and the nine effects in signal order with their settings. All are DAW parameters, saved and automatable. Output level now matches the desktop (the mid of both voices, no extra trim).
+- **ROLL page**: a full-size piano roll of the line with a keyboard and note names: click to add or remove, drag up/down for the note, drag a note's end for its length (early release), right-click to slide, wheel to zoom, shift+wheel to scroll.
+- **NEURAL page**: Basic Pitch (the desktop's Neural.cs, ported to C++) in ONNX Runtime 1.20.1, loaded at run time from beside the plug-in so a missing library only switches Neural Note off. CAPTURE records what comes into KNOKKIN's side-chain input (the computer's input in the standalone app), up to a minute; LOAD AUDIO or drop a WAV/AIFF/FLAC/MP3; NOTE SENS, SPLIT SENS, MIN NOTE and RANGE re-make the notes without running the network; USE AS 808 LINE (1/32 grid at the DAW tempo, folded into the 808 register, length rounded up to 1-64 bars); DRAG MIDI of the notes.
+- **Drag out**: MIDI (the line), WAV (the line rendered offline at 44.1 kHz, 24-bit stereo, through the deck and effects, plus a second of tail) and SOUND (the 808 one-shot). **Drop in**: a .mid becomes the line (all of it, lowest voice), audio goes to Neural Note.
+- Tested (KnokkinTest): 275 sounds, Trap line of 30 stops played with MIDI out, WAV 3.9 MB and sound written, Neural Note found 24 notes (22 in the bass voice) in the plug-in's own 14.7 s render in 0.5 s, the four pages drawn; the installed VST3 loaded as a DAW does (HOST PASS).
+- **Installed** on this computer: C:\Program Files\Common Files\VST3\KNOKKIN.vst3 (it replaced the older "Knokkin" plug-in there).
+
+## Round 31 - Pro Tools (AAX)
+
+- Pro Tools only loads AAX plug-ins, and release Pro Tools only loads AAX plug-ins signed through PACE. Building AAX needs Avid's AAX SDK, which comes only with a (free) Avid developer account and may not be redistributed; neither the SDK, PACE's tools nor Pro Tools is on this computer (other vendors' .aaxplugin files are in Common Files\Avid\Audio\Plug-Ins).
+- The plug-in project now builds `KNOKKIN.aaxplugin` (category: software generator, identifier audio.eightfold.knokkin) as soon as the SDK is at `plugin/ThirdParty/aax-sdk` or `AAX_SDK_PATH`, puts Neural Note's engine inside it, and signs it with PACE's wraptool when `PACE_ACCOUNT`, `PACE_WCGUID` and `PACE_SIGN_ID` are set; unsigned it opens in Pro Tools Developer. `build-aax.cmd`, `install-protools.cmd`, `install-protools-mac.command` and `PRO-TOOLS.md` cover the steps. The GitHub workflow builds the AAX on both platforms when the `AAX_SDK_URL` secret is set.
+- Not verified: no AAX was compiled here (no SDK), and the GitHub run of 2026-12-10 was not started because the account's Actions spending limit was reached.
+
+## Round 32 - FL Studio
+
+- KNOKKIN is in FL Studio's plug-in list: the entry FL had for the older "Knokkin" (Plugin database\Installed\Generators\VST3\Knokkin.fst/.nfo) now points at the new KNOKKIN.vst3 (class id ...-61754B6E6B38, "EfauKnk8"). The old entry is kept in app/shots/fl-backup.
+
+## Round 33 - the plug-in looks and works like the desktop app
+- The plug-in's screen is the desktop face redrawn in its own units (760 x 470, default 150% = 1140 x 705, SIZE 60-250%): same header, 808 picker and die, badge, commands, car with its seven part controls, RESET, theme back/die/forward, genre chip with die, lock and tempo lesson, four knobs with padlocks, TAIL/VOLUME/BPM/BARS/LOOP/808 minis, KNOKKIN' LINE with bar padlocks, KNOKK, EDIT ROLL, NEURAL NOTE, note chips, 808 scope, NOW WEARING.
+- Pages match the desktop: KNOKK BANK (5 tabs, 3 columns, card with WEAR IT), STEREO DECK (LCD, SHORTER/LONGER, GENERATE LINE, legato, filter, capture ear, 14 tone knobs, 9 effect presets, pattern and grid rows), THEME BANK (families, 24 cards a page, RANDOM, SHUFFLE, PREV, NEXT), GENRE (37 genres, RANDOM, LOCK, BACK, tempo ruler and lesson), KEY, NEURAL NOTE, the piano roll.
+- KNOKK rolls the unlocked knobs for the genre (MainForm.RandomizeKnobs), keeps locked bars, and the line is finished like the desktop (scale, 808 range, octave, quantize). RESET puts knobs, tail, volume, paint, body and bar locks back and empties the line.
+- BODY and PAINT work in the plug-in: the desktop exports each street and each car unpainted (Subline --pluginstage), and the plug-in paints the car with CarCut's rule.
+- Checked: KnokkinTest PASS (knob lock and bar lock kept), host test PASS on the built VST3, front and deck pictures side by side with the desktop's.
+
+## Round 34 - the plug-in's weather
+- The plug-in's street now moves like the desktop's SceneLife: snow, rain with rings, light rain on wet streets, fog bands, lamplight motes and road haze, driven by the 808 level. Holiday photographs with their own weather get none, as on the desktop (themes.txt column 13).
+- Checked: KnokkinTest PASS, host test PASS, front picture compared with the desktop's.
+
+## Round 37 - genre styles and sounds, the bass engine, deck RANDOM/LOCK, trunk rattle
+- Plug-in writer: each genre has its own style (Writer.h styleFor): one-bar rhythms from sparse to dense by DENSITY, note movement (roots, root-fifth, octave jumps, walking, funk), 808 rolls for the trap family, a slide amount and a note length (house 9 ticks, techno/trance 5, disco/synthwave/rock 10, jazz 20, country 18, trap 808s ring to the next hit).
+- Picking a genre loads a sound made for it (PluginProcessor soundForGenre): e.g. Trap 808 Boulder/Quarry..., Drum & Bass a Reese, Baton Rouge a Donk, House an organ bass, Jazz a fretless.
+- DONK and REESE sounds play an octave above the line (Sound.play = 12); every sound in the bank is checked to sound (KnokkinTest --sounds: 0 silent).
+- CAPTURE and LOAD use the bass engine (Basic Pitch) with no Neural Note page: capture in a playing DAW starts on the next bar line and is cut to whole bars; a loaded loop's tempo is the DAW's or the whole-bar tempo closest to the genre (a tail up to 1.5 s is allowed and cut); the network's delay is taken off; the key comes from Krumhansl profiles plus the bar-line notes; chords are one per beat from the longest bass note; KNOKK then writes the genre's patterns over those chords. FOLLOW BASS (where NEURAL NOTE was) and LOOP ON/OFF.
+- STEREO DECK: RANDOM rolls the 14 tone knobs, filter, legato and the 9 effects; LOCK keeps them (plug-in and desktop).
+- Plug-in stage: the trunk knocks in a 10x8 tile grid, bass rings leave the trunk, the subs glow and the tail lamps bloom while it plays (Hero.DrawCar/DrawBassWaves/DrawStageLife).
+- Checked: KnokkinTest PASS (follow: F minor, 140 BPM, 8 bars from a 140 BPM loop with a tail; deck random rolled and lock kept), host test PASS, all 275 sounds sound.
+
+## Round 38 - keys in # and b, scales, KNOKK FINDER, more ideas per genre
+- Plug-in KEY page: 24 keys, black keys shown with both names (C# / Db); spelling AUTO (as the key is written), # SHARPS or b FLATS for every note name; 12 scales the line is snapped to (KEY'S OWN, HARMONIC MINOR, MELODIC MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIAN, LOCRIAN, MINOR PENT, MAJOR PENT, BLUES, PHRYGIAN DOM). Desktop key page shows both names too.
+- NEURAL NOTE renamed KNOKK FINDER (plug-in and desktop), range defaults to the low end (up to C3). In the plug-in a capture or loaded loop ends as a pattern idea on the found bass line; KNOKK gives more; FOLLOW BASS (deck) plays the exact heard line.
+- Writer: 4-12 one-bar rhythms per style, B/C/D bars jitter up to two steps and vary (a hit pushed a 16th 35%, a pickup into the next bar 45% on D, a hit dropped 15%). CREATIVE = the same rhythms with a melodic 808 (root/octave/fifth/seventh/third), slides x1.6 +0.08, rolls x1.3.
+- The genre die and genre picks write a new pattern in that genre (plug-in and desktop).
+- Checked: KnokkinTest PASS, host test PASS. Not installed: FL Studio was running and held the old plug-in file.
+
+## Round 39 - MIDI KITS from the person's own packs
+- The plug-in reads the person's MIDI folders (list in %APPDATA%\EightFoldAudio\knokkin-midi-folders.txt, 43 entries; right-click KITS on the deck adds a folder) on a background thread and caches a summary in knokkin-kits.txt there. Their 1026 files gave 1026 patterns: 885 808, 139 bass, 2 Reese; Trap 830, Rage 69, Hip Hop 39, R&B 27, Drill 20, West Coast 11, Lo-Fi 10, Pop 10, Latin 10 (21 s to read the first time).
+- Per file: tempo from the name (else the file, else 140), home key from the name (else the bar-line notes), lowest voice only, origin at the bar of the first note, 1/2/4/8 bars, slides where notes overlap, lengths kept.
+- KITS is the default pattern mode. KNOKK and genre picks choose a pattern matching the genre and the sound section (with family fallbacks: Phonk/Plugg/Detroit/Baton Rouge/Jersey use Trap; Grime uses Drill; Boom Bap/Lo-Fi/West Coast use Hip Hop...), move it onto the key's home note in the 808 register, keep its rhythm, lengths and slides, and repeat it to the loop's bars. No kit for the genre (House, Techno...) = the genre's own style.
+- No MIDI file is copied into the plug-in or the repository.
+- Checked: KnokkinTest --kits (1026 patterns, Trap/Drill/R&B/West Coast/Rage use kit patterns, House falls back), KnokkinTest PASS, host test PASS. Not installed: FL Studio held the old plug-in.
