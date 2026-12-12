@@ -472,3 +472,9 @@ Bayse has no genres, themes or scenes of its own (finding fnd_2), so everything 
 - Windows' permission prompt was cancelled, so the new plug-in went to the per-user VST3 folder (%LOCALAPPDATA%\Programs\Common\VST3\KNOKKIN.vst3, no admin needed) and FL Studio's two KNOKKIN entries (.fst/.nfo) were rewritten to load it from there (FL event 213 and FLdt sizes adjusted). Host test PASS on that copy. The old copy in Common Files\VST3 is still there until the installer is run with permission.
 - The installer now moves an in-use plug-in file aside, so it works with the DAW open.
 - GitHub: branch pushed, PR #1 merged into master, release v1.0-windows with the Windows zip.
+
+## Round 41 - no hang on exit, smoother, Knokk Finder only reads
+- FL Studio hung on exit ("Finalizing", not responding): the finder's ONNX Runtime library was freed, and the kit reader's thread waited for, while the plug-in's DLL unloaded (inside Windows' loader lock). Both singletons now live for the whole process and are shut down when the last KNOKKIN instance closes, on the host's thread. The engine is also loaded on the finder's thread, never the screen's.
+- LOAD and drag-and-drop only read the sample: Knokk Finder finds the bass line, key and chords and KNOKK writes ideas on it (LOOP stays off; LOOP ON plays it). A dropped or loaded MIDI file is read the same way (its lowest voice, its tempo) instead of becoming the line as it is.
+- Smoother: the stage (street, car, shade) and the frosted backdrop are made once at the window's pixels and copied 1:1; every label's glyphs are laid out once; while playing only the car scene, the line, the notes, the scope and the capture light are redrawn; the audio thread no longer allocates memory. A full frame draws in about 18 ms at 1140 x 705 in software.
+- Checked: KnokkinTest PASS, host test PASS on the installed copy (%LOCALAPPDATA%\Programs\Common\VST3, which FL Studio's entry points to).

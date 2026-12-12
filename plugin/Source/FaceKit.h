@@ -87,22 +87,34 @@ inline float spacedWidth (const juce::String& s, float em, bool bold, float spac
 
 /// MainForm.Spaced: text with letter spacing (em), centred on x (align 0), left at x (1) or right edge at x (-1);
 /// y is the top of the text. Returns the width.
-inline float spaced (juce::Graphics& g, const juce::String& s, float em, bool bold, Colour c, float x, float y, float spacing, int align = 0)
+/// Each label's glyphs are laid out once and kept (laying text out every frame is what costs the most CPU).
+struct SpacedText { juce::GlyphArrangement ga; float width = 0; };
+inline const SpacedText& spacedLayout (const juce::String& s, float em, bool bold, float spacing)
 {
+    static std::map<juce::String, SpacedText> cache;
+    juce::String key; key << s << "|" << (int) std::round (em * 100) << (bold ? "b" : "r") << (int) std::round (spacing * 1000);
+    auto it = cache.find (key);
+    if (it != cache.end()) return it->second;
+    if (cache.size() > 4000) cache.clear();
     auto f = F (em, bold);
-    float total = spacedWidth (s, em, bold, spacing), sp = em * spacing;
-    float px = align == 0 ? x - total / 2 : align == 1 ? x : x - total;
-    float base = y + f.getAscent();
-    juce::GlyphArrangement ga;
+    SpacedText t; t.width = spacedWidth (s, em, bold, spacing);
+    float px = 0, sp = em * spacing, base = f.getAscent();
     for (int i = 0; i < s.length(); ++i)
     {
         auto ch = s[i];
         float w = ch == ' ' ? em * 0.28f : advance (f, em, bold, ch);
-        if (ch != ' ') ga.addLineOfText (f, juce::String::charToString (ch), px, base);
+        if (ch != ' ') t.ga.addLineOfText (f, juce::String::charToString (ch), px, base);
         px += w + sp;
     }
-    g.setColour (c); ga.draw (g);
-    return total;
+    return cache.emplace (key, std::move (t)).first->second;
+}
+
+inline float spaced (juce::Graphics& g, const juce::String& s, float em, bool bold, Colour c, float x, float y, float spacing, int align = 0)
+{
+    const auto& t = spacedLayout (s, em, bold, spacing);
+    float px = align == 0 ? x - t.width / 2 : align == 1 ? x : x - t.width;
+    g.setColour (c); t.ga.draw (g, juce::AffineTransform::translation (px, y));
+    return t.width;
 }
 
 /// Plain text cut with an ellipsis to fit maxW.

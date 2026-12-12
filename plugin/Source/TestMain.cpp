@@ -244,6 +244,7 @@ int main (int argc, char** argv)
 
     // a picture of every page
     std::cout << "step: pictures" << std::endl;
+    double frameMs = 0;
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (1140, 705);
@@ -259,6 +260,12 @@ int main (int argc, char** argv)
             if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
         }
         if (ke != nullptr) ke->setPage (KnokkinEditor::front);
+        // how long a frame takes to draw while the line plays (the car knocks, the weather moves)
+        juce::Image frame (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
+        { juce::Graphics g0 (frame); ed->paintEntireComponent (g0, true); }   // warm the caches
+        auto f0 = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 30; ++i) { juce::Graphics g1 (frame); ed->paintEntireComponent (g1, true); }
+        frameMs = (juce::Time::getMillisecondCounterHiRes() - f0) / 30;
     }
 
     juce::String report;
@@ -271,6 +278,7 @@ int main (int argc, char** argv)
            << "midi file: " << mid.getFileName() << " (" << (int) mid.getSize() << " bytes)\n"
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
+           << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
            << followReport << styleReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);

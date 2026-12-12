@@ -18,7 +18,18 @@ struct KitPattern { juce::String name, genre, type; double bpm = 140; int bars =
 class KitLibrary
 {
 public:
-    static KitLibrary& get() { static KitLibrary k; return k; }
+    // never destroyed while the DLL unloads (a reading thread can't be waited for there); shutdown() stops it when
+    // the last KNOKKIN closes
+    static KitLibrary& get() { static KitLibrary* k = new KitLibrary(); return *k; }
+    void shutdown()
+    {
+        stop.store (true);
+        if (worker && worker->joinable()) worker->join();
+        worker.reset();
+        stop.store (false);
+        std::lock_guard<std::mutex> g (m);
+        if (! loaded) started = false;   // read again next time
+    }
 
     static juce::File settingsDir() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio"); }
     static juce::File foldersFile() { return settingsDir().getChildFile ("knokkin-midi-folders.txt"); }
@@ -244,12 +255,12 @@ private:
     mutable std::mutex m;
     std::vector<KitPattern> pats;
     bool started = false, loaded = false;
-    std::atomic<bool> busy { false };
+    std::atomic<bool> busy { false }, stop { false };
     std::unique_ptr<std::thread> worker;
 
     ~KitLibrary() { if (worker && worker->joinable()) worker->join(); }
 
-    static std::vector<KitPattern> scan (const juce::StringArray& dirs)
+    std::vector<KitPattern> scan (const juce::StringArray& dirs)
     {
         std::vector<KitPattern> v;
         for (auto& d : dirs)
@@ -260,6 +271,7 @@ private:
             else if (f.isDirectory()) files = f.findChildFiles (juce::File::findFiles, true, "*.mid;*.midi");
             for (auto& x : files)
             {
+                if (stop.load()) return v;
                 KitPattern p;
                 if (readFile (x, p)) v.push_back (std::move (p));
                 if (v.size() >= 20000) return v;
@@ -277,7 +289,7 @@ private:
         worker = std::make_unique<std::thread> ([this, dirs]
         {
             auto p = scan (dirs);
-            { std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; saveCache(); }
+            if (! stop.load()) { std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; saveCache(); }
             busy.store (false);
         });
     }

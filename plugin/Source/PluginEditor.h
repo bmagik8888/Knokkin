@@ -134,7 +134,11 @@ private:
     juce::Image hero, carImg, shadeImg; juce::String heroKey, carKey, shadeKey;
     juce::Image carImage();
     juce::Image shadeImage();
-    void drawCar (juce::Graphics&, double level, double t);
+    void drawCar (juce::Graphics&, double level, double t, bool still = true);
+    // the stage (street, car, shade) and the frosted backdrop, made once at the window's pixels and copied 1:1 each
+    // frame: a copy is cheap, a rescale every frame is what made the plug-in heavy
+    juce::Image stageComposite(), backdropImage();
+    juce::Image comp, back; juce::String compKey, backKey;
     juce::String lastSig;
     std::unique_ptr<juce::FileChooser> chooser;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KnokkinEditor)

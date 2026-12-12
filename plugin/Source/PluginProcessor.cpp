@@ -62,8 +62,11 @@ juce::AudioProcessor::BusesProperties KnokkinProcessor::buses()
     return b.withInput ("Capture", juce::AudioChannelSet::stereo(), juce::JUCEApplicationBase::isStandaloneApp());
 }
 
+static std::atomic<int> liveInstances { 0 };
+
 KnokkinProcessor::KnokkinProcessor() : AudioProcessor (buses()), params (*this, nullptr, "KNOKKIN", layout())
 {
+    ++liveInstances;
     engine.bank = &bank();
     line = std::make_shared<knokk::Line> (8 * knokk::TPB);   // a new plug-in opens with an empty line, ready to KNOKK
     internalBpm.store (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical);
@@ -77,6 +80,13 @@ KnokkinProcessor::~KnokkinProcessor()
 {
     nnCancel.store (true);
     if (nnThread && nnThread->joinable()) nnThread->join();
+    // the last KNOKKIN closing: stop the kit reader and let go of the finder's engine here, on the host's thread,
+    // so nothing is left to do while the DLL unloads (that's where FL Studio hung on exit)
+    if (--liveInstances == 0)
+    {
+        knokk::KitLibrary::get().shutdown();
+        knokk::Neural::get().shutdown();
+    }
 }
 
 int KnokkinProcessor::genre() const { return (int) params.getRawParameterValue ("genre")->load(); }
@@ -89,11 +99,12 @@ bool KnokkinProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     return in.isDisabled() || in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
 
-void KnokkinProcessor::prepareToPlay (double sampleRate, int)
+void KnokkinProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate; engine.prepare (sampleRate);
     lastTickEnd = -1; releaseAt = -1; patNote = -1;
     capBuf.assign ((size_t) (sampleRate * 60), 0.f);   // a minute of capture
+    evBuf.reserve (1024); hitBuf.reserve (512); outBuf.ensureSize (8192); monoBuf.assign ((size_t) std::max (4096, samplesPerBlock * 2), 0.f);
 }
 
 void KnokkinProcessor::syncEngine (knokk::Engine& e) const
@@ -163,9 +174,9 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     syncEngine (engine);
     engine.fx.bpm = bpm;
 
-    struct Ev { int at; int kind; int note; bool slide; int vel; };   // kind 0 off, 1 on (line), 2 on (MIDI in), 3 off (MIDI in)
-    std::vector<Ev> evs;
-    juce::MidiBuffer out;
+    // kind 0 off, 1 on (line), 2 on (MIDI in), 3 off (MIDI in)
+    auto& evs = evBuf; evs.clear();
+    auto& out = outBuf; out.clear();
     for (const auto m : midi)
     {
         auto msg = m.getMessage();
@@ -187,8 +198,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (patNote >= 0) { evs.push_back ({ 0, 0, patNote, false, 0 }); out.addEvent (juce::MidiMessage::noteOff (1, patNote), 0); }
             patNote = -1; releaseAt = -1;
         }
-        struct Hit { double at; long long k; int idx; };
-        std::vector<Hit> hits;
+        auto& hits = hitBuf; hits.clear();
         for (long long k = (long long) std::ceil (t0 - 4); k < t1; ++k)
         {
             int idx = (int) (((k % ln->ticks) + ln->ticks) % ln->ticks);
@@ -226,10 +236,11 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     int au = auditionNote.exchange (-1);
     if (au >= 0) { evs.push_back ({ 0, 1, au, false, 100 }); auditionPlaying = au; auditionLeft = (int) (sr * 0.6); }
 
-    std::stable_sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& b) { return a.at < b.at; });
+    std::stable_sort (evs.begin(), evs.end(), [] (const PEv& a, const PEv& b) { return a.at < b.at; });
     auto* L = buffer.getWritePointer (0);
     auto* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    std::vector<float> tmpR; if (R == nullptr) { tmpR.assign ((size_t) n, 0.f); R = tmpR.data(); }
+    bool mono = R == nullptr;
+    if (mono) { if ((int) monoBuf.size() < n) monoBuf.resize ((size_t) n); std::fill (monoBuf.begin(), monoBuf.begin() + n, 0.f); R = monoBuf.data(); }
     int pos = 0; size_t e = 0;
     while (pos < n)
     {
@@ -263,7 +274,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
         }
     }
-    if (! tmpR.empty()) for (int i = 0; i < n; ++i) L[i] = (L[i] + tmpR[(size_t) i]) * .5f;
+    if (mono) for (int i = 0; i < n; ++i) L[i] = (L[i] + monoBuf[(size_t) i]) * .5f;
     if (auditionPlaying >= 0) { auditionLeft -= n; if (auditionLeft <= 0) { engine.noteOff (auditionPlaying); auditionPlaying = -1; } }
     float peak = buffer.getMagnitude (0, 0, n);
     meterEnv = std::max (peak, meterEnv * 0.85f); meterNow.store (meterEnv);
@@ -666,7 +677,7 @@ bool KnokkinProcessor::loadAudioFile (const juce::File& f)
         const juce::ScopedLock sl (nnLock);
         // the loop is exactly its bars: the tail is cut (or a short loop padded) so it repeats in time
         nnAudio.resize ((size_t) std::max (1.0, std::round (bars * 240.0 / bpm * nnRate)), 0.f);
-        setLoopAudio (nnAudio, nnRate, bpm, bars, true);
+        setLoopAudio (nnAudio, nnRate, bpm, bars, false);   // Knokk Finder only reads it; LOOP ON plays it along
     }
     autoFollow = true;
     statusText = "Loaded " + f.getFileName() + ": " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String (bpm, 1) + " BPM - finding the bass line...";
@@ -677,7 +688,6 @@ bool KnokkinProcessor::loadAudioFile (const juce::File& f)
 void KnokkinProcessor::transcribe()
 {
     if (nnBusy.load()) return;
-    if (! knokk::Neural::get().available()) { statusText = "Knokk Finder is off: " + knokk::Neural::get().problem(); return; }
     std::vector<float> a; double rate;
     { const juce::ScopedLock sl (nnLock); a = nnAudio; rate = nnRate; }
     if (a.empty()) { statusText = "Nothing to transcribe yet: CAPTURE or drop a WAV"; return; }
@@ -686,6 +696,11 @@ void KnokkinProcessor::transcribe()
     auto settings = nnSettings;
     nnThread = std::make_unique<std::thread> ([this, a = std::move (a), rate, settings]
     {
+        if (! knokk::Neural::get().available())   // loading the engine takes a moment: never on the screen's thread
+        {
+            { const juce::ScopedLock sl (nnLock); nnStatus = "Knokk Finder is off: " + knokk::Neural::get().problem(); }
+            nnBusy.store (false); return;
+        }
         auto a22 = knokk::Neural::resample (a, rate);
         std::vector<float> note, onset; int frames = 0;
         bool done = knokk::Neural::get().posteriors (a22, note, onset, frames, &nnProgress, &nnCancel);
@@ -852,13 +867,31 @@ bool KnokkinProcessor::writeKit (knokk::Line& l)
 /// What CAPTURE or LOAD heard becomes the line: the bass voice, at the loop's tempo, on the bar grid; its key is
 /// found (Krumhansl profiles weighted by how long each note sounds) and its chords, one per beat, from the bass
 /// note that sounds longest in that beat. KNOKK then writes the genre's patterns over those chords.
-void KnokkinProcessor::followHeard()
+void KnokkinProcessor::followHeard() { followNotes (neuralNotes (true), true); }
+
+/// A MIDI file (a chord progression, a melody, a bass line): its lowest voice is the bass line, at the file's tempo.
+void KnokkinProcessor::findFromMidi (std::vector<knokk::NeuralNote> notes, double bpm, const juce::String& name)
 {
-    auto notes = neuralNotes (true);
-    if (notes.empty()) { statusText = "No bass line was heard in it: try a louder or longer loop"; return; }
+    std::sort (notes.begin(), notes.end(), [] (auto& a, auto& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; });
+    if (notes.empty()) { statusText = name + " has no notes"; return; }
+    double end = 0; for (auto& n : notes) end = std::max (end, n.end);
+    int need = std::max (1, (int) std::ceil (end * bpm / 240.0 - .05)), bars = 64;
+    for (int b : barChoices) if (b >= need) { bars = b; break; }
+    loopBpm = bpm; loopBars = bars;
+    if (! running.load()) internalBpm.store (bpm);
+    { const juce::SpinLock::ScopedLockType l (loopLock); loopAudio.clear(); }
+    loopOn.store (false);
+    nnSourceName = name;
+    followNotes (knokk::Neural::lowestVoice (notes), false);
+}
+
+void KnokkinProcessor::followNotes (std::vector<knokk::NeuralNote> notes, bool fromNetwork)
+{
+    if (notes.empty()) { statusText = "No bass line was found in it: try a louder or longer loop"; return; }
     double bpm = loopBpm > 0 ? loopBpm : shownBpm(), spb = 60.0 / bpm;
     // the network hears each note a little after it starts: the delay that puts the most notes on the 16th grid is
     // taken off every note, so the line lands on the beat
+    if (fromNetwork)
     {
         double six = spb / 4, best = -1e9, bestOff = 0;
         for (double off = -0.04; off <= 0.14; off += 0.0025)
@@ -907,7 +940,8 @@ void KnokkinProcessor::followHeard()
     heardLine = std::make_shared<knokk::Line> (*currentLine());
     // KNOKK FINDER only finds the low end: what you get is a pattern idea built on it, ready in one click
     knokk (true);
-    statusText = "Knokk Finder found the bass line: " + keyNames()[key()] + ", " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String ((int) std::round (bpm))
+    juce::String chordNames; { int last = -1, shown = 0; for (auto& c : heard.chords) if (c.pc != last && shown < 8) { chordNames << noteSpelled (c.pc) << (c.minor ? "m " : " "); last = c.pc; ++shown; } }
+    statusText = "Knokk Finder: " + chordNames.trim() + " | " + keyNames()[key()] + ", " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " at " + juce::String ((int) std::round (bpm))
                + " BPM - here's a " + kGenres[std::clamp (genre(), 0, kNumGenres - 1)].name + " idea on it; KNOKK for more";
 }
 

@@ -29,7 +29,22 @@ public:
     static constexpr int Sr = 22050, Hop = 256, WinSamples = Sr * 2 - Hop, Fps = Sr / Hop, WinFrames = Fps * 2,
         OverlapFrames = 30, OverlapLen = OverlapFrames * Hop, HopSize = WinSamples - OverlapLen, Keys = 88, MidiOffset = 21;
 
-    static Neural& get() { static Neural n; return n; }
+    // never destroyed while the plug-in's DLL unloads: freeing ONNX Runtime there (inside Windows' loader lock) makes
+    // the host hang on exit. shutdown() releases it when the last KNOKKIN closes, on the host's own thread.
+    static Neural& get() { static Neural* n = new Neural(); return *n; }
+    void shutdown()
+    {
+        const juce::ScopedLock sl (lock);
+        if (api != nullptr)
+        {
+            if (session != nullptr) api->ReleaseSession (session);
+            if (memInfo != nullptr) api->ReleaseMemoryInfo (memInfo);
+            if (env != nullptr) api->ReleaseEnv (env);
+        }
+        session = nullptr; memInfo = nullptr; env = nullptr; api = nullptr;
+        lib.close();
+        tried = false; error = {};
+    }
     bool available() { ensure(); return session != nullptr; }
     juce::String problem() { ensure(); return error; }
 

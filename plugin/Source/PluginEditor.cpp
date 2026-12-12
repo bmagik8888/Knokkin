@@ -244,7 +244,11 @@ KnokkinEditor::KnokkinEditor (KnokkinProcessor& p) : AudioProcessorEditor (&p), 
     startTimerHz (30);
 }
 
-KnokkinEditor::~KnokkinEditor() { stopTimer(); }
+KnokkinEditor::~KnokkinEditor()
+{
+    stopTimer();
+    chooser.reset();   // a file dialog still open closes with the window, so its answer never reaches a closed editor
+}
 
 int KnokkinEditor::sectionOf (int s) const
 {
@@ -311,7 +315,21 @@ void KnokkinEditor::timerCallback()
         << pv ("tail") << pv ("volume") << "|" << proc.statusText << "|" << (juce::pointer_sized_int) ln.get() << "|" << (int) proc.shownBpm() << "|" << (int) pv ("genrelock")
         << "|" << (proc.nnHasResult() ? 1 : 0) << (proc.nnHasSource() ? 1 : 0) << "|" << proc.body << "|" << proc.paint;
     bool live = proc.isRunning() || proc.isCapturing() || proc.nnBusy.load() || proc.internalPlay.load();
-    if (live || sig != lastSig) { lastSig = sig; repaint(); if (page == roll) rollView.repaint(); }
+    auto px = [this] (R r) { return juce::Rectangle<float> (ox + r.getX() * sc, oy + r.getY() * sc, r.getWidth() * sc, r.getHeight() * sc).toNearestInt().expanded (2); };
+    if (sig != lastSig) { lastSig = sig; repaint(); if (page == roll) rollView.repaint(); }
+    else if (live)
+    {
+        // only what moves while it plays: the car scene, the line, the notes and the scope, the capture light
+        if (page == front)
+        {
+            repaint (px (R (HeroR.getX(), HeroR.getY(), HeroR.getWidth(), PanelR.getY() - HeroR.getY())));
+            repaint (px (MapR)); repaint (px (R (24, 428, 712, 34)));
+            repaint (px (R (560, 28, 190, 26)));
+        }
+        else if (page == roll) rollView.repaint();
+        else if (page == deck) repaint (px (LcdR));
+        else repaint (px (R (560, 28, 190, 26)));
+    }
     else if (page == front && pluginThemes()[(size_t) proc.theme()].weather != "NONE")
         repaint (juce::Rectangle<float> (ox + HeroR.getX() * sc, oy + HeroR.getY() * sc, HeroR.getWidth() * sc, (PanelR.getY() - HeroR.getY()) * sc).toNearestInt());   // the weather moves
 }
@@ -331,17 +349,16 @@ face::R KnokkinEditor::btnRect (const juce::String& id) const
 void KnokkinEditor::paint (juce::Graphics& g)
 {
     g.fillAll (T.bg);
+    // the pictures first, copied pixel for pixel
+    if (page == front) g.drawImageAt (stageComposite(), (int) std::round (ox + HeroR.getX() * sc), (int) std::round (oy + HeroR.getY() * sc));
+    else g.drawImageAt (backdropImage(), (int) std::round (ox + 7 * sc), (int) std::round (oy + 61 * sc));
     g.addTransform (juce::AffineTransform::scale (sc).translated (ox, oy));
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     buttons.clear();
     strokeRound (g, R (6.5f, 6.5f, W - 13, H - 13), 8, T.outline);
     drawHeader (g);
-    if (page == front || page == bank)
-    {
-        drawHero (g);
-        drawStrip (g);
-        if (page == bank) drawBank (g);
-    }
+    if (page == front) { drawHero (g); drawStrip (g); }
+    else if (page == bank) drawBank (g);   // the bank covers the front: only its frosted backdrop shows
     else if (page == roll) drawRollPage (g);
     else
     {
@@ -533,11 +550,12 @@ juce::Image KnokkinEditor::shadeImage()
 /// Hero.DrawCar: the body stays still; while the bass plays only the trunk (lid, sub box, bumper) knocks and rattles,
 /// redrawn as a grid of tiles pushed by a field that is zero at the trunk's edges and strongest at the lid; every
 /// bass hit kicks it, with a fast rattle on top, and dust and rattle marks shake off the trunk seal.
-void KnokkinEditor::drawCar (juce::Graphics& g, double lv, double t)
+void KnokkinEditor::drawCar (juce::Graphics& g, double lv, double t, bool still)
 {
     auto img = carImage();
     auto dst = photoFit (bodyIndex());
     if (! img.isValid()) return;
+    if (still)
     {
         juce::Graphics::ScopedSaveState ss (g);
         g.addTransform (juce::AffineTransform::scale (dst.getWidth() / img.getWidth(), dst.getHeight() / img.getHeight()).translated (dst.getX(), dst.getY()));
@@ -586,7 +604,6 @@ void KnokkinEditor::drawHero (juce::Graphics& g)
     {
         juce::Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (r.toNearestInt());
-        g.setOpacity (1.0f); g.drawImage (heroImage(), r);
         bool live = proc.isRunning() || proc.internalPlay.load();
         double lvl = live ? std::min (1.0, proc.meter() * 2.2) : 0.0, tnow = juce::Time::getMillisecondCounterHiRes() / 1000.0;
         if (lvl >= .03)
@@ -600,13 +617,12 @@ void KnokkinEditor::drawHero (juce::Graphics& g)
                 g.setColour (A (T.accent2, .20 * lvl * (1 - ph))); g.drawEllipse (cx - rad, cy - rad * .62f, rad * 2, rad * 1.24f, 1.1f);
             }
         }
-        drawCar (g, lvl, tnow);
+        drawCar (g, lvl, tnow, false);   // the still car is in the stage picture; only the trunk tiles move
         {
             // the street's weather, moving (desktop SceneLife); the 808 level drives the gust and the haze
             weather::draw (g, r, pluginThemes()[(size_t) proc.theme()].accent2, pluginThemes()[(size_t) proc.theme()].weather,
                            live ? proc.meter() : 0.0, juce::Time::getMillisecondCounterHiRes() / 1000.0);
         }
-        g.setOpacity (1.0f); g.drawImage (shadeImage(), r);
         int body = bodyIndex(); const auto& b = carBodies()[(size_t) body];
         auto sr = photoFit (body);
         // the subs breathe and the tail lamps catch the beat while it plays
@@ -903,22 +919,44 @@ void KnokkinEditor::drawScope (juce::Graphics& g, R r, int snd)
 
 // ---------------------------------------------------------------------------------------------- the pages' frame
 
-void KnokkinEditor::drawBackdrop (juce::Graphics& g)
+void KnokkinEditor::drawBackdrop (juce::Graphics&) {}   // copied 1:1 in paint() before everything else
+
+juce::Image KnokkinEditor::stageComposite()
+{
+    auto hero = heroImage(); auto car = carImage(); auto shade = shadeImage();
+    juce::String key = heroKey + "|" + carKey + "|" + shadeKey;
+    if (key == compKey && comp.isValid()) return comp;
+    juce::Image img (juce::Image::RGB, hero.getWidth(), hero.getHeight(), true);
+    {
+        juce::Graphics g (img);
+        g.setOpacity (1.0f); g.drawImageAt (hero, 0, 0);
+        auto sr = photoFit (bodyIndex());
+        if (car.isValid()) g.drawImageAt (car, (int) std::round ((sr.getX() - HeroR.getX()) * sc), (int) std::round ((sr.getY() - HeroR.getY()) * sc));
+        g.drawImageAt (shade, 0, 0);
+    }
+    comp = img; compKey = key;
+    return comp;
+}
+
+juce::Image KnokkinEditor::backdropImage()
 {
     R r (7, 61, 746, 402);
-    juce::Graphics::ScopedSaveState ss (g);
-    g.reduceClipRegion (r.toNearestInt());
-    g.setColour (A (T.bg, .92)); g.fillRect (r);
+    auto stage = stageComposite();
+    int pw = std::max (2, (int) std::round (r.getWidth() * sc)), ph = std::max (2, (int) std::round (r.getHeight() * sc));
+    juce::String key = compKey + "|" + juce::String (pw) + "x" + juce::String (ph);
+    if (key == backKey && back.isValid()) return back;
+    juce::Image img (juce::Image::RGB, pw, ph, true);
     {
         // the car on its street behind the page, like a photo behind frosted glass
-        juce::Graphics::ScopedSaveState s2 (g);
-        float k = r.getHeight() / HeroR.getHeight(), iw = HeroR.getWidth() * k;
-        g.addTransform (juce::AffineTransform::translation (-HeroR.getX(), -HeroR.getY()).scaled (k).translated (r.getX() + (r.getWidth() - iw) / 2, r.getY()));
-        g.setOpacity (1.0f); g.drawImage (heroImage(), HeroR);
-        drawCar (g, 0, 0);
-        g.setOpacity (1.0f); g.drawImage (shadeImage(), HeroR);
+        juce::Graphics g (img);
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.fillAll (A (T.bg, .92).withAlpha (1.0f).interpolatedWith (T.bg, .08f));
+        float k = ph / (float) stage.getHeight(), iw = stage.getWidth() * k;
+        g.setOpacity (1.0f); g.drawImage (stage, juce::Rectangle<float> ((pw - iw) / 2, 0, iw, (float) ph));
+        g.setColour (A (T.bg, .78)); g.fillRect (0, 0, pw, ph);
     }
-    g.setColour (A (T.bg, .78)); g.fillRect (r);
+    back = img; backKey = key;
+    return back;
 }
 
 void KnokkinEditor::drawPanel (juce::Graphics& g, R r) { fillRound (g, r, 8, A (T.ink, .94)); strokeRound (g, r, 8, T.edge); }
@@ -1897,5 +1935,8 @@ void KnokkinEditor::importMidi (const juce::File& f)
         }
     }
     if (notes.empty()) { proc.statusText = f.getFileName() + " has no notes"; return; }
-    proc.notesToLine (notes, "Imported " + f.getFileName());
+    double bpm = proc.shownBpm();
+    { juce::MidiMessageSequence tempos; mf.findAllTempoEvents (tempos); if (tempos.getNumEvents() > 0) bpm = 60.0 / tempos.getEventPointer (0)->message.getTempoSecondsPerQuarterNote(); }
+    if (bpm < 40 || bpm > 240) bpm = proc.shownBpm();
+    proc.findFromMidi (notes, bpm, f.getFileNameWithoutExtension());   // Knokk Finder reads its low end and builds ideas on it
 }

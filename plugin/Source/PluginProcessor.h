@@ -103,6 +103,8 @@ public:
     bool autoFollow = false, following = false, hasHeard = false;
     knokk::Loop heardLoop;
     void followHeard();                 // the heard bass line becomes the line (message thread)
+    void followNotes (std::vector<knokk::NeuralNote> notes, bool fromNetwork);
+    void findFromMidi (std::vector<knokk::NeuralNote> notes, double bpm, const juce::String& name);
     void setFollowing (bool on);
     double loopBpm = 0; int loopBars = 0;
     std::atomic<bool> loopOn { false };
@@ -160,6 +162,10 @@ private:
     std::vector<float> capBuf; std::atomic<int> capWrite { 0 }; std::atomic<bool> capturing { false }, capArmed { false };
     std::atomic<double> capBpm { 0 };
     std::vector<float> loopAudio; double loopRate = 44100; mutable juce::SpinLock loopLock;
+    // the audio thread's working lists, made once so playing never allocates memory
+    struct PEv { int at; int kind; int note; bool slide; int vel; };
+    struct PHit { double at; long long k; int idx; };
+    std::vector<PEv> evBuf; std::vector<PHit> hitBuf; juce::MidiBuffer outBuf; std::vector<float> monoBuf;
     void setLoopAudio (const std::vector<float>& a, double rate, double bpm, int bars, bool playIt);
 
     mutable juce::CriticalSection nnLock;
