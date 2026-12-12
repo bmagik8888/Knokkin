@@ -28,4 +28,4 @@ The weather word (`SNOW`, `RAIN`, `FOG` or `CLEAR`) tells the stage which moving
 
 ## Where the set comes from
 
-`C:\Users\BMagix\CraftAnything\VSTs\Knokkin'\web\assets\scenes\export` — made by `export.html` and the seasonal photos in that project. `contact-sheet.png` in that project's `screens` folder shows all 158.
+`C:\Users\BMagix\Mock-up Desigins\assets\scenes\export` — made by `export.html` and the seasonal photos in that project. `contact-sheet.png` in that project's `screens` folder shows all 158.

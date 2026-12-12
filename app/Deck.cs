@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 
 namespace Subline;
 
@@ -53,7 +53,7 @@ public sealed partial class MainForm
         // top row: the name, the disc slot, the release button
         using (var f = F(12, true)) Spaced(g, Logo.Brand, f, Hex("#e9ebee"), 54, 77, .22f, 1);
         using (var f = F(6, true)) Spaced(g, "STEREO DECK · 8FA · 808 DSP", f, A(Accent, .9), 55, 93, .18f, 1);
-        var slot = new RectangleF(304, 84, 300, 5);
+        var slot = new RectangleF(304, 84, 236, 5);
         using (var p = Round(slot, 2.5f))
         {
             using var br = new SolidBrush(Color.Black); g.FillPath(br, p);
@@ -62,6 +62,13 @@ public sealed partial class MainForm
         using (var f = F(5.5f, true)) Spaced(g, "BASS BOOST · LOUDNESS · SUB OUT", f, A(Color.White, .35), slot.X + slot.Width / 2, 93, .2f);
         var rel = new RectangleF(684, 78, 30, 16);
         DeckButton(g, null, rel, "REL", false, 5.5f);
+        // RANDOM rolls the whole deck (tone, filter, legato, the nine effects); LOCK keeps it as it is (round 37)
+        var dr = new RectangleF(552, 76, 74, 20); var dl = new RectangleF(630, 76, 50, 20);
+        DeckButton(g, "deckrandom", dr, "   RANDOM", !deckLock && dr.Contains(mouse), 6.4f);
+        DrawDie(g, new RectangleF(dr.X + 9, dr.Y + 4, 12, 12), dr.Contains(mouse) && !deckLock);
+        if (deckLock) { using var veil = new SolidBrush(A(Color.Black, .5)); using var vp = Round(dr, 4); g.FillPath(veil, vp); }
+        DeckButton(g, "decklock", dl, deckLock ? "   LOCKED" : "   LOCK", deckLock, 6.4f);
+        DrawPadlock(g, dl.X + 9, dl.Y + 5.5f, deckLock);
 
         // the LCD: the line writer
         var gr = Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)];
@@ -203,5 +210,36 @@ public sealed partial class MainForm
             using (var f = F(font, true)) Spaced(g, label, f, txt, r.X + r.Width / 2, r.Y + 16, .06f);
         }
         else using (var f = F(font, true)) Spaced(g, label, f, txt, r.X + r.Width / 2 + 3, r.Y + r.Height / 2 - font * .62f, .10f);
+    }
+
+    bool deckLock;
+
+    /// <summary>The stereo deck's RANDOM: every tone knob, the filter, legato and the nine effects rolled within musical
+    /// ranges (the same rule as the plug-in). LOCK keeps the deck as it is.</summary>
+    void RandomDeck()
+    {
+        if (deckLock) { status = "The stereo deck is locked: unlock it to roll it"; Invalidate(); return; }
+        var r = Random.Shared;
+        double U(double lo, double hi) => lo + (hi - lo) * r.NextDouble();
+        double Low(double hi) { double u = r.NextDouble(); return u * u * hi; }
+        M("unison").Val = r.NextDouble() < .55 ? 1 : 2 + r.Next(4);
+        M("detune").Val = Math.Round(U(4, 34)); M("spread").Val = Math.Round(U(25, 95)); M("level").Val = Math.Round(U(45, 100));
+        M("dragon").Val = Math.Round(Low(65)); M("sub").Val = Math.Round(Low(60)); M("fm").Val = Math.Round(Low(35));
+        var gr = Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)];
+        M("swing").Val = Math.Clamp(Math.Round(gr.Swing) + r.Next(11) - 5, 0, 100);
+        engine.FilterType = r.NextDouble() < .45 ? 0 : 1 + r.Next(4);
+        M("cutoff").Val = engine.FilterType == 0 ? 100 : Math.Round(U(45, 95)); M("reso").Val = Math.Round(Low(55));
+        engine.Legato = r.Next(3);
+        M("attack").Val = Math.Round(Low(18)); M("decay").Val = Math.Round(U(160, 1400)); M("sustain").Val = Math.Round(U(45, 100)); M("release").Val = Math.Round(U(6, 160));
+        int on = 0;
+        for (int i = 0; i < engine.Fx.Slots.Length; ++i)
+        {
+            var sl = engine.Fx.Slots[i];
+            sl.On = r.NextDouble() < (i >= 6 ? .4 : .22); if (sl.On) on++;
+            for (int j = 0; j < sl.P.Length; ++j) sl.P[j] = Math.Round(U(.15, .85), 2);
+        }
+        SyncMinis();
+        status = $"Stereo deck rolled: {engine.Unison} voice{(engine.Unison > 1 ? "s" : "")}, {on} effect{(on == 1 ? "" : "s")} on";
+        Invalidate();
     }
 }

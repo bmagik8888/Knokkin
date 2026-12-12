@@ -399,6 +399,8 @@ public sealed partial class MainForm : Form
         int n = Gen.Genres.Length, pick = Random.Shared.Next(n);
         if (n > 1 && pick == genreIndex) pick = (pick + 1 + Random.Shared.Next(n - 1)) % n;
         PickGenre(pick, "Random genre - ");
+        // the whole pattern switches to one that belongs to the new genre (round 38)
+        string picked = status; NewLine(); status = picked;
     }
 
     void ToggleGenreLock()
@@ -1572,7 +1574,7 @@ public sealed partial class MainForm : Form
                     using (var pen = new Pen(on ? Accent : hv ? A(TextC, .45) : Edge, on ? 1.5f : 1f)) g.DrawPath(pen, p);
                 }
                 using (var f = F(10, true))
-                    Spaced(g, Gen.KeyName(new Key { Pc = pc, Minor = minor }), f, on ? (T.Light ? Deep : Accent) : hv ? TextC : (T.Light ? TextC : Pale), r.X + r.Width / 2, r.Y + 9, .06f);
+                    Spaced(g, Gen.Sharps[pc] != Gen.Flats[pc] ? $"{Gen.Sharps[pc]} / {Gen.Flats[pc]} {(minor ? "minor" : "major")}" : Gen.KeyName(new Key { Pc = pc, Minor = minor }), f, on ? (T.Light ? Deep : Accent) : hv ? TextC : (T.Light ? TextC : Pale), r.X + r.Width / 2, r.Y + 9, .06f);
             }
         }
         using (var f = F(8)) Spaced(g, $"PICKED: {Gen.KeyName(pickKey)} · PRESS GENERATE ON THE STEREO DECK", f, A(Accent, .85), 60, 320, .08f, 1);
@@ -1729,6 +1731,8 @@ public sealed partial class MainForm : Form
                 case "dragon": view = view == View.Dragon ? View.Main : View.Dragon; Invalidate(); return;
                 case "themes": if (view == View.Themes) view = View.Main; else { view = View.Themes; themeFamily = 0; themePage = themeIndex / 24; } Invalidate(); return;
                 case "generate": Generate(); return;
+                case "deckrandom": RandomDeck(); return;
+                case "decklock": deckLock = !deckLock; status = deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; Invalidate(); return;
                 case "dgenre": case "fgenre": OpenGenres(); return;
                 case "rndgenre": RandomGenre(); return;
                 case "themeback": StepTheme(-1); return;

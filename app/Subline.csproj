@@ -30,8 +30,8 @@
   </Target>
 
   <ItemGroup>
-    <Compile Remove="bin\**;obj\**;shots\**;dist\**" />
-    <None Remove="bin\**;obj\**;shots\**;dist\**" />
+    <Compile Remove="bin\**;obj\**;shots\**;dist\**;plugin\**" />
+    <None Remove="bin\**;obj\**;shots\**;dist\**;plugin\**" />
   </ItemGroup>
 
   <!-- The photographic stage (the person's own OX8 car renders) travels next to the program. -->

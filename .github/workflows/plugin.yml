@@ -1,0 +1,76 @@
+# Builds the KNOKKIN' plug-in on GitHub's machines: Mac (VST3 + AU + app, Apple Silicon and Intel in one) and
+# Windows (VST3 + app). Each run tests the plug-in without a DAW and loads the built VST3 the way a DAW does.
+# The finished plug-ins are under the run's Artifacts.
+name: plugin
+on:
+  push:
+    paths: [ "plugin/**", ".github/workflows/plugin.yml" ]
+  workflow_dispatch:
+jobs:
+  mac:
+    env: { AAX_SDK_URL: "${{ secrets.AAX_SDK_URL }}" }
+    # Apple Silicon Macs are often busy on GitHub; the Intel ones build the same universal plug-in (arm64 + x86_64)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-15-intel ]
+    defaults: { run: { working-directory: plugin } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git JUCE
+      - name: AAX SDK for Pro Tools (only when the AAX_SDK_URL secret is set)
+        if: env.AAX_SDK_URL != ''
+        run: |
+          curl -sL -o /tmp/aax.zip "$AAX_SDK_URL" && mkdir -p /tmp/aax && unzip -q /tmp/aax.zip -d /tmp/aax
+          d=$(dirname "$(dirname "$(find /tmp/aax -path '*Interfaces/AAX.h' | head -1)")") && mv "$d" ThirdParty/aax-sdk
+      - run: cmake -B build -G Xcode
+      - run: cmake --build build --config Release --target KNOKKIN_VST3 KNOKKIN_AU KNOKKIN_Standalone KnokkinTest -- -quiet
+      - name: Pro Tools plug-in (AAX)
+        if: env.AAX_SDK_URL != ''
+        run: cmake --build build --config Release --target KNOKKIN_AAX -- -quiet
+      - run: ./build/KnokkinTest_artefacts/Release/KnokkinTest "$PWD/build/test"
+      - run: ./build/KnokkinTest_artefacts/Release/KnokkinTest --host "$PWD/build/KNOKKIN_artefacts/Release/VST3/KNOKKIN.vst3"
+      - name: package
+        run: |
+          A=build/KNOKKIN_artefacts/Release
+          mkdir -p pkg
+          cp -R "$A/VST3/KNOKKIN.vst3" "$A/AU/KNOKKIN.component" "$A/Standalone/KNOKKIN.app" pkg/
+          codesign --force --deep -s - pkg/KNOKKIN.vst3 pkg/KNOKKIN.component pkg/KNOKKIN.app
+          cp install-mac.command pkg/ && chmod +x pkg/install-mac.command
+          if [ -d "$A/AAX/KNOKKIN.aaxplugin" ]; then cp -R "$A/AAX/KNOKKIN.aaxplugin" pkg/ && cp install-protools-mac.command pkg/ && chmod +x pkg/install-protools-mac.command; fi
+          cp build/test/knokkin-screen.png pkg/ || true
+          cd pkg && zip -qry ../KNOKKIN-Plugin-Mac.zip .
+      - uses: actions/upload-artifact@v4
+        with: { name: KNOKKIN-Plugin-Mac, path: plugin/KNOKKIN-Plugin-Mac.zip }
+  windows:
+    env: { AAX_SDK_URL: "${{ secrets.AAX_SDK_URL }}" }
+    runs-on: windows-latest
+    defaults: { run: { working-directory: plugin } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git JUCE
+      - name: AAX SDK for Pro Tools (only when the AAX_SDK_URL secret is set)
+        if: env.AAX_SDK_URL != ''
+        shell: pwsh
+        run: |
+          Invoke-WebRequest $env:AAX_SDK_URL -OutFile $env:RUNNER_TEMP/aax.zip
+          Expand-Archive $env:RUNNER_TEMP/aax.zip -DestinationPath $env:RUNNER_TEMP/aax
+          $h = Get-ChildItem $env:RUNNER_TEMP/aax -Recurse -Filter AAX.h | Where-Object { $_.Directory.Name -eq 'Interfaces' } | Select-Object -First 1
+          Move-Item $h.Directory.Parent.FullName ThirdParty/aax-sdk
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --target KNOKKIN_VST3 KNOKKIN_Standalone KnokkinTest --parallel
+      - run: build\KnokkinTest_artefacts\Release\KnokkinTest.exe "${{ github.workspace }}\plugin\build\test"
+      - run: build\KnokkinTest_artefacts\Release\KnokkinTest.exe --host "${{ github.workspace }}\plugin\build\KNOKKIN_artefacts\Release\VST3\KNOKKIN.vst3"
+      - name: package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item -Recurse build\KNOKKIN_artefacts\Release\VST3\KNOKKIN.vst3 pkg\
+          New-Item -ItemType Directory "pkg\KNOKKIN Standalone" | Out-Null
+          Copy-Item build\KNOKKIN_artefacts\Release\Standalone\* "pkg\KNOKKIN Standalone\"
+          Copy-Item "install-windows.cmd" "pkg\Install KNOKKIN VST3.cmd"
+          if (Test-Path build\KNOKKIN_artefacts\Release\AAX\KNOKKIN.aaxplugin) { Copy-Item -Recurse build\KNOKKIN_artefacts\Release\AAX\KNOKKIN.aaxplugin pkg\; Copy-Item install-protools.cmd "pkg\Install KNOKKIN for Pro Tools.cmd" }
+          Compress-Archive -Path pkg\* -DestinationPath KNOKKIN-Plugin-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: KNOKKIN-Plugin-Windows, path: plugin/KNOKKIN-Plugin-Windows.zip }

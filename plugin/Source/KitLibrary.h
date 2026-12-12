@@ -1,0 +1,316 @@
+#pragma once
+// MIDI KITS: the person's own 808, bass, sub, Reese and donk MIDI packs, read from folders on their computer and
+// turned into pattern ideas. Each file gives a pattern: its rhythm on the 96-ticks-a-bar grid, each note's length,
+// its slides (overlapping notes) and its notes as steps above the pattern's home note, so KNOKK can play it in any
+// key. Its genre comes from the folder and file names (Drill, Rage, West Coast, R&B...) or its tempo, its type from
+// the names (Reese, donk, sub, bass, else 808). Nothing is copied: the files stay where they are, and only this
+// summary is kept, in the person's own settings folder.
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <thread>
+#include <mutex>
+#include "Writer.h"
+
+namespace knokk
+{
+struct KitNote { int t = 0, len = 6, iv = 0; bool slide = false; };
+struct KitPattern { juce::String name, genre, type; double bpm = 140; int bars = 1, tonic = 0; bool minor = true; std::vector<KitNote> notes; };
+
+class KitLibrary
+{
+public:
+    static KitLibrary& get() { static KitLibrary k; return k; }
+
+    static juce::File settingsDir() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio"); }
+    static juce::File foldersFile() { return settingsDir().getChildFile ("knokkin-midi-folders.txt"); }
+    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits.txt"); }
+
+    juce::StringArray folders() const
+    {
+        juce::StringArray a; a.addLines (foldersFile().loadFileAsString());
+        a.trim(); a.removeEmptyStrings(); a.removeDuplicates (true);
+        return a;
+    }
+
+    void addFolder (const juce::File& f)
+    {
+        auto a = folders();
+        if (! a.contains (f.getFullPathName())) a.add (f.getFullPathName());
+        settingsDir().createDirectory();
+        foldersFile().replaceWithText (a.joinIntoString ("\n"));
+        rescan();
+    }
+
+    /// Load the summary (or read the folders the first time) without blocking the caller.
+    void ensureLoaded()
+    {
+        std::lock_guard<std::mutex> g (m);
+        if (started) return;
+        started = true;
+        auto cache = cacheFile();
+        if (cache.existsAsFile() && cache.getLastModificationTime() >= foldersFile().getLastModificationTime()) { loadCache (cache); loaded = true; return; }
+        startScan();
+    }
+
+    void rescan() { std::lock_guard<std::mutex> g (m); started = true; loaded = false; startScan(); }
+    void scanNow() { auto p = scan (folders()); std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; started = true; saveCache(); }
+
+    bool ready() const { std::lock_guard<std::mutex> g (m); return loaded; }
+    bool scanning() const { return busy.load(); }
+    int count() const { std::lock_guard<std::mutex> g (m); return (int) pats.size(); }
+    KitPattern at (int i) const { std::lock_guard<std::mutex> g (m); return i >= 0 && i < (int) pats.size() ? pats[(size_t) i] : KitPattern {}; }
+
+    /// The genre's family, so a Phonk or Plugg beat can use trap 808s when there are none of its own.
+    static juce::String family (const juce::String& g)
+    {
+        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Detroit" || g == "Phonk" || g == "Baton Rouge" || g == "Jersey Club") return "Trap";
+        if (g == "Drill" || g == "Grime") return "Drill";
+        if (g == "Hip Hop" || g == "Boom Bap" || g == "Lo-Fi" || g == "West Coast") return "Hip Hop";
+        if (g == "R&B" || g == "Soul" || g == "Gospel" || g == "Pop" || g == "Afrobeats") return "R&B";
+        if (g == "Latin" || g == "Reggaeton" || g == "Dancehall") return "Latin";
+        return g;
+    }
+
+    /// Patterns for a genre and a sound type, best match first: same genre and type, same family and type, same
+    /// genre any type, same family any type. Empty when the genre has none (house, techno...).
+    std::vector<int> matching (const juce::String& genre, const juce::String& type) const
+    {
+        std::lock_guard<std::mutex> g (m);
+        auto alike = [&] (const juce::String& t) { return t == type || (type == "SUB" && t == "808") || (type == "DONK" && t == "808") || (type == "REESE" && (t == "BASS" || t == "808")); };
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            std::vector<int> v;
+            for (int i = 0; i < (int) pats.size(); ++i)
+            {
+                const auto& p = pats[(size_t) i];
+                bool gOk = pass == 0 || pass == 2 ? p.genre == genre : family (p.genre) == family (genre);
+                bool tOk = pass < 2 ? p.type == type : alike (p.type) || pass == 3;
+                if (gOk && tOk) v.push_back (i);
+            }
+            if (v.size() >= 3 || (pass == 3 && ! v.empty())) return v;
+        }
+        return {};
+    }
+
+    juce::String summary() const
+    {
+        std::lock_guard<std::mutex> g (m);
+        std::map<juce::String, int> byG, byT;
+        for (auto& p : pats) { byG[p.genre]++; byT[p.type]++; }
+        juce::String s; s << (int) pats.size() << " patterns:";
+        for (auto& [k, v] : byT) s << " " << k << " " << v;
+        s << " |";
+        for (auto& [k, v] : byG) s << " " << k << " " << v;
+        return s;
+    }
+
+    // ------------------------------------------------------------------------------------------------ reading a file
+
+    static bool nameKey (const juce::String& name, int& pc, bool& minor)
+    {
+        // "D Min", "C# Min", "Fm", "(c minor)", "Eb Min", "F#", "EMIN" ...
+        static const char* names[] = { "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B" };
+        static const int pcs[] = { 0, 1, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11 };
+        auto toks = juce::StringArray::fromTokens (name.replaceCharacters ("()[]_-.,", "        "), " ", "");
+        for (int i = 0; i < toks.size(); ++i)
+        {
+            auto t = toks[i].trim(); if (t.isEmpty()) continue;
+            for (int n = 16; n >= 0; --n)
+            {
+                juce::String nm (names[n]);
+                if (! t.startsWithIgnoreCase (nm)) continue;
+                auto rest = t.substring (nm.length()).toLowerCase();
+                auto next = i + 1 < toks.size() ? toks[i + 1].toLowerCase() : juce::String();
+                bool isMin = rest == "m" || rest == "min" || rest == "minor" || (rest.isEmpty() && (next == "min" || next == "minor" || next == "m"));
+                bool isMaj = rest == "maj" || rest == "major" || (rest.isEmpty() && (next == "maj" || next == "major"));
+                // a bare letter only counts next to "min"/"maj", so the word "A" or "Can't" is never a key
+                if (isMin || isMaj || (rest.isEmpty() && nm.length() == 2 && t.length() == 2 && i > 0))
+                { pc = pcs[n]; minor = ! isMaj; return true; }
+                break;
+            }
+        }
+        return false;
+    }
+
+    static juce::String guessType (const juce::String& path)
+    {
+        auto p = path.toLowerCase();
+        if (p.contains ("reese")) return "REESE";
+        if (p.contains ("donk")) return "DONK";
+        if (p.contains (" sub ") || p.contains ("sub bass") || p.contains ("\\sub")) return "SUB";
+        auto file = juce::File (path).getFileName().toLowerCase();
+        if (file.contains ("808") || file.contains ("kick")) return "808";
+        if (p.contains ("bass") && ! p.contains ("808")) return "BASS";
+        return "808";
+    }
+
+    static juce::String guessGenre (const juce::String& path, double bpm, const juce::String& type)
+    {
+        auto p = path.toLowerCase().replace ("/", "\\");
+        auto has = [&] (const char* w) { return p.contains (w); };
+        if (has ("drill") || has ("\\uk")) return "Drill";
+        if (has ("rage") || has ("whole lotta red")) return "Rage";
+        if (has ("west coast")) return "West Coast";
+        if (has ("r&b") || has ("rnb")) return "R&B";
+        if (has ("lo-fi") || has ("lofi")) return "Lo-Fi";
+        if (has ("\\latin") || has ("reggaeton")) return "Latin";
+        if (has ("\\pop\\")) return "Pop";
+        if (has ("jersey")) return "Jersey Club";
+        if (has ("phonk")) return "Phonk";
+        if (has ("plugg")) return "Plugg";
+        if (has ("detroit")) return "Detroit";
+        if (has ("boom bap")) return "Boom Bap";
+        if (has ("hip hop") || has ("hiphop")) return "Hip Hop";
+        if (has ("trap") || has ("atlanta") || has ("dark & aggressive") || has ("sad & emo") || has ("new wave")) return "Trap";
+        if (bpm < 100 && bpm >= 70) return type == "BASS" ? "R&B" : "Hip Hop";
+        if (bpm < 70) return "R&B";
+        return "Trap";
+    }
+
+    static bool readFile (const juce::File& f, KitPattern& out)
+    {
+        juce::FileInputStream in (f);
+        juce::MidiFile mf;
+        if (! in.openedOk() || ! mf.readFrom (in)) return false;
+        int tpq = mf.getTimeFormat();
+        if (tpq <= 0) return false;
+        double bpm = 0;
+        juce::MidiMessageSequence tempos; mf.findAllTempoEvents (tempos);
+        if (tempos.getNumEvents() > 0) bpm = 60.0 / tempos.getEventPointer (0)->message.getTempoSecondsPerQuarterNote();
+        auto name = f.getFileNameWithoutExtension();
+        {
+            // a tempo in the name wins: many packs are exported at a default tempo
+            auto lower = (f.getParentDirectory().getFileName() + " " + name).toLowerCase();
+            int at = lower.indexOf ("bpm");
+            if (at > 0)
+            {
+                int e = at; while (e > 0 && ! juce::CharacterFunctions::isDigit (lower[e - 1])) --e;
+                int b = e; while (b > 0 && juce::CharacterFunctions::isDigit (lower[b - 1])) --b;
+                double nb = lower.substring (b, e).getDoubleValue();
+                if (nb >= 50 && nb <= 220) bpm = nb;
+            }
+        }
+        if (bpm < 40 || bpm > 240) bpm = 140;
+        struct N { double s, e; int p; };
+        std::vector<N> all;
+        for (int t = 0; t < mf.getNumTracks(); ++t)
+        {
+            juce::MidiMessageSequence seq (*mf.getTrack (t)); seq.updateMatchedPairs();
+            for (int i = 0; i < seq.getNumEvents(); ++i)
+            {
+                auto* e = seq.getEventPointer (i);
+                if (! e->message.isNoteOn()) continue;
+                double s = e->message.getTimeStamp() / tpq, en = e->noteOffObject != nullptr ? e->noteOffObject->message.getTimeStamp() / tpq : s + .25;
+                all.push_back ({ s, std::max (s + 1.0 / 48, en), e->message.getNoteNumber() });
+            }
+        }
+        if (all.size() < 2) return false;
+        std::sort (all.begin(), all.end(), [] (const N& a, const N& b) { return a.s != b.s ? a.s < b.s : a.p < b.p; });
+        // the lowest voice: one note at a time, the lowest when several start together
+        std::vector<N> mono;
+        for (auto& n : all) { if (! mono.empty() && std::abs (mono.back().s - n.s) < 1.0 / 32) { if (n.p < mono.back().p) mono.back() = n; continue; } mono.push_back (n); }
+        double origin = std::floor (mono.front().s / 4) * 4;
+        double lastEnd = 0; for (auto& n : mono) lastEnd = std::max (lastEnd, n.e - origin);
+        int needBars = std::max (1, (int) std::ceil (lastEnd / 4 - .02)), bars = 1;
+        while (bars < needBars && bars < 8) bars *= 2;
+        int ticks = bars * TPB;
+        int lowest = 127; for (auto& n : mono) lowest = std::min (lowest, n.p);
+        int pc = -1; bool minor = true;
+        if (! nameKey (name, pc, minor) && ! nameKey (f.getParentDirectory().getFileName(), pc, minor))
+        {
+            double h[12] = {};
+            for (auto& n : mono) { double w = n.e - n.s; if (std::fmod (n.s - origin, 4.0) < .05) w *= 3; h[n.p % 12] += w; }
+            pc = (int) (std::max_element (h, h + 12) - h); minor = true;
+        }
+        int base = lowest - ((lowest - pc) % 12 + 12) % 12;   // the home note at or below the lowest note
+        out = {}; out.name = name; out.bpm = bpm; out.bars = bars; out.tonic = pc; out.minor = minor;
+        out.type = guessType (f.getFullPathName()); out.genre = guessGenre (f.getFullPathName(), bpm, out.type);
+        for (size_t i = 0; i < mono.size(); ++i)
+        {
+            int t = (int) std::round ((mono[i].s - origin) * BEAT);
+            if (t < 0 || t >= ticks) continue;
+            double end = mono[i].e;
+            bool slideNext = i + 1 < mono.size() && mono[i + 1].s < end - 1.0 / 32;   // overlapping notes glide
+            if (i + 1 < mono.size()) end = std::min (end, mono[i + 1].s);
+            int len = std::clamp ((int) std::round ((end - mono[i].s) * BEAT), 1, 255);
+            bool slide = i > 0 && mono[i - 1].e > mono[i].s + 1.0 / 32 && mono[i - 1].p != mono[i].p;
+            juce::ignoreUnused (slideNext);
+            if (! out.notes.empty() && out.notes.back().t == t) continue;
+            out.notes.push_back ({ t, len, mono[i].p - base, slide });
+        }
+        return out.notes.size() >= 2;
+    }
+
+private:
+    mutable std::mutex m;
+    std::vector<KitPattern> pats;
+    bool started = false, loaded = false;
+    std::atomic<bool> busy { false };
+    std::unique_ptr<std::thread> worker;
+
+    ~KitLibrary() { if (worker && worker->joinable()) worker->join(); }
+
+    static std::vector<KitPattern> scan (const juce::StringArray& dirs)
+    {
+        std::vector<KitPattern> v;
+        for (auto& d : dirs)
+        {
+            juce::File f (d);
+            juce::Array<juce::File> files;
+            if (f.existsAsFile()) files.add (f);
+            else if (f.isDirectory()) files = f.findChildFiles (juce::File::findFiles, true, "*.mid;*.midi");
+            for (auto& x : files)
+            {
+                KitPattern p;
+                if (readFile (x, p)) v.push_back (std::move (p));
+                if (v.size() >= 20000) return v;
+            }
+        }
+        return v;
+    }
+
+    void startScan()   // called with the lock held
+    {
+        if (busy.load()) return;
+        if (worker && worker->joinable()) worker->join();
+        busy.store (true);
+        auto dirs = folders();
+        worker = std::make_unique<std::thread> ([this, dirs]
+        {
+            auto p = scan (dirs);
+            { std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; saveCache(); }
+            busy.store (false);
+        });
+    }
+
+    void saveCache() const   // with the lock held
+    {
+        juce::String s;
+        for (auto& p : pats)
+        {
+            s << p.name.replaceCharacter ('|', '/') << "|" << p.genre << "|" << p.type << "|" << p.bpm << "|" << p.bars << "|" << p.tonic << "|" << (p.minor ? 1 : 0) << "|";
+            for (auto& n : p.notes) s << n.t << "," << n.len << "," << n.iv << "," << (n.slide ? 1 : 0) << ";";
+            s << "\n";
+        }
+        settingsDir().createDirectory();
+        cacheFile().replaceWithText (s);
+    }
+
+    void loadCache (const juce::File& f)
+    {
+        pats.clear();
+        for (auto& line : juce::StringArray::fromLines (f.loadFileAsString()))
+        {
+            auto c = juce::StringArray::fromTokens (line, "|", "");
+            if (c.size() < 8) continue;
+            KitPattern p; p.name = c[0]; p.genre = c[1]; p.type = c[2]; p.bpm = c[3].getDoubleValue(); p.bars = std::max (1, c[4].getIntValue());
+            p.tonic = c[5].getIntValue(); p.minor = c[6] == "1";
+            for (auto& n : juce::StringArray::fromTokens (c[7], ";", ""))
+            {
+                auto q = juce::StringArray::fromTokens (n, ",", "");
+                if (q.size() == 4) p.notes.push_back ({ q[0].getIntValue(), q[1].getIntValue(), q[2].getIntValue(), q[3] == "1" });
+            }
+            if (p.notes.size() >= 2) pats.push_back (std::move (p));
+        }
+    }
+};
+} // namespace knokk

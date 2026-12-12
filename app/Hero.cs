@@ -647,7 +647,7 @@ public sealed partial class MainForm
         using (var f = F(9.5f, true)) Spaced(g, "KNOKK", f, InkOn(T.Accent2), NewLineR.X + NewLineR.Width / 2, NewLineR.Y + 7, .16f);
         using (var f = F(6.2f)) Spaced(g, "GENERATE · N", f, A(InkOn(T.Accent2), .78), NewLineR.X + NewLineR.Width / 2, NewLineR.Y + 22, .12f);
         Chip(g, "editroll", new RectangleF(EditBtnR.X, EditBtnR.Y, 64, EditBtnR.Height), "EDIT ROLL", false, font: 6.6f);
-        Chip(g, "neural", new RectangleF(EditBtnR.X + 68, EditBtnR.Y, EditBtnR.Width - 68, EditBtnR.Height), "NEURAL NOTE", view == View.Neural, font: 6.6f);
+        Chip(g, "neural", new RectangleF(EditBtnR.X + 68, EditBtnR.Y, EditBtnR.Width - 68, EditBtnR.Height), "KNOKK FINDER", view == View.Neural, font: 6.6f);
         DrawNoteRow(g);
         DrawScope(g, ScopeR);
         using (var f = F(6)) Spaced(g, "NOW WEARING", f, Soft(.7), 736, 432, .14f, -1);

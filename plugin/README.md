@@ -1,55 +1,48 @@
-# KNOKKIN' plugin (JUCE)
+# KNOKKIN' plug-in (VST3 / AU / standalone)
 
-This is the audio-plugin build of KNOKKIN'. It starts with the core of the 808 from `../app`: one voice, the boom,
-the fall, the drive and the decay. The car, the street and the theme bank come next.
+The desktop KNOKKIN' made into a plug-in for any DAW. Built with JUCE 8 (CMake).
 
-## What it makes
+| | Windows | Mac |
+|---|---|---|
+| VST3 (FL Studio, Ableton, Studio One, Cubase, Reaper, Bitwig...) | yes - built and tested here | yes - build on a Mac |
+| AU (Logic Pro, GarageBand) | - | yes - build on a Mac |
+| Standalone app | yes | yes |
+| AAX (Pro Tools) | no (needs an Avid developer account and signing) | no |
 
-- `VST3` — loads in Ableton, FL Studio, Cubase, Reaper, Studio One and other Windows DAWs.
-- `Standalone` — a small window with the four knobs, to hear it with no DAW.
-- `AU` — built only on a Mac; this is the format Logic and GarageBand use.
+## What it does
+- **FRONT**: the car on its theme's street (160 themes, back / forward / random), genre with its BPM range and lesson,
+  key, length (1-64 bars) and **KNOKK**, which writes an 808 line with the desktop app's writer. With PLAY LINE WITH
+  DAW the line follows the DAW's tempo and bar position and goes out as MIDI. MIDI from the DAW plays the 808 too.
+- **DECK**: unison (up to 8, detune, spread, level), growl and sub, FM, swing, filter (LP24, LP12, BP, HP; cutoff,
+  reso), envelope (attack, decay, sustain, release), legato mode, and the 9 effects (mangle, destroy, bitcrush, phase,
+  chorus, flange, echo, space, verb) - the desktop engine, carried over.
+- **ROLL**: a full piano roll of the line: click to add or remove, drag up or down for the note, drag a note's end for
+  its length, right-click for a slide, wheel to zoom, shift+wheel to scroll.
+- **NEURAL**: NeuralNote-style audio to MIDI (Spotify's Basic Pitch network in ONNX Runtime). CAPTURE what comes into
+  KNOKKIN's side-chain input (or the computer's input in the standalone app), LOAD AUDIO, or drop a WAV/MP3 on the
+  plug-in; tune NOTE SENS, SPLIT SENS, MIN NOTE and RANGE; USE AS 808 LINE or drag the notes out as MIDI.
+- **Drag and drop out**: MIDI (the line), WAV (the line rendered with the deck and effects), SOUND (the 808 one-shot).
+  **Drop in**: a .mid becomes the line (the whole file), an audio file goes to Neural Note.
+- The KNOKK BANK: 275 sounds, 55 each in 808s, BASS, DONK, REESE and SUBS. Everything is saved with the DAW project.
 
-## Build it on Windows
+## Build on Windows
+Needs Visual Studio Build Tools (Desktop C++) and CMake: run `build.cmd`. The finished package with an installer
+script is in `app/dist/KNOKKIN-Plugin-Windows`.
 
-You need Visual Studio Build Tools with the C++ tools, CMake 3.22 or newer, and Git.
+## Build on a Mac
+Needs Xcode (App Store, open it once) and CMake (`brew install cmake`). In Terminal, in this folder:
+`bash build-mac.sh`. It builds a universal (Apple Silicon + Intel) VST3, AU and app, installs the plug-ins into
+`~/Library/Audio/Plug-Ins`, and signs them locally so the DAW opens them. To give the Mac version to other people
+it has to be signed and notarized with an Apple Developer account ($99/year).
 
-```
-cd plugin
-git clone --depth 1 https://github.com/juce-framework/JUCE.git external/JUCE
-cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release --parallel
-```
+## Build both in the cloud
+`.github/workflows/build.yml` builds Mac and Windows on GitHub: put this folder in a GitHub repository, push,
+and download the zips from the run's Artifacts.
 
-The result is `build/Knokkin_artefacts/Release/VST3/Knokkin.vst3` and
-`build/Knokkin_artefacts/Release/Standalone/Knokkin.exe`.
+## Test without a DAW
+`KnokkinTest <folder>` writes a line, plays it against a pretend DAW clock, sends MIDI in, checks MIDI out and the
+saved state, and writes a WAV, a MIDI file and a picture of the screen. `KnokkinTest --host <KNOKKIN.vst3>` loads the
+built VST3 the way a DAW does, plays a note and opens the screen.
 
-To install the plugin for your DAWs, copy `Knokkin.vst3` to
-`C:\Program Files\Common Files\VST3\`.
-
-## Build it on a Mac
-
-You need Xcode, CMake 3.22 or newer, and Git.
-
-```
-cd plugin
-git clone --depth 1 https://github.com/juce-framework/JUCE.git external/JUCE
-cmake -S . -B build -G Xcode
-cmake --build build --config Release
-```
-
-That builds `Knokkin.vst3` and `Knokkin.component` (AU) for both Apple Silicon and Intel. A Mac build that other
-people can open must be signed with an Apple Developer ID and notarised.
-
-## Sound and controls
-
-- MIDI in plays the 808. One voice, mono.
-- `TUNE` moves the pitch by up to an octave each way.
-- `DECAY` sets how long the body rings, from 50 ms to 3 s.
-- `DRIVE` pushes the sine into soft clipping.
-- `LEVEL` is the output, -36 dB to +6 dB.
-- The plug-in state (the four values) is saved by the DAW.
-
-## Licence
-
-JUCE is dual-licensed: AGPLv3 or a paid JUCE licence. A closed-source product needs the paid JUCE licence, or it
-must be released under the AGPL. The JUCE splash screen is on until a JUCE licence is set.
+JUCE 8 is free for personal use and for companies under its revenue limit (JUCE Starter licence); above it, a JUCE
+licence is needed to sell the plug-in.

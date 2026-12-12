@@ -361,7 +361,7 @@
    "name": "humanize velocity range",
    "group": "piano roll",
    "value": 16,
-   "unit": "\u00c2\u00b1",
+   "unit": "Â±",
    "estimated": true,
    "source": "our own setting"
   },
@@ -845,7 +845,7 @@
   {
    "group": "genres",
    "name": "Rage / Plugg / Detroit / Boom Bap",
-   "value": "1.30/1.45/1.20 \u00b7 0.75/0.80/1.05 \u00b7 1.35/1.20/0.70 \u00b7 0.95/0.35/0.40 (density/rolls/slide)",
+   "value": "1.30/1.45/1.20 · 0.75/0.80/1.05 · 1.35/1.20/0.70 · 0.95/0.35/0.40 (density/rolls/slide)",
    "source": "808 Finder 2 genre list (person's pictures); our own numbers",
    "estimated": true
   },
@@ -1300,6 +1300,110 @@
    "value": "140-165 BPM (new lines start at 150)",
    "estimated": true,
    "note": "the person's request, round 27; progression i bVI iv v, density 1.15, rolls 1.35, slide 1.25"
+  },
+  {
+   "name": "plug-in formats",
+   "group": "plug-in",
+   "value": "VST3 (Windows, Mac), AU (Mac), Standalone",
+   "estimated": true,
+   "note": "round 28; built with JUCE 8.0.12"
+  },
+  {
+   "name": "plug-in bank size",
+   "group": "plug-in",
+   "value": 275,
+   "source": "app/plugin/Source/Dsp.h buildBank (55 per section)"
+  },
+  {
+   "name": "plug-in output headroom",
+   "group": "plug-in",
+   "value": 0.8,
+   "estimated": true,
+   "note": "two voices overlap at each new note"
+  },
+  {
+   "name": "plug-in line grid",
+   "group": "plug-in",
+   "value": "96 ticks per bar, locked to the DAW's PPQ position",
+   "source": "app/plugin/Source/Writer.h (port of Gen.Write)"
+  },
+  {
+   "name": "plug-in themes",
+   "group": "plug-in",
+   "value": 160,
+   "source": "app/plugin/Resources/stage (Subline --pluginstage)"
+  },
+  {
+   "name": "plug-in line edit grid",
+   "group": "plug-in",
+   "value": "16th note (6 ticks)",
+   "source": "app/plugin/Source/PluginEditor.cpp LineView::tickAt"
+  },
+  {
+   "name": "Mac plug-in architectures",
+   "group": "plug-in",
+   "value": "arm64 + x86_64 (universal)",
+   "source": "GitHub run 48576066861, binary header cafebabe 2 slices"
+  },
+  {
+   "name": "plug-in face size",
+   "group": "plug-in",
+   "value": "760 x 470 units, default 150% (1140 x 705), 60-250%",
+   "source": "app/plugin/Source/PluginEditor.cpp KnokkinEditor ctor, stepZoom"
+  },
+  {
+   "name": "plug-in knob locks",
+   "group": "plug-in",
+   "value": "ROLLS, SLIDE, DRIVE, DENSITY; locked knobs keep their value through KNOKK",
+   "source": "PluginProcessor.cpp randomizeKnobs"
+  },
+  {
+   "name": "plug-in bar locks",
+   "group": "plug-in",
+   "value": "one per bar; locked bars keep their notes through KNOKK",
+   "source": "PluginProcessor.cpp writeLine"
+  },
+  {
+   "name": "plug-in car bodies",
+   "group": "plug-in",
+   "value": 8,
+   "source": "app/plugin/Resources/stage/bodies.txt"
+  },
+  {
+   "name": "plug-in paint turn",
+   "group": "plug-in",
+   "value": "-60..+60 degrees in steps of 10",
+   "source": "PluginEditor.cpp click hs:paint"
+  },
+  {
+   "name": "plug-in genre styles",
+   "group": "plug-in",
+   "value": "26 styles over 37 genres (??? Fusion uses the open writer)",
+   "source": "app/plugin/Source/Writer.h styleFor"
+  },
+  {
+   "name": "house bass note length",
+   "group": "plug-in",
+   "value": "9 ticks (3/8 of a beat)",
+   "source": "Writer.h styleFor house.gate"
+  },
+  {
+   "name": "donk and reese register",
+   "group": "plug-in",
+   "value": "+12 semitones over the line",
+   "source": "Dsp.h buildBank Sound.play"
+  },
+  {
+   "name": "loop tail allowed",
+   "group": "plug-in",
+   "value": "up to 1.5 s after the last whole bar",
+   "source": "PluginProcessor.cpp loadAudioFile"
+  },
+  {
+   "name": "bass engine delay correction search",
+   "group": "plug-in",
+   "value": "-40 to +140 ms in 2.5 ms steps",
+   "source": "PluginProcessor.cpp followHeard"
   }
  ]
 }

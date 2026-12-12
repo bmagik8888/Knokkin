@@ -16,4 +16,8 @@ Thumbs.db
 
 # plugin build output and the JUCE copy (clone it with the command in plugin/README.md)
 plugin/build/
-plugin/external/JUCE/
+plugin/JUCE/
+plugin/build-mac/
+
+# the Avid AAX SDK may not be shared
+plugin/ThirdParty/aax-sdk/
