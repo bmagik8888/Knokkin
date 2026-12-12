@@ -467,3 +467,8 @@ Bayse has no genres, themes or scenes of its own (finding fnd_2), so everything 
 - KITS is the default pattern mode. KNOKK and genre picks choose a pattern matching the genre and the sound section (with family fallbacks: Phonk/Plugg/Detroit/Baton Rouge/Jersey use Trap; Grime uses Drill; Boom Bap/Lo-Fi/West Coast use Hip Hop...), move it onto the key's home note in the 808 register, keep its rhythm, lengths and slides, and repeat it to the loop's bars. No kit for the genre (House, Techno...) = the genre's own style.
 - No MIDI file is copied into the plug-in or the repository.
 - Checked: KnokkinTest --kits (1026 patterns, Trap/Drill/R&B/West Coast/Rage use kit patterns, House falls back), KnokkinTest PASS, host test PASS. Not installed: FL Studio held the old plug-in.
+
+## Round 40 - installed for testing, everything on GitHub
+- Windows' permission prompt was cancelled, so the new plug-in went to the per-user VST3 folder (%LOCALAPPDATA%\Programs\Common\VST3\KNOKKIN.vst3, no admin needed) and FL Studio's two KNOKKIN entries (.fst/.nfo) were rewritten to load it from there (FL event 213 and FLdt sizes adjusted). Host test PASS on that copy. The old copy in Common Files\VST3 is still there until the installer is run with permission.
+- The installer now moves an in-use plug-in file aside, so it works with the DAW open.
+- GitHub: branch pushed, PR #1 merged into master, release v1.0-windows with the Windows zip.
