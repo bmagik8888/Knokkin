@@ -233,6 +233,22 @@ int main (int argc, char** argv)
         styleReport << "style " << gname << ": " << hits << "| " << KnokkinProcessor::bank()[(size_t) (int) p.params.getRawParameterValue ("sound")->load()].category
                     << " " << KnokkinProcessor::bank()[(size_t) (int) p.params.getRawParameterValue ("sound")->load()].name << "\n";
     }
+    // the piano roll's edit tools and undo
+    juce::String rollReport; bool rollOk = false;
+    {
+        p.patMode = 1; p.knokk (true);
+        LineView lv (p);
+        int n0 = (int) lv.notes().size();
+        lv.op ("selall"); lv.snapIndex = 1; lv.op ("chop"); int nChop = (int) lv.notes().size();
+        lv.undo(); int nUndo = (int) lv.notes().size();
+        lv.redo(); int nRedo = (int) lv.notes().size();
+        lv.op ("deselect"); lv.op ("selall"); lv.op ("octup"); int top = 0; for (auto& n : lv.notes()) top = std::max (top, n.pitch);
+        lv.op ("mute"); bool allMuted = true; for (auto& n : lv.notes()) allMuted = allMuted && n.mute;
+        auto mid = knokk::midiFile (*p.currentLine(), 140);
+        lv.op ("mute"); lv.op ("copy"); lv.op ("deselect"); lv.op ("legato"); lv.op ("quantize"); lv.op ("humanize");
+        rollOk = nChop > n0 && nUndo == n0 && nRedo == nChop && allMuted && mid.size() < 40;
+        rollReport << "roll: " << n0 << " notes, chop to 1/32 -> " << nChop << ", undo -> " << nUndo << ", redo -> " << nRedo << ", muted MIDI " << (int) mid.size() << " bytes, top " << top << "\n";
+    }
     // the stereo deck: RANDOM rolls it, LOCK keeps it
     float cut0 = p.params.getRawParameterValue ("decay")->load(); p.randomDeck();
     bool deckRolled = p.params.getRawParameterValue ("decay")->load() != cut0;
@@ -279,12 +295,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << followReport << styleReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << rollReport << followReport << styleReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

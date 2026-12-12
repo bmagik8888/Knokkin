@@ -19,12 +19,20 @@ struct Chord { int pc = 0; bool minor = true; int at = 0; };
 
 struct Loop { double bpm = 140; int bars = 8; int keyPc = 5; bool keyMinor = true; std::vector<Chord> chords; };
 
+/// flags: 1 slides in, 2 released early (holds is its length), 4 muted (kept, but not played or exported)
 struct Line
 {
     int ticks = 0;
-    std::vector<uint8_t> notes, flags, holds;
-    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t) {}
+    std::vector<uint8_t> notes, flags, holds, vels;   // vels 0 = the default 100
+    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t) {}
     bool empty() const { for (auto n : notes) if (n) return false; return true; }
+    int vel (int t) const { int v = t >= 0 && t < (int) vels.size() ? vels[(size_t) t] : 0; return v > 0 ? v : 100; }
+    bool muted (int t) const { return (flags[(size_t) t] & 4) != 0; }
+    void copyTick (const Line& o, int to, int from)
+    {
+        notes[(size_t) to] = o.notes[(size_t) from]; flags[(size_t) to] = o.flags[(size_t) from]; holds[(size_t) to] = o.holds[(size_t) from];
+        vels[(size_t) to] = from < (int) o.vels.size() ? o.vels[(size_t) from] : 0;
+    }
 };
 
 /// mulberry32, exactly as Gen.Rng
@@ -158,7 +166,7 @@ inline void relink (Line& l)
     {
         if (l.notes[(size_t) t] == 0) { l.holds[(size_t) t] = 0; continue; }
         int j = 1;
-        while (j < l.ticks && l.notes[(size_t) ((t + j) % l.ticks)] == 0) ++j;
+        while (j < l.ticks && (l.notes[(size_t) ((t + j) % l.ticks)] == 0 || (l.flags[(size_t) ((t + j) % l.ticks)] & 4))) ++j;
         if ((l.flags[(size_t) t] & 2) && l.holds[(size_t) t] > 0) j = std::min (j, (int) l.holds[(size_t) t]);
         l.holds[(size_t) t] = (uint8_t) std::min (255, j);
     }
@@ -393,11 +401,11 @@ inline std::vector<uint8_t> midiFile (const Line& line, double bpm)
     std::vector<Ev> ev;
     for (int t = 0; t < line.ticks; ++t)
     {
-        int n = line.notes[(size_t) t]; if (n == 0) continue;
+        int n = line.notes[(size_t) t]; if (n == 0 || line.muted (t)) continue;
         int end = t + line.holds[(size_t) t];
         bool intoSlide = end < line.ticks && (line.flags[(size_t) end] & 1);
         int off = std::min (end * Q + (intoSlide ? 2 : -2), line.ticks * Q - 1);
-        ev.push_back ({ t * Q, 1, 0x90, (uint8_t) n, 100 });
+        ev.push_back ({ t * Q, 1, 0x90, (uint8_t) n, (uint8_t) std::clamp (line.vel (t), 1, 127) });
         ev.push_back ({ std::max (t * Q + 1, off), 0, 0x80, (uint8_t) n, 0 });
     }
     std::stable_sort (ev.begin(), ev.end(), [] (const Ev& x, const Ev& y) { return x.t != y.t ? x.t < y.t : x.order < y.order; });

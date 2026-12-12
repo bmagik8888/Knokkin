@@ -3,33 +3,85 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 #include "FaceKit.h"
+#include <set>
 
-/// The piano roll (the ROLL page): click an empty step to add a stop, click a stop to remove it, drag it up or down to
-/// change its note, drag its end to change its length, right-click to make it slide in, wheel to zoom. It paints in
-/// the face's units (k = the face's scale), so it matches the rest of the screen at every size.
+/// One note of the piano roll. The 808 plays one note at a time, so the roll keeps the line monophonic.
+struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; };
+
+/// EDIT ROLL: the FL Studio piano roll's way of working, on the 808 line. Tools: draw, paint, select, slice, erase,
+/// mute; snap from none to a bar; a velocity lane; zoom and scroll both ways; copy, cut, paste, duplicate, delete,
+/// transpose, nudge, undo and redo (FL's shortcuts); and the edit tools: quantize, chop, glue, legato, arpeggiate,
+/// flip, humanize, randomize, fit to the scale, slide, mute, half and double length. It draws in the face's units
+/// (k = the face's scale) so it matches the rest of the screen.
 struct LineView : juce::Component
 {
-    explicit LineView (KnokkinProcessor& p) : proc (p) {}
+    enum Tool { Draw, Paint, Select, Slice, Erase, Mute };
+    explicit LineView (KnokkinProcessor& p) : proc (p) { setWantsKeyboardFocus (true); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { hoverPos = { -100, -100 }; repaint(); }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
-    juce::Rectangle<float> area() const { return getLocalBounds().toFloat() / k; }
-    juce::Rectangle<float> grid() const;
-    double tickAtX (float x) const;
-    float xOf (double t) const;
-    int tickAt (float x) const;
-    int noteAt (float y) const;
-    float rowY (int n) const;
-    int lo() const { return 18; }
-    int hi() const { return 52; }
+    bool keyPressed (const juce::KeyPress&) override;
+
+    // the model: the processor's line as notes, and back
+    std::vector<PNote> notes() const;
+    void commit (std::vector<PNote> n, const juce::String& message);
+    void snapshot();
+    void undo();
+    void redo();
+    void op (const juce::String& id);
+    void selectAll() { sel.clear(); for (auto& n : notes()) sel.insert (n.start); repaint(); }
+    juce::String info() const;
+    juce::String toolHint() const;
+    static const char* toolName (int t);
+    static const char* snapName (int i);
+    int snapTicks() const;
+    void fit();
+    void zoom (double factor, float aroundX);
+
     KnokkinProcessor& proc;
     face::Palette pal;
     float k = 1;
+    Tool tool = Draw;
+    int snapIndex = 3, lastLen = 6, topPitch = 46;
+    float rowH = 9;
+    bool keyRows = true, ghost = true, inScale = true;
     double viewT0 = 0, viewLen = 0;
-    int dragTick = -1, dragStartNote = 0, mode = 0; float dragY0 = 0; bool moved = false, addedNow = false;
+    std::set<int> sel;                      // selected notes, by start tick
+    juce::Point<float> hoverPos { -100, -100 };
+    std::function<void()> onHover;          // the editor repaints the info line under the roll
+
+private:
+    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll };
+    juce::Rectangle<float> panel() const { return { 0, 0, 712, 320 }; }
+    juce::Rectangle<float> grid() const { return { 44, 20, 664, 222 }; }
+    juce::Rectangle<float> keysR() const { return { 4, 20, 38, 222 }; }
+    juce::Rectangle<float> ruler() const { return { 44, 4, 664, 15 }; }
+    juce::Rectangle<float> lane() const { return { 44, 248, 664, 54 }; }
+    juce::Rectangle<float> scrollR() const { return { 44, 307, 664, 6 }; }
+    double vt() const { int t = proc.currentLine()->ticks; return viewLen > 0 ? std::min (viewLen, (double) t) : t; }
+    float tx (double t) const { auto g = grid(); return g.getX() + (float) ((t - viewT0) / vt()) * g.getWidth(); }
+    double tickAtX (float x) const { auto g = grid(); return viewT0 + (x - g.getX()) / g.getWidth() * vt(); }
+    float py (int n) const { return grid().getY() + (topPitch - n) * rowH; }
+    int pitchAt (float y) const { return topPitch - (int) std::floor ((y - grid().getY()) / rowH); }
+    int snapFloor (double t, bool free) const;
+    int snapRound (double t, bool free) const;
+    int fitPitch (int p) const;
+    bool inKey (int p) const;
+    int noteAt (const std::vector<PNote>& ns, juce::Point<float> p, bool& edge) const;
+    void audition (int pitch) { proc.audition (pitch); }
+    juce::Point<float> pos (const juce::MouseEvent& e) const { return e.position / k; }
+    void clamp();
+
+    Drag drag = None;
+    juce::Point<float> down;
+    std::vector<PNote> before, clip;
+    int downTick = 0, downPitch = 0, anchor = -1, lastPaint = -1, pasteAt = 0;
+    bool changed = false, muteTo = false, freeSnap = false;
+    std::vector<std::shared_ptr<knokk::Line>> undoS, redoS;
 };
 
 /// The plug-in's screen: the desktop app's face, drawn the same way in the same places (760 x 470 units scaled to the

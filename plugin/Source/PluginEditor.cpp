@@ -33,196 +33,624 @@ double frames() { return juce::Time::getMillisecondCounterHiRes() / 1000.0 * 60.
 
 // ---------------------------------------------------------------------------------------------- the piano roll
 
-juce::Rectangle<float> LineView::grid() const { return area().reduced (10).withTrimmedTop (18).withTrimmedBottom (14).withTrimmedLeft (34); }
-
-float LineView::xOf (double t) const
+namespace
 {
-    auto a = grid(); double len = viewLen > 0 ? viewLen : proc.currentLine()->ticks;
-    return a.getX() + (float) ((t - viewT0) / len) * a.getWidth();
+struct SnapDef { const char* name; int ticks; };
+const SnapDef kSnaps[] = { { "NONE", 1 }, { "1/32", 3 }, { "1/16 T", 4 }, { "1/16", 6 }, { "1/8 T", 8 }, { "1/8", 12 }, { "1/4", 24 }, { "1/2", 48 }, { "BAR", 96 } };
+const int kPMin = 12, kPMax = 72;
 }
 
-double LineView::tickAtX (float x) const
+const char* LineView::toolName (int t) { static const char* n[] = { "DRAW", "PAINT", "SELECT", "SLICE", "ERASE", "MUTE" }; return n[juce::jlimit (0, 5, t)]; }
+const char* LineView::snapName (int i) { return kSnaps[juce::jlimit (0, 8, i)].name; }
+int LineView::snapTicks() const { return kSnaps[juce::jlimit (0, 8, snapIndex)].ticks; }
+int LineView::snapFloor (double t, bool free) const { int s = free ? 1 : snapTicks(); return std::max (0, (int) std::floor (t / s) * s); }
+int LineView::snapRound (double t, bool free) const { int s = free ? 1 : snapTicks(); return std::max (0, (int) std::round (t / s) * s); }
+
+bool LineView::inKey (int p) const
 {
-    auto a = grid(); double len = viewLen > 0 ? viewLen : proc.currentLine()->ticks;
-    return viewT0 + (x - a.getX()) / a.getWidth() * len;
+    auto st = proc.scaleSteps(); int d = ((p - proc.key() % 12) % 12 + 12) % 12;
+    return std::find (st.begin(), st.end(), d) != st.end();
 }
 
-int LineView::tickAt (float x) const
+int LineView::fitPitch (int p) const
 {
-    auto ln = proc.currentLine();
-    return juce::jlimit (0, ln->ticks - 6, (int) std::floor (tickAtX (x) / 6.0) * 6);
+    p = juce::jlimit (kPMin, kPMax, p);
+    if (! inScale || inKey (p)) return p;
+    for (int d = 1; d < 6; ++d) { if (inKey (p - d)) return p - d; if (inKey (p + d)) return p + d; }
+    return p;
 }
 
-int LineView::noteAt (float y) const
+std::vector<PNote> LineView::notes() const
 {
-    auto a = grid();
-    return juce::jlimit (lo(), hi() - 1, lo() + (int) std::floor ((a.getBottom() - y) / a.getHeight() * (hi() - lo())));
+    auto ln = proc.currentLine(); std::vector<PNote> v;
+    for (int t = 0; t < ln->ticks; ++t)
+        if (int n = ln->notes[(size_t) t])
+            v.push_back ({ t, juce::jlimit (1, ln->ticks - t, std::max (1, (int) ln->holds[(size_t) t])), n, ln->vel (t), (ln->flags[(size_t) t] & 1) != 0, ln->muted (t) });
+    return v;
 }
 
-float LineView::rowY (int n) const
+/// Notes back into the line: one at a time (a later note cuts the one before it), each with its length, slide,
+/// mute and velocity. The old line goes on the undo stack first (snapshot()).
+void LineView::commit (std::vector<PNote> ns, const juce::String& message)
 {
-    auto a = grid(); float rowH = a.getHeight() / (float) (hi() - lo());
-    return a.getBottom() - (n - lo() + .5f) * rowH;
+    auto cur = proc.currentLine();
+    int ticks = cur->ticks;
+    std::stable_sort (ns.begin(), ns.end(), [] (const PNote& a, const PNote& b) { return a.start < b.start; });
+    std::vector<PNote> mono;
+    for (auto& n : ns)
+    {
+        if (n.start < 0 || n.start >= ticks) continue;
+        if (! mono.empty() && mono.back().start == n.start) { mono.back() = n; continue; }
+        mono.push_back (n);
+    }
+    auto l = std::make_shared<knokk::Line> (ticks);
+    for (size_t i = 0; i < mono.size(); ++i)
+    {
+        auto& n = mono[i];
+        int next = i + 1 < mono.size() ? mono[i + 1].start : ticks;
+        int len = juce::jlimit (1, std::max (1, next - n.start), n.len);
+        bool early = len < next - n.start || i + 1 == mono.size();
+        l->notes[(size_t) n.start] = (uint8_t) juce::jlimit (1, 127, n.pitch);
+        l->flags[(size_t) n.start] = (uint8_t) ((n.slide ? 1 : 0) | (early && len <= 255 ? 2 : 0) | (n.mute ? 4 : 0));
+        l->holds[(size_t) n.start] = (uint8_t) juce::jlimit (1, 255, len);
+        l->vels[(size_t) n.start] = (uint8_t) juce::jlimit (1, 127, n.vel);
+    }
+    proc.setLine (l);
+    proc.generated = false;
+    std::set<int> keep; for (int s : sel) if (s >= 0 && s < ticks && l->notes[(size_t) s]) keep.insert (s);
+    sel = keep;
+    if (message.isNotEmpty()) proc.statusText = message;
+    repaint();
+    if (auto* p = getParentComponent()) p->repaint();
+}
+
+void LineView::snapshot()
+{
+    undoS.push_back (std::make_shared<knokk::Line> (*proc.currentLine()));
+    if (undoS.size() > 100) undoS.erase (undoS.begin());
+    redoS.clear();
+}
+
+void LineView::undo()
+{
+    if (undoS.empty()) { proc.statusText = "Nothing to undo"; return; }
+    redoS.push_back (std::make_shared<knokk::Line> (*proc.currentLine()));
+    proc.setLine (undoS.back()); undoS.pop_back(); proc.generated = false; sel.clear();
+    proc.statusText = "Undone (" + juce::String ((int) undoS.size()) + " more)"; repaint();
+}
+
+void LineView::redo()
+{
+    if (redoS.empty()) { proc.statusText = "Nothing to redo"; return; }
+    undoS.push_back (std::make_shared<knokk::Line> (*proc.currentLine()));
+    proc.setLine (redoS.back()); redoS.pop_back(); proc.generated = false; sel.clear();
+    proc.statusText = "Redone"; repaint();
+}
+
+void LineView::clamp()
+{
+    int ticks = proc.currentLine()->ticks;
+    if (viewLen >= ticks) viewLen = 0;
+    viewT0 = juce::jlimit (0.0, std::max (0.0, ticks - vt()), viewT0);
+    int rows = (int) (grid().getHeight() / rowH);
+    topPitch = juce::jlimit (kPMin + rows - 1, kPMax, topPitch);
+}
+
+void LineView::fit()
+{
+    viewLen = 0; viewT0 = 0;
+    auto ns = notes();
+    if (! ns.empty())
+    {
+        int lo = 127, hi = 0; for (auto& n : ns) { lo = std::min (lo, n.pitch); hi = std::max (hi, n.pitch); }
+        int rows = (int) (grid().getHeight() / rowH);
+        topPitch = std::max (hi + 3, lo + rows - 3);
+    }
+    clamp(); repaint();
+}
+
+void LineView::zoom (double factor, float aroundX)
+{
+    int ticks = proc.currentLine()->ticks;
+    double at = tickAtX (aroundX), len = vt(), nl = juce::jlimit (24.0, (double) ticks, len * factor);
+    viewT0 = at - (at - viewT0) * nl / len;
+    viewLen = nl >= ticks ? 0 : nl;
+    clamp(); repaint();
+}
+
+int LineView::noteAt (const std::vector<PNote>& ns, juce::Point<float> p, bool& edge) const
+{
+    edge = false;
+    if (! grid().contains (p)) return -1;
+    int pitch = pitchAt (p.y);
+    for (int i = (int) ns.size() - 1; i >= 0; --i)
+    {
+        auto& n = ns[(size_t) i];
+        if (n.pitch != pitch) continue;
+        float x0 = tx (n.start), x1 = tx (n.start + n.len);
+        if (p.x >= x0 && p.x <= std::max (x0 + 3, x1)) { edge = p.x >= std::max (x0 + 2, x1 - 4); return i; }
+    }
+    return -1;
+}
+
+juce::String LineView::toolHint() const
+{
+    switch (tool)
+    {
+        case Draw:   return "CLICK DRAWS - DRAG MOVES - EDGE RESIZES - RIGHT-CLICK DELETES - SHIFT+DRAG COPIES";
+        case Paint:  return "DRAG TO PAINT - RIGHT-DRAG DELETES";
+        case Select: return "DRAG A BOX - CTRL ADDS - DRAG THE SELECTION TO MOVE IT";
+        case Slice:  return "DRAG DOWN THROUGH NOTES TO CUT THEM";
+        case Erase:  return "CLICK OR DRAG TO DELETE";
+        default:     return "CLICK OR DRAG TO MUTE";
+    }
+}
+
+juce::String LineView::info() const
+{
+    auto ns = notes(); bool edge;
+    int i = noteAt (ns, hoverPos, edge);
+    if (i >= 0)
+    {
+        auto& n = ns[(size_t) i];
+        return proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1) + face::DOT() + "BAR " + juce::String (n.start / knokk::TPB + 1) + "." + juce::String (n.start % knokk::TPB / knokk::BEAT + 1)
+               + face::DOT() + "LEN " + juce::String (n.len) + face::DOT() + "VEL " + juce::String (n.vel) + (n.slide ? face::DOT() + "SLIDE" : juce::String()) + (n.mute ? face::DOT() + "MUTED" : juce::String());
+    }
+    return juce::String ((int) ns.size()) + " NOTES" + (sel.empty() ? juce::String() : face::DOT() + juce::String ((int) sel.size()) + " SELECTED") + face::DOT() + toolHint();
 }
 
 void LineView::paint (juce::Graphics& g)
 {
+    using namespace face;
     g.addTransform (juce::AffineTransform::scale (k));
-    auto r = area();
-    fillRound (g, r, 6, A (mix (pal.ink, juce::Colours::black, .45), .95)); strokeRound (g, r.reduced (.5f), 6, pal.edge);
+    clamp();
     auto ln = proc.currentLine();
-    if (viewLen <= 0 || viewLen > ln->ticks) { viewLen = 0; viewT0 = 0; }
-    int bars = std::max (1, ln->ticks / knokk::TPB);
-    spaced (g, "PIANO ROLL", 7, true, pal.accent, r.getX() + 10, r.getY() + 6, .16f, 1);
-    spaced (g, U ("CLICK ADD/REMOVE \xc2\xb7 DRAG UP/DOWN: NOTE \xc2\xb7 DRAG THE END: LENGTH \xc2\xb7 RIGHT-CLICK: SLIDE \xc2\xb7 WHEEL: ZOOM \xc2\xb7 SHIFT+WHEEL: SCROLL"),
-            6.2f, false, pal.soft (.75), r.getRight() - 10, r.getY() + 6, .08f, -1);
-    auto a = grid();
-    float rowH = a.getHeight() / (float) (hi() - lo());
-    auto Y = [&] (int n) { return a.getBottom() - (n - lo()) * rowH; };
-    int key = proc.key();
-    for (int n = lo(); n < hi(); ++n)
+    auto ns = notes();
+    auto P = panel(), G = grid();
+    fillRound (g, P, 6, pal.ink); strokeRound (g, P.reduced (.5f), 6, pal.edge);
+    int rows = (int) (G.getHeight() / rowH) + 1, root = proc.key() % 12;
     {
-        bool black = isBlack (n);
-        auto row = R (a.getX() - 34, Y (n + 1), 32, rowH);
-        g.setColour (black ? hex (0x17181c) : hex (0xcfd0d4)); g.fillRect (row.reduced (0, .5f));
-        g.setColour (black ? hex (0x0b0c0f) : hex (0x111216)); g.fillRect (a.getX(), Y (n + 1), a.getWidth(), rowH - .5f);
-        if (n % 12 == 0 || n % 12 == key % 12)
-            spaced (g, juce::String (kFlats[n % 12]) + juce::String (n / 12 - 1 + kNameShift[proc.nameStyle]), std::min (8.f, rowH), true,
-                    black ? pal.text : hex (0x222228), row.getX() + 2, row.getY() + (rowH - std::min (8.f, rowH)) / 2 - 1, 0, 1);
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (G.toNearestInt());
+        // rows: black keys darker, the scale's notes lit, the home note marked
+        for (int n = topPitch; n > topPitch - rows && n >= kPMin; --n)
+        {
+            float y = py (n); bool black = isBlack (n);
+            double a = black ? .012 : .035;
+            if (keyRows) a = inKey (n) ? a + .035 : a * .35;
+            g.setColour (A (pal.text, a)); g.fillRect (G.getX(), y, G.getWidth(), rowH - .6f);
+            if (keyRows && inKey (n)) { g.setColour (A (pal.accent, ((n - root) % 12 + 12) % 12 == 0 ? .10 : .035)); g.fillRect (G.getX(), y, G.getWidth(), rowH - .6f); }
+            if (n % 12 == 0) { g.setColour (A (pal.text, .10)); g.fillRect (G.getX(), y + rowH - 1, G.getWidth(), .8f); }
+        }
+        // ghost chords: the chords the line is written over, beat by beat
+        if (ghost)
+        {
+            int kk = proc.key();
+            auto loop = proc.following && proc.hasHeard ? proc.heardLoop : knokk::stock (kk % 12, kk < 12, std::max (1, ln->ticks / knokk::TPB), (int) proc.params.getRawParameterValue ("genre")->load(), proc.shownBpm());
+            for (int h = 0; h < (int) loop.chords.size() && h * knokk::BEAT < ln->ticks; ++h)
+            {
+                auto& c = loop.chords[(size_t) h]; float x0 = tx (h * knokk::BEAT), x1 = tx ((h + 1) * knokk::BEAT);
+                if (x1 < G.getX() || x0 > G.getRight()) continue;
+                int third = (c.pc + (c.minor ? 3 : 4)) % 12, fifth = (c.pc + 7) % 12;
+                g.setColour (A (pal.accent2, .07));
+                for (int n = topPitch; n > topPitch - rows && n >= kPMin; --n) { int pc = n % 12; if (pc == c.pc || pc == third || pc == fifth) g.fillRect (x0, py (n) + 1, x1 - x0, rowH - 2.5f); }
+            }
+        }
+        // grid lines: the snap, beats, bars
+        int step = snapTicks(); while (tx (step) - tx (0) < 5) step *= 2;
+        for (int t = (int) (viewT0 / step) * step; t <= viewT0 + vt() + step; t += step)
+        { g.setColour (t % knokk::TPB == 0 ? A (pal.text, .20) : t % knokk::BEAT == 0 ? A (pal.text, .09) : A (pal.text, .04)); g.fillRect (tx (t), G.getY(), .8f, G.getHeight()); }
+        if (tx (ln->ticks) < G.getRight()) { g.setColour (A (juce::Colours::black, .35)); g.fillRect (tx (ln->ticks), G.getY(), G.getRight() - tx (ln->ticks), G.getHeight()); }
+        // slides: a dotted ramp into a sliding note from the one before
+        for (size_t i = 1; i < ns.size(); ++i)
+            if (ns[i].slide && ! ns[i].mute)
+            {
+                juce::Path sp; float x = tx (ns[i].start);
+                sp.startNewSubPath (std::max (tx (ns[i - 1].start), x - 14), py (ns[i - 1].pitch) + rowH / 2); sp.lineTo (x, py (ns[i].pitch) + rowH / 2);
+                float dl[] = { 1.5f, 2 }; juce::Path d; juce::PathStrokeType (1.4f).createDashedStroke (d, sp, dl, 2);
+                g.setColour (A (pal.accent, .7)); g.fillPath (d);
+            }
+        bool edge = false; int hover = drag == None ? noteAt (ns, hoverPos, edge) : -1;
+        for (size_t i = 0; i < ns.size(); ++i)
+        {
+            auto& n = ns[i];
+            float x = tx (n.start), w = std::max (2.5f, tx (n.start + n.len) - x - .8f), y = py (n.pitch) + .6f, h = rowH - 1.6f;
+            if (x > G.getRight() || x + w < G.getX() || y > G.getBottom() || y + h < G.getY()) continue;
+            R r (x, y, w, h); bool on = sel.count (n.start) > 0; float rad = std::min (2.5f, h / 3);
+            if (n.mute)
+            {
+                fillRound (g, r, rad, A (pal.dim, .18));
+                juce::Path rp; rp.addRoundedRectangle (r, rad); float dl[] = { 3, 2 }; juce::Path d; juce::PathStrokeType (1).createDashedStroke (d, rp, dl, 2);
+                g.setColour (A (pal.dim, .6)); g.fillPath (d);
+            }
+            else
+            {
+                fillRoundV (g, r, rad, mix (pal.accent, juce::Colours::white, on ? .38 : .14), mix (pal.accent, juce::Colours::black, .25));
+                fillRound (g, r, rad, A (juce::Colours::black, .45 * (1 - juce::jlimit (.05, 1.0, n.vel / 127.0))));   // velocity: how lit the note is
+                strokeRound (g, r, rad, on ? juce::Colours::white : (int) i == hover ? A (juce::Colours::white, .8) : mix (pal.accent, juce::Colours::black, .55), on ? 1.3f : 1.f);
+            }
+            if (n.slide && ! n.mute) { juce::Path tri; tri.addTriangle (x + 2, y + 1.5f, x + 2 + h * .55f, y + h / 2, x + 2, y + h - 1.5f); g.setColour (A (juce::Colours::white, .85)); g.fillPath (tri); }
+            float fs = std::min (8.f, rowH - 2.5f);
+            if (w > 22 && rowH >= 8)
+                spaced (g, proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1), fs, true, n.mute ? pal.dim : A (juce::Colours::black, .78), x + (n.slide ? h * .6f + 3 : 3), y + (h - fs) / 2 - 1, 0, 1);
+            if ((int) i == hover && edge) line (g, x + w - 2, y + 2, x + w - 2, y + h - 2, A (juce::Colours::white, .9), 1.5f);
+        }
+        if (drag == Rubber)
+        {
+            R rr (std::min (down.x, hoverPos.x), std::min (down.y, hoverPos.y), std::abs (hoverPos.x - down.x), std::abs (hoverPos.y - down.y));
+            g.setColour (A (pal.accent, .10)); g.fillRect (rr); g.setColour (A (pal.accent, .8)); g.drawRect (rr, 1);
+        }
+        if (drag == SliceD) { float sx = tx (snapRound (tickAtX (down.x), freeSnap)); line (g, sx, std::min (down.y, hoverPos.y) - 4, sx, std::max (down.y, hoverPos.y) + 4, juce::Colours::white, 1.4f); }
+        if (proc.isRunning() || proc.internalPlay.load()) { float px = tx (proc.playTick()); g.setColour (A (pal.text, .75)); g.fillRect (px, G.getY(), 1.2f, G.getHeight()); }
     }
-    juce::Graphics::ScopedSaveState ss (g);
-    g.reduceClipRegion (a.toNearestInt().expanded (0, 14));
-    double len = viewLen > 0 ? viewLen : ln->ticks;
-    if (a.getWidth() / len * 6 > 4)
-        for (int t = (int) (viewT0 / 6) * 6; t <= viewT0 + len; t += 6) { g.setColour (A (pal.text, t % 24 == 0 ? .06 : .025)); g.drawVerticalLine ((int) xOf (t), a.getY(), a.getBottom()); }
-    int every = 1; while (a.getWidth() / (len / knokk::TPB) * every < 26) every *= 2;
-    for (int b = 0; b <= bars; ++b)
+    // the keyboard
     {
-        float x = xOf (b * (double) knokk::TPB);
-        if (x < a.getX() - 1 || x > a.getRight() + 1) continue;
-        g.setColour (A (pal.text, b % every == 0 ? .12 : .05)); g.fillRect (x, a.getY(), .8f, a.getHeight() + 4);
-        if (b < bars && b % every == 0) spaced (g, juce::String (b + 1), 7, false, proc.barLocked (b) ? pal.accent : pal.soft (.75), x + 3, a.getBottom() + 2, 0, 1);
+        auto K = keysR();
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (K.toNearestInt());
+        for (int n = topPitch; n > topPitch - rows && n >= kPMin; --n)
+        {
+            float y = py (n); bool black = isBlack (n), hv = keysR().contains (hoverPos) && pitchAt (hoverPos.y) == n;
+            g.setColour (hv ? pal.accent : black ? hex (0x17181c) : hex (0xcfd0d4)); g.fillRect (K.getX(), y + .3f, black ? K.getWidth() * .7f : K.getWidth(), rowH - .6f);
+            float fs = std::min (7.f, rowH - 1.5f);
+            if (n % 12 == 0 || n % 12 == root) spaced (g, proc.noteSpelled (n) + juce::String (n / 12 - 1), fs, true, black ? pal.text : hex (0x222228), K.getX() + 2, y + (rowH - fs) / 2 - 1, 0, 1);
+        }
     }
-    if (ln->empty())
+    // the ruler with the bars
     {
-        spaced (g, U ("EMPTY \xc2\xb7 PRESS KNOKK, CLICK HERE TO DRAW STOPS, OR PLAY YOUR DAW"), 7.5f, false, pal.soft (.6), a.getCentreX(), a.getCentreY() - 5, .12f);
-        return;
+        auto Ru = ruler();
+        fillRound (g, Ru, 3, A (juce::Colours::black, .3));
+        int bars = std::max (1, ln->ticks / knokk::TPB), every = 1; while (tx (knokk::TPB * every) - tx (0) < 22) every *= 2;
+        for (int b = 0; b < bars; b += every)
+        {
+            float x = tx (b * knokk::TPB); if (x < Ru.getX() - 1 || x > Ru.getRight()) continue;
+            g.setColour (A (pal.text, .3)); g.fillRect (x, Ru.getY() + 6, .8f, Ru.getHeight() - 6);
+            spaced (g, juce::String (b + 1), 6.5f, true, proc.barLocked (b) ? pal.accent : pal.soft (.8), x + 2, Ru.getY() + 2, 0, 1);
+        }
+        if (proc.isRunning() || proc.internalPlay.load())
+        { float px = tx (proc.playTick()); juce::Path tri; tri.addTriangle (px - 4, Ru.getY(), px + 4, Ru.getY(), px, Ru.getY() + 6); g.setColour (pal.accent); g.fillPath (tri); }
     }
-    juce::Path slides;
-    int prev = -1;
-    for (int t = 0; t < ln->ticks; ++t)
+    // the velocity lane
     {
-        int n = ln->notes[(size_t) t]; if (n == 0) continue;
-        float x0 = xOf (t), x1 = xOf (std::min (ln->ticks, t + std::max (1, (int) ln->holds[(size_t) t]))) - 1;
-        auto box = R (x0, Y (n + 1) + 1, std::max (3.0f, x1 - x0), rowH - 2);
-        g.setColour (A (pal.accent, .85)); g.fillRoundedRectangle (box, 3);
-        g.setColour (mix (pal.accent, juce::Colours::white, .35)); g.drawRoundedRectangle (box, 3, 1);
-        if (box.getWidth() > 26 && rowH > 8)
-            spaced (g, juce::String (kFlats[n % 12]) + juce::String (n / 12 - 1 + kNameShift[proc.nameStyle]), std::min (8.f, rowH - 2), true, A (juce::Colours::black, .75), box.getX() + 3, box.getY() + (box.getHeight() - std::min (8.f, rowH - 2)) / 2 - 1, 0, 1);
-        if (prev >= 0 && (ln->flags[(size_t) t] & 1)) { slides.startNewSubPath (xOf (prev), rowY (ln->notes[(size_t) prev])); slides.lineTo (x0, rowY (n)); }
-        prev = t;
+        auto L = lane();
+        fillRound (g, L, 4, A (juce::Colours::black, .3)); strokeRound (g, L, 4, pal.edge);
+        spaced (g, "VEL", 6, true, pal.soft (.6), 8, L.getY() + 3, .08f, 1);
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (L.toNearestInt());
+        for (auto& n : ns)
+        {
+            float x = tx (n.start); if (x < L.getX() - 4 || x > L.getRight()) continue;
+            float h = (L.getHeight() - 6) * n.vel / 127.f;
+            auto c = n.mute ? A (pal.dim, .5) : sel.count (n.start) ? juce::Colours::white : pal.accent;
+            g.setColour (A (c, .5)); g.fillRect (x, L.getBottom() - 3 - h, 1.6f, h);
+            g.setColour (c); g.fillEllipse (x - 2.5f, L.getBottom() - 3 - h - 2.5f, 5, 5);
+        }
     }
-    float dl[] = { 2, 3 }; juce::Path dashed; juce::PathStrokeType (1.4f).createDashedStroke (dashed, slides, dl, 2);
-    g.setColour (A (juce::Colours::white, .8)); g.fillPath (dashed);
-    if (proc.isRunning() && proc.params.getRawParameterValue ("pattern")->load() > 0.5f)
+    // the scroll bar
     {
-        float px = xOf (proc.playTick());
-        g.setColour (A (pal.text, .7)); g.fillRect (px, a.getY() - 4, 1.f, a.getHeight() + 6);
+        auto S = scrollR(); fillRound (g, S, 3, A (pal.text, .06));
+        float a = (float) (viewT0 / ln->ticks), b = (float) ((viewT0 + vt()) / ln->ticks);
+        fillRound (g, R (S.getX() + a * S.getWidth(), S.getY(), std::max (12.f, (b - a) * S.getWidth()), S.getHeight()), 3, A (pal.accent, .55));
     }
 }
 
 void LineView::mouseMove (const juce::MouseEvent& e)
 {
-    auto pos = e.position / k;
-    auto ln = proc.currentLine(); bool nearEnd = false;
-    for (int t = 0; t < ln->ticks && ! nearEnd; ++t)
-        if (int n = ln->notes[(size_t) t])
-        {
-            float x1 = xOf (std::min (ln->ticks, t + std::max (1, (int) ln->holds[(size_t) t])));
-            nearEnd = std::abs (pos.x - x1) < 4 && std::abs (pos.y - rowY (n)) < 5;
-        }
-    setMouseCursor (nearEnd ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    hoverPos = pos (e);
+    bool edge = false; int i = noteAt (notes(), hoverPos, edge);
+    setMouseCursor (i >= 0 && edge && tool == Draw ? juce::MouseCursor::LeftRightResizeCursor
+                  : tool == Erase || tool == Slice ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor);
+    repaint();
+    if (onHover) onHover();   // the info line under the roll
 }
 
 void LineView::mouseDown (const juce::MouseEvent& e)
 {
-    auto pos = e.position / k;
-    auto ln = std::make_shared<knokk::Line> (*proc.currentLine());
-    moved = addedNow = false; dragTick = -1; mode = 0;
-    for (int t = 0; t < ln->ticks; ++t)
-        if (int n = ln->notes[(size_t) t])
-        {
-            float x1 = xOf (std::min (ln->ticks, t + std::max (1, (int) ln->holds[(size_t) t])));
-            if (std::abs (pos.x - x1) < 4 && std::abs (pos.y - rowY (n)) < 5) { dragTick = t; mode = 1; return; }
-        }
-    if (! grid().contains (pos)) return;
-    int t = tickAt (pos.x);
-    int hitT = -1; for (int q = t; q < t + 6 && q < ln->ticks; ++q) if (ln->notes[(size_t) q]) { hitT = q; break; }
-    if (e.mods.isPopupMenu())
+    grabKeyboardFocus();
+    down = hoverPos = pos (e); drag = None; changed = false; freeSnap = e.mods.isAltDown();
+    auto ns = notes(); before = ns;
+    bool right = e.mods.isPopupMenu();
+    if (keysR().contains (down)) { audition (juce::jlimit (kPMin, kPMax, pitchAt (down.y))); return; }
+    if (scrollR().contains (down)) { drag = Scroll; mouseDrag (e); return; }
+    if (lane().contains (down)) { drag = Lane; snapshot(); mouseDrag (e); return; }
+    if (ruler().contains (down)) { if (e.getNumberOfClicks() > 1) fit(); return; }
+    if (! grid().contains (down)) return;
+    downTick = (int) tickAtX (down.x); downPitch = pitchAt (down.y); pasteAt = snapFloor (downTick, freeSnap);
+    bool edge = false; int hit = noteAt (ns, down, edge);
+    if (e.mods.isCtrlDown() || tool == Select)
     {
-        if (hitT >= 0) { ln->flags[(size_t) hitT] ^= 1; proc.setLine (ln); proc.statusText = (ln->flags[(size_t) hitT] & 1) ? "That stop slides in now" : "That stop no longer slides"; }
-        repaint(); return;
+        if (tool == Select && hit >= 0 && sel.count (ns[(size_t) hit].start) && ! e.mods.isCtrlDown()) { snapshot(); drag = Move; anchor = ns[(size_t) hit].start; return; }
+        if (! e.mods.isCtrlDown() && ! e.mods.isShiftDown()) sel.clear();
+        drag = Rubber; repaint(); return;
     }
-    if (hitT < 0)
+    switch (tool)
     {
-        int n = noteAt (pos.y);
-        ln->notes[(size_t) t] = (uint8_t) n; ln->flags[(size_t) t] = 0;
-        proc.setLine (ln); proc.audition (n);
-        hitT = t; addedNow = true; proc.generated = false;
-        proc.statusText = "Added a stop at bar " + juce::String (t / knokk::TPB + 1);
+        case Draw:
+            if (hit >= 0)
+            {
+                auto n = ns[(size_t) hit];
+                if (right)
+                {
+                    snapshot();
+                    if (sel.count (n.start)) { std::vector<PNote> keep; for (auto& m : ns) if (! sel.count (m.start)) keep.push_back (m); sel.clear(); commit (keep, "Deleted the selected notes"); }
+                    else { ns.erase (ns.begin() + hit); commit (ns, "Deleted a note"); }
+                    return;
+                }
+                if (! sel.count (n.start)) { sel.clear(); sel.insert (n.start); }
+                snapshot();
+                if (edge) { drag = Resize; anchor = n.start; return; }
+                drag = Move; anchor = n.start; audition (n.pitch); lastLen = n.len; return;
+            }
+            if (right) return;
+            {
+                snapshot();
+                PNote n; n.start = snapFloor (downTick, freeSnap); n.len = lastLen; n.pitch = fitPitch (downPitch); n.vel = 100;
+                ns.push_back (n); sel.clear(); sel.insert (n.start);
+                commit (ns, "Added " + proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1));
+                before = notes(); drag = Move; anchor = n.start; changed = true; audition (n.pitch);
+            }
+            return;
+        case Paint: snapshot(); drag = PaintD; lastPaint = -1; muteTo = right; mouseDrag (e); return;
+        case Slice: snapshot(); drag = SliceD; return;
+        case Erase: snapshot(); drag = EraseD; mouseDrag (e); return;
+        case Mute: snapshot(); drag = MuteD; muteTo = hit >= 0 ? ! ns[(size_t) hit].mute : true; mouseDrag (e); return;
+        default: return;
     }
-    dragTick = hitT; dragStartNote = ln->notes[(size_t) hitT]; dragY0 = pos.y;
-    repaint();
 }
 
 void LineView::mouseDrag (const juce::MouseEvent& e)
 {
-    auto pos = e.position / k;
-    if (dragTick < 0) return;
-    auto cur = proc.currentLine();
-    if (dragTick >= cur->ticks) return;
-    if (mode == 1)
+    hoverPos = pos (e);
+    int ticks = proc.currentLine()->ticks;
+    switch (drag)
     {
-        int len = juce::jlimit (3, 255, (int) std::round ((tickAtX (pos.x) - dragTick) / 3) * 3);
-        auto ln = std::make_shared<knokk::Line> (*cur);
-        ln->flags[(size_t) dragTick] |= 2; ln->holds[(size_t) dragTick] = (uint8_t) len; proc.setLine (ln); moved = true; proc.generated = false;
-        proc.statusText = "Length " + juce::String (len / 6.0, 1) + " sixteenths";
-        repaint(); return;
+        case Move:
+        {
+            int dt = snapRound (tickAtX (hoverPos.x), freeSnap) - snapRound (downTick, freeSnap), dp = pitchAt (hoverPos.y) - downPitch;
+            std::vector<PNote> out; std::set<int> moved;
+            bool copy = e.mods.isShiftDown() && tool == Draw;   // FL: shift+drag leaves the originals and moves copies
+            for (auto& n : before)
+            {
+                if (! sel.count (n.start) && n.start != anchor) { out.push_back (n); continue; }
+                if (copy) out.push_back (n);
+                PNote m = n; m.start = juce::jlimit (0, ticks - 1, n.start + dt); m.pitch = fitPitch (n.pitch + dp);
+                out.push_back (m); moved.insert (m.start);
+            }
+            auto oldSel = sel;
+            sel = moved; commit (out, {});
+            sel = moved; changed = true;
+            for (auto& n : before) if (n.start == anchor) { int p = fitPitch (n.pitch + dp); if (p != lastPaint) { audition (p); lastPaint = p; } }
+            juce::ignoreUnused (oldSel);
+            proc.statusText = (copy ? "Copy " : "Move ") + juce::String (dt >= 0 ? "+" : "") + juce::String (dt) + " ticks, " + (dp >= 0 ? "+" : "") + juce::String (dp) + " semitones";
+            return;
+        }
+        case Resize:
+        {
+            int end = std::max (1, snapRound (tickAtX (hoverPos.x), freeSnap));
+            int ref = 0; for (auto& n : before) if (n.start == anchor) ref = end - n.start - n.len;
+            std::vector<PNote> out;
+            for (auto& n : before) { PNote m = n; if (sel.count (n.start)) m.len = juce::jlimit (1, ticks - n.start, n.len + ref); out.push_back (m); if (n.start == anchor) lastLen = m.len; }
+            commit (out, "Length " + juce::String (lastLen) + " ticks"); changed = true; return;
+        }
+        case PaintD:
+        {
+            int t = snapFloor (tickAtX (hoverPos.x), freeSnap); if (t == lastPaint || t < 0 || t >= ticks) return;
+            lastPaint = t; auto ns = notes();
+            if (muteTo) ns.erase (std::remove_if (ns.begin(), ns.end(), [&] (const PNote& n) { return t >= n.start && t < n.start + n.len; }), ns.end());
+            else
+            {
+                bool taken = false; for (auto& n : ns) if (t >= n.start && t < n.start + n.len) taken = true;
+                if (! taken) { PNote n; n.start = t; n.len = std::max (1, std::min (lastLen, snapTicks())); n.pitch = fitPitch (pitchAt (hoverPos.y)); ns.push_back (n); audition (n.pitch); }
+            }
+            commit (ns, muteTo ? "Painting notes out" : "Painting notes"); changed = true; return;
+        }
+        case EraseD:
+        {
+            auto ns = notes(); bool edge; int hit = noteAt (ns, hoverPos, edge);
+            if (hit >= 0) { ns.erase (ns.begin() + hit); commit (ns, "Erased a note"); changed = true; }
+            return;
+        }
+        case MuteD:
+        {
+            auto ns = notes(); bool edge; int hit = noteAt (ns, hoverPos, edge);
+            if (hit >= 0 && ns[(size_t) hit].mute != muteTo) { ns[(size_t) hit].mute = muteTo; commit (ns, muteTo ? "Muted a note" : "Unmuted a note"); changed = true; }
+            return;
+        }
+        case Lane:
+        {
+            auto L = lane(); int t = (int) tickAtX (hoverPos.x); auto ns = notes();
+            int vel = juce::jlimit (1, 127, (int) std::round ((L.getBottom() - 3 - hoverPos.y) / (L.getHeight() - 6) * 127));
+            int best = -1; double bd = 1e9;
+            for (size_t i = 0; i < ns.size(); ++i) { double d = std::abs (ns[i].start - t); if (t >= ns[i].start && t < ns[i].start + ns[i].len) d = 0; if (d < bd) { bd = d; best = (int) i; } }
+            if (best >= 0 && bd < snapTicks() * 2 + 6)
+            {
+                bool all = sel.count (ns[(size_t) best].start) > 0;
+                for (auto& n : ns) if (all ? sel.count (n.start) > 0 : n.start == ns[(size_t) best].start) n.vel = vel;
+                commit (ns, "Velocity " + juce::String (vel)); changed = true;
+            }
+            return;
+        }
+        case Scroll: { auto S = scrollR(); viewT0 = (hoverPos.x - S.getX()) / S.getWidth() * ticks - vt() / 2; clamp(); repaint(); return; }
+        case Rubber: case SliceD: repaint(); return;
+        default: return;
     }
-    int n = juce::jlimit (lo(), hi() - 1, dragStartNote + (int) std::round ((dragY0 - pos.y) / grid().getHeight() * (hi() - lo())));
-    if (cur->notes[(size_t) dragTick] == n) return;
-    auto ln = std::make_shared<knokk::Line> (*cur);
-    ln->notes[(size_t) dragTick] = (uint8_t) n; proc.setLine (ln); moved = true; proc.generated = false;
-    repaint();
 }
 
 void LineView::mouseUp (const juce::MouseEvent&)
 {
-    if (dragTick >= 0 && mode == 0 && ! moved && ! addedNow)
+    auto ns = notes();
+    if (drag == Rubber)
     {
-        auto ln = std::make_shared<knokk::Line> (*proc.currentLine());
-        if (dragTick < ln->ticks) { ln->notes[(size_t) dragTick] = 0; ln->flags[(size_t) dragTick] = 0; proc.setLine (ln); proc.generated = false; proc.statusText = "Removed a stop"; }
+        float x0 = std::min (down.x, hoverPos.x), x1 = std::max (down.x, hoverPos.x), y0 = std::min (down.y, hoverPos.y), y1 = std::max (down.y, hoverPos.y);
+        for (auto& n : ns)
+        {
+            float nx0 = tx (n.start), nx1 = tx (n.start + n.len), ny = py (n.pitch) + rowH / 2;
+            if (nx1 >= x0 && nx0 <= x1 && ny >= y0 && ny <= y1) sel.insert (n.start);
+        }
+        proc.statusText = juce::String ((int) sel.size()) + " notes selected";
     }
-    else if (moved && mode == 0) proc.audition (proc.currentLine()->notes[(size_t) dragTick]);
-    dragTick = -1; mode = 0; repaint();
+    else if (drag == SliceD)
+    {
+        int cut = snapRound (tickAtX (down.x), freeSnap); int p0 = pitchAt (std::min (down.y, hoverPos.y)), p1 = pitchAt (std::max (down.y, hoverPos.y));
+        std::vector<PNote> out; int cuts = 0;
+        for (auto& n : ns)
+        {
+            if (cut > n.start && cut < n.start + n.len && n.pitch <= p0 && n.pitch >= p1)
+            { PNote a = n, b = n; a.len = cut - n.start; b.start = cut; b.len = n.start + n.len - cut; b.slide = false; out.push_back (a); out.push_back (b); ++cuts; }
+            else out.push_back (n);
+        }
+        if (cuts > 0) commit (out, "Sliced " + juce::String (cuts) + (cuts == 1 ? " note" : " notes"));
+        else if (! undoS.empty()) undoS.pop_back();
+    }
+    else if (drag != None && drag != Scroll && ! changed && ! undoS.empty()) undoS.pop_back();   // nothing changed: no undo step
+    drag = None; lastPaint = -1; repaint();
+    if (auto* p = getParentComponent()) p->repaint();
 }
 
 void LineView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    auto pos = e.position / k;
-    auto ln = proc.currentLine();
-    double len = viewLen > 0 ? viewLen : ln->ticks;
-    if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
+    auto p = pos (e); float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
+    if (e.mods.isCtrlDown()) zoom (d > 0 ? .8 : 1.25, p.x);                                       // FL: Ctrl+wheel zooms
+    else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY)) { viewT0 -= d * vt() * .5; clamp(); repaint(); }
+    else if (e.mods.isAltDown())                                                                    // Alt+wheel: the velocity under the mouse
     {
-        double d = (std::abs (w.deltaX) > 0 ? -w.deltaX : -w.deltaY) * len * 0.5;
-        viewT0 = juce::jlimit (0.0, std::max (0.0, ln->ticks - len), viewT0 + d);
+        auto ns = notes(); bool edge; int i = noteAt (ns, p, edge);
+        if (i >= 0) { snapshot(); ns[(size_t) i].vel = juce::jlimit (1, 127, ns[(size_t) i].vel + (d > 0 ? 5 : -5)); commit (ns, "Velocity " + juce::String (ns[(size_t) i].vel)); }
+    }
+    else { topPitch += d > 0 ? 2 : -2; clamp(); repaint(); }
+}
+
+bool LineView::keyPressed (const juce::KeyPress& kp)
+{
+    auto m = kp.getModifiers(); int code = kp.getKeyCode();
+    auto ch = juce::CharacterFunctions::toUpperCase (kp.getTextCharacter());
+    bool ctrl = m.isCommandDown() || m.isCtrlDown();
+    auto is = [&] (char c) { return code == c || code == c + 32 || ch == (juce::juce_wchar) c; };
+    if (ctrl)
+    {
+        if (is ('Z')) { if (m.isShiftDown()) redo(); else undo(); if (auto* p = getParentComponent()) p->repaint(); return true; }
+        if (is ('Y')) { redo(); if (auto* p = getParentComponent()) p->repaint(); return true; }
+        if (is ('A')) { op ("selall"); return true; }
+        if (is ('C')) { op ("copy"); return true; }
+        if (is ('X')) { op ("cut"); return true; }
+        if (is ('V')) { op ("paste"); return true; }
+        if (is ('B')) { op ("dup"); return true; }
+        if (is ('Q')) { op ("quantize"); return true; }
+        if (is ('L')) { op ("legato"); return true; }
+        if (is ('G')) { op ("glue"); return true; }
+        if (is ('U')) { op ("chop"); return true; }
+        if (is ('D')) { op ("deselect"); return true; }
+        return false;
+    }
+    if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) { op ("delete"); return true; }
+    if (code == juce::KeyPress::upKey) { op (m.isShiftDown() ? "octup" : "up"); return true; }
+    if (code == juce::KeyPress::downKey) { op (m.isShiftDown() ? "octdown" : "down"); return true; }
+    if (code == juce::KeyPress::leftKey) { op ("left"); return true; }
+    if (code == juce::KeyPress::rightKey) { op ("right"); return true; }
+    const char keys[] = { 'P', 'B', 'E', 'C', 'D', 'T' };   // FL: P draw, B paint, E select, C slice, D delete, T mute
+    for (int i = 0; i < 6; ++i)
+        if (ch == (juce::juce_wchar) keys[i])
+        { tool = (Tool) i; proc.statusText = juce::String (toolName (i)) + ": " + toolHint(); repaint(); if (auto* p = getParentComponent()) p->repaint(); return true; }
+    if (ch == 'S') { op ("slide"); return true; }
+    if (ch == 'M') { op ("mute"); return true; }
+    return false;
+}
+
+/// The edit tools, on the selected notes (or every note when none is selected), as in FL Studio's piano roll.
+void LineView::op (const juce::String& id)
+{
+    auto ln = proc.currentLine(); int ticks = ln->ticks, snap = std::max (1, snapTicks());
+    auto ns = notes();
+    bool any = ! sel.empty();
+    auto tg = [&] (const PNote& n) { return ! any || sel.count (n.start) > 0; };
+    auto& rnd = juce::Random::getSystemRandom();
+    juce::String msg;
+    if (id == "copy") { clip.clear(); for (auto& n : ns) if (tg (n)) clip.push_back (n); proc.statusText = "Copied " + juce::String ((int) clip.size()) + " notes"; return; }
+    if (id == "selall") { selectAll(); proc.statusText = "All notes selected"; if (auto* p = getParentComponent()) p->repaint(); return; }
+    if (id == "deselect") { sel.clear(); repaint(); return; }
+    if (id == "paste" && clip.empty()) { proc.statusText = "Nothing copied yet: select notes and press Ctrl+C"; return; }
+    snapshot();
+    std::vector<PNote> out;
+    std::set<int> newSel;
+    if (id == "cut" || id == "delete")
+    {
+        if (id == "cut") { clip.clear(); for (auto& n : ns) if (tg (n)) clip.push_back (n); }
+        if (! any && id == "delete") { undoS.pop_back(); proc.statusText = "Select notes first (Ctrl+A selects all)"; return; }
+        for (auto& n : ns) if (! tg (n)) out.push_back (n);
+        msg = id == "cut" ? "Cut " + juce::String ((int) clip.size()) + " notes" : "Deleted the selected notes";
+    }
+    else if (id == "paste")
+    {
+        int first = clip.front().start; for (auto& n : clip) first = std::min (first, n.start);
+        int at = pasteAt;
+        if (any) { int e2 = 0; for (auto& n : ns) if (sel.count (n.start)) e2 = std::max (e2, n.start + n.len); at = snapRound (e2, false); }
+        out = ns;
+        for (auto n : clip) { n.start = n.start - first + at; if (n.start < ticks) { out.push_back (n); newSel.insert (n.start); } }
+        msg = "Pasted " + juce::String ((int) clip.size()) + " notes at bar " + juce::String (at / knokk::TPB + 1);
+    }
+    else if (id == "dup")
+    {
+        int s0 = ticks, e0 = 0; for (auto& n : ns) if (tg (n)) { s0 = std::min (s0, n.start); e0 = std::max (e0, n.start + n.len); }
+        int span = std::max (snap, (int) std::ceil ((e0 - s0) / (double) knokk::BEAT) * knokk::BEAT);
+        out = ns;
+        for (auto& n : ns) if (tg (n)) { PNote m = n; m.start += span; if (m.start < ticks) { out.push_back (m); newSel.insert (m.start); } }
+        msg = "Duplicated after itself (Ctrl+B again repeats it)";
+    }
+    else if (id == "glue" || id == "legato" || id == "fliph" || id == "flipv" || id == "clear")
+    {
+        out = ns;
+        if (id == "glue")
+        {
+            std::vector<PNote> g2;
+            for (auto& n : out) { if (! g2.empty() && tg (n) && tg (g2.back()) && g2.back().pitch == n.pitch && g2.back().start + g2.back().len >= n.start - 1) { g2.back().len = n.start + n.len - g2.back().start; continue; } g2.push_back (n); }
+            out = g2; msg = "Glued touching notes of the same pitch";
+        }
+        else if (id == "legato") { for (size_t i = 0; i < out.size(); ++i) if (tg (out[i])) out[i].len = (i + 1 < out.size() ? out[i + 1].start : ticks) - out[i].start; msg = "Legato: every note held to the next"; }
+        else if (id == "clear") { out.clear(); msg = "Cleared the roll (UNDO brings it back)"; }
+        else
+        {
+            int s0 = ticks, e0 = 0, lo = 127, hi = 0;
+            for (auto& n : out) if (tg (n)) { s0 = std::min (s0, n.start); e0 = std::max (e0, n.start + n.len); lo = std::min (lo, n.pitch); hi = std::max (hi, n.pitch); }
+            for (auto& n : out) if (tg (n)) { if (id == "fliph") n.start = s0 + (e0 - (n.start + n.len)); else n.pitch = fitPitch (lo + hi - n.pitch); if (any) newSel.insert (n.start); }
+            msg = id == "fliph" ? "Flipped in time" : "Flipped upside down";
+        }
     }
     else
     {
-        double at = tickAtX (pos.x), nl = juce::jlimit (24.0, (double) ln->ticks, len * (w.deltaY > 0 ? 0.8 : 1.25));
-        viewT0 = juce::jlimit (0.0, std::max (0.0, ln->ticks - nl), at - (at - viewT0) * nl / len);
-        viewLen = nl >= ln->ticks ? 0 : nl;
+        for (auto& n0 : ns)
+        {
+            PNote n = n0;
+            if (! tg (n)) { out.push_back (n); continue; }
+            if (id == "chop" || id == "arp")
+            {
+                const int steps[] = { 0, 12, 7, 12 }; int k2 = 0;
+                for (int t = n.start; t < n.start + n.len; t += snap, ++k2)
+                {
+                    PNote c = n; c.start = t; c.len = std::min (snap, n.start + n.len - t); c.slide = t == n.start && n.slide;
+                    if (id == "arp") c.pitch = juce::jlimit (kPMin, kPMax, n.pitch + steps[k2 % 4]);
+                    out.push_back (c); if (any) newSel.insert (c.start);
+                }
+                msg = id == "chop" ? "Chopped into " + juce::String (snapName (snapIndex)) + " notes" : juce::String ("Arpeggiated: root, octave, fifth, octave");
+                continue;
+            }
+            if (id == "quantize") { n.start = std::min (ticks - 1, (int) std::round (n.start / (double) snap) * snap); n.len = std::max (snap, (int) std::round (n.len / (double) snap) * snap); msg = "Quantized to " + juce::String (snapName (snapIndex)); }
+            else if (id == "half") { n.len = std::max (1, n.len / 2); msg = "Halved the lengths"; }
+            else if (id == "double") { n.len = std::min (ticks - n.start, n.len * 2); msg = "Doubled the lengths"; }
+            else if (id == "up" || id == "down" || id == "octup" || id == "octdown") { n.pitch = juce::jlimit (kPMin, kPMax, n.pitch + (id == "up" ? 1 : id == "down" ? -1 : id == "octup" ? 12 : -12)); msg = "Transposed to " + proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1); }
+            else if (id == "left" || id == "right") { n.start = juce::jlimit (0, ticks - 1, n.start + (id == "left" ? -snap : snap)); msg = "Nudged by " + juce::String (snapName (snapIndex)); }
+            else if (id == "slide") { n.slide = ! n.slide; msg = n.slide ? "Slides in" : "No slide"; }
+            else if (id == "mute") { n.mute = ! n.mute; msg = n.mute ? "Muted" : "Unmuted"; }
+            else if (id == "humanize") { n.vel = juce::jlimit (30, 127, n.vel + rnd.nextInt (31) - 15); if (n.len > 3) n.len = std::max (1, n.len + rnd.nextInt (5) - 2); msg = "Humanized velocity and length"; }
+            else if (id == "random") { n.pitch = fitPitch (n.pitch + rnd.nextInt (11) - 5); msg = "Randomized the notes (in the scale, same rhythm)"; }
+            else if (id == "toscale") { bool was = inScale; inScale = true; n.pitch = fitPitch (n.pitch); inScale = was; msg = "Fitted to " + proc.keyLabel (proc.key()); }
+            out.push_back (n);
+            if (any) newSel.insert (n.start);
+        }
     }
+    sel = newSel;
+    commit (out, msg);
+    sel = newSel;
+    if (id == "up" || id == "down" || id == "octup" || id == "octdown") for (auto& n : out) if (! any || newSel.count (n.start)) { audition (n.pitch); break; }
     repaint();
 }
 
@@ -231,6 +659,7 @@ void LineView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheel
 KnokkinEditor::KnokkinEditor (KnokkinProcessor& p) : AudioProcessorEditor (&p), proc (p), rollView (p)
 {
     addChildComponent (rollView);
+    rollView.onHover = [this] { repaint (juce::Rectangle<float> (ox + 200 * sc, oy + 434 * sc, 540 * sc, 24 * sc).toNearestInt()); };
     setWantsKeyboardFocus (true);
     shownTheme = proc.theme();
     T = paletteFor (pluginThemes()[(size_t) shownTheme]);
@@ -292,7 +721,7 @@ void KnokkinEditor::resized()
 {
     sc = std::min (getWidth() / W, getHeight() / H);
     ox = (getWidth() - W * sc) / 2; oy = (getHeight() - H * sc) / 2;
-    R rr (34, 100, 692, 318);
+    R rr (24, 112, 712, 320);   // the roll's panel, as on the desktop
     rollView.k = sc;
     rollView.setBounds (juce::Rectangle<float> (ox + rr.getX() * sc, oy + rr.getY() * sc, rr.getWidth() * sc, rr.getHeight() * sc).toNearestInt());
     heroKey = {};
@@ -1401,18 +1830,46 @@ void KnokkinEditor::drawNeural (juce::Graphics& g)
     if (proc.statusText.isNotEmpty()) spaced (g, fit (proc.statusText, 7.5f, false, 668), 7.5f, false, T.soft (.85), 46, 428, 0, 1);
 }
 
+/// EDIT ROLL's toolbars, as on the desktop's piano roll: the tools, SNAP, UNDO / REDO / DONE on top, the edit
+/// tools under them, and zoom, view options, DRAG MIDI and what's under the mouse at the bottom.
 void KnokkinEditor::drawRollPage (juce::Graphics& g)
 {
-    drawBackdrop (g);
-    drawPanel (g, R (24, 66, 712, 388));
-    spaced (g, "EDIT ROLL", 16, true, T.text, 46, 76, .14f, 1);
-    spaced (g, keyName (proc.key()).toUpperCase() + DOT() + juce::String (proc.bars()) + " BARS" + DOT() + juce::String ((int) std::round (proc.shownBpm())) + " BPM" + DOT() + "ESC BACK", 7.5f, false, T.soft (.8), 714, 84, .08f, -1);
-    chip (g, "roll:knokk", R (34, 426, 90, 22), "KNOKK", false, false, 8);
-    chip (g, "roll:clear", R (130, 426, 90, 22), "CLEAR", false, false, 8);
-    chip (g, "roll:zoom", R (226, 426, 90, 22), "WHOLE LINE", false, false, 8);
-    chip (g, "roll:midi", R (322, 426, 110, 22), "DRAG MIDI", false, false, 8);
-    chip (g, "roll:back", R (636, 426, 90, 22), "BACK", false, false, 8);
-    if (proc.statusText.isNotEmpty()) spaced (g, fit (proc.statusText, 7.5f, false, 190), 7.5f, false, T.soft (.85), 440, 432, 0, 1);
+    auto& rv = rollView;
+    float x = 24;
+    auto wd = [] (const juce::String& s, float em, float pad) { return spacedWidth (s, em, true, .06f) + pad; };
+    for (int t = 0; t < 6; ++t)
+    {
+        juce::String label = LineView::toolName (t); float w = wd (label, 7.2f, 14);
+        chip (g, "pr:tool:" + juce::String (t), R (x, 66, w, 20), label, (int) rv.tool == t, false, 7.2f); x += w + 3;
+    }
+    x += 8;
+    juce::String sn = "SNAP" + DOT() + LineView::snapName (rv.snapIndex); float sw = wd (sn, 7.2f, 14);
+    chip (g, "pr:snap", R (x, 66, sw, 20), sn, false, false, 7.2f); x += sw + 3;
+    juce::String sc2 = "SCALE" + DOT() + keyName (proc.key()).toUpperCase(); float scw = wd (sc2, 7.2f, 14);
+    chip (g, "pr:scale", R (x, 66, scw, 20), sc2, rv.inScale, false, 7.2f);
+    float right = 736;
+    for (auto [id, label] : { std::pair { "pr:done", "DONE" }, { "pr:redo", "REDO" }, { "pr:undo", "UNDO" } })
+    { float w = wd (label, 7.2f, 14); right -= w; chip (g, id, R (right, 66, w, 20), label, juce::String (id) == "pr:done", true, 7.2f); right -= 3; }
+    x = 24;
+    std::pair<const char*, juce::String> ops[] = { { "quantize", "QUANTIZE" }, { "chop", "CHOP" }, { "glue", "GLUE" }, { "legato", "LEGATO" }, { "arp", "ARP" },
+        { "fliph", U ("FLIP \xe2\x86\x94") }, { "flipv", U ("FLIP \xe2\x86\x95") }, { "humanize", "HUMANIZE" }, { "random", "RANDOM" }, { "toscale", "TO SCALE" },
+        { "dup", "DUPLICATE" }, { "slide", "SLIDE" }, { "half", U ("\xc2\xbd LEN") }, { "double", U ("2\xc3\x97 LEN") }, { "copy", "COPY" }, { "paste", "PASTE" },
+        { "clear", "CLEAR" }, { "knokk", "KNOKK" } };
+    for (auto& [id, label] : ops)
+    {
+        float w = wd (label, 6.2f, 9);
+        if (x + w > 737) break;
+        chip (g, "pr:op:" + juce::String (id), R (x, 90, w, 17), label, false, false, 6.2f); x += w + 2.5f;
+    }
+    x = 26;
+    chip (g, "pr:zoomout", R (x, 437, 22, 18), U ("\xe2\x88\x92"), false, false, 9); x += 25;
+    chip (g, "pr:zoomin", R (x, 437, 22, 18), "+", false, false, 9); x += 25;
+    chip (g, "pr:fit", R (x, 437, 34, 18), "FIT", false, false, 6.8f); x += 37;
+    chip (g, "pr:rows", R (x, 437, 60, 18), "KEY ROWS", rv.keyRows, false, 6.8f); x += 63;
+    chip (g, "pr:ghost", R (x, 437, 58, 18), "CHORDS", rv.ghost, false, 6.8f); x += 61;
+    chip (g, "pr:lock", R (x, 437, 64, 18), "IN SCALE", rv.inScale, false, 6.8f); x += 67;
+    chip (g, "roll:midi", R (x, 437, 66, 18), "DRAG MIDI", false, false, 6.8f); x += 70;
+    spaced (g, fit (rv.info(), 6.8f, false, 734 - x), 6.8f, false, T.soft (.85), 734, 441.5f, .03f, -1);
 }
 
 // ---------------------------------------------------------------------------------------------- mouse and keys
@@ -1650,7 +2107,7 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         proc.body = ((proc.body < 0 ? bodyIndex() : proc.body) + (right ? n - 1 : 1)) % n;
         proc.statusText = "Body: " + carBodies()[(size_t) proc.body].name + DOT() + carBodies()[(size_t) proc.body].about;
     }
-    else if (id == "editroll") { setPage (roll); proc.statusText = "Piano roll: click to add or remove, drag to move, drag the end to stretch, right-click to slide"; }
+    else if (id == "editroll") { setPage (roll); rollView.fit(); rollView.grabKeyboardFocus(); proc.statusText = "Piano roll - P draw, B paint, E select, C slice, D delete, T mute - Ctrl+Z undo"; }
     else if (id == "follow")
     {
         if (proc.nnBusy.load()) proc.statusText = "Knokk Finder is still finding the bass line...";
@@ -1659,9 +2116,23 @@ void KnokkinEditor::click (const juce::String& id, bool right)
     }
     else if (id == "deckrandom") proc.randomDeck();
     else if (id == "decklock") { proc.deckLock = ! proc.deckLock; proc.statusText = proc.deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; }
-    else if (id == "roll:clear") { proc.clearLine(); rollView.repaint(); }
-    else if (id == "roll:zoom") { rollView.viewLen = 0; rollView.viewT0 = 0; rollView.repaint(); }
-    else if (id == "roll:back") setPage (front);
+    else if (id.startsWith ("pr:"))
+    {
+        auto& rv = rollView; auto c = id.substring (3);
+        if (c.startsWith ("tool:")) { rv.tool = (LineView::Tool) c.substring (5).getIntValue(); proc.statusText = juce::String (LineView::toolName ((int) rv.tool)) + ": " + rv.toolHint(); }
+        else if (c.startsWith ("op:")) { auto o = c.substring (3); if (o == "knokk") { rv.snapshot(); proc.knokk (true); } else rv.op (o); }
+        else if (c == "snap") { rv.snapIndex = (rv.snapIndex + (right ? 8 : 1)) % 9; proc.statusText = "Snap " + juce::String (LineView::snapName (rv.snapIndex)) + " - hold ALT to place freely"; }
+        else if (c == "undo") rv.undo();
+        else if (c == "redo") rv.redo();
+        else if (c == "done") { setPage (front); proc.statusText = "Edited line ready"; }
+        else if (c == "zoomin") rv.zoom (.5, 44 + 332);
+        else if (c == "zoomout") rv.zoom (2, 44 + 332);
+        else if (c == "fit") rv.fit();
+        else if (c == "rows") rv.keyRows = ! rv.keyRows;
+        else if (c == "ghost") rv.ghost = ! rv.ghost;
+        else if (c == "lock" || c == "scale") { rv.inScale = ! rv.inScale; proc.statusText = rv.inScale ? "IN SCALE: new and moved notes stay in " + keyName (proc.key()) : juce::String ("IN SCALE off: any note can be drawn"); }
+        rv.repaint();
+    }
     repaint();
 }
 

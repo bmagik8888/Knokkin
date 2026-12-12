@@ -204,7 +204,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             int idx = (int) (((k % ln->ticks) + ln->ticks) % ln->ticks);
             double at = (double) k + (idx % 12 == 6 ? swing : 0.0);
             bool fresh = lastTickEnd < 0 || std::abs (t0 - lastTickEnd) > 2 ? at >= t0 - 1e-9 : at >= t0 - 1e-9;
-            if (ln->notes[(size_t) idx] != 0 && fresh && at < t1) hits.push_back ({ at, k, idx });
+            if (ln->notes[(size_t) idx] != 0 && ! ln->muted (idx) && fresh && at < t1) hits.push_back ({ at, k, idx });
         }
         for (long long k = (long long) std::ceil (t0 - 1e-9); k < t1; ++k)
             if (k == releaseAt && patNote >= 0)
@@ -219,8 +219,9 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             int note = ln->notes[(size_t) h.idx];
             bool sl = (ln->flags[(size_t) h.idx] & 1) != 0 && patNote >= 0;
             if (patNote >= 0 && ! sl) { evs.push_back ({ at, 0, patNote, false, 0 }); out.addEvent (juce::MidiMessage::noteOff (1, patNote), at); }
-            evs.push_back ({ at, 1, note, sl, 100 });
-            out.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), at);
+            int vel = ln->vel (h.idx);
+            evs.push_back ({ at, 1, note, sl, vel });
+            out.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) juce::jlimit (1, 127, vel)), at);
             if (sl && patNote >= 0 && patNote != note) out.addEvent (juce::MidiMessage::noteOff (1, patNote), at);
             patNote = note; releaseAt = h.k + std::max<int> (1, ln->holds[(size_t) h.idx]);
         }
@@ -341,7 +342,7 @@ void KnokkinProcessor::writeLine()
         for (int b = 0; b < nb; ++b)
             if (barLocked (b))
                 for (int t = b * knokk::TPB; t < (b + 1) * knokk::TPB && t < l.ticks; ++t)
-                { l.notes[(size_t) t] = old->notes[(size_t) t]; l.flags[(size_t) t] = old->flags[(size_t) t]; l.holds[(size_t) t] = old->holds[(size_t) t]; }
+                l.copyTick (*old, t, t);
     if ((int) barLock.size() != nb) barLock.resize ((size_t) nb, false);
     setLine (std::make_shared<knokk::Line> (l));
 }
@@ -467,7 +468,7 @@ void KnokkinProcessor::setBars (int choice)
         {
             if (t >= old->ticks && ticks <= old->ticks) break;
             int s = t % old->ticks;
-            l->notes[(size_t) t] = old->notes[(size_t) s]; l->flags[(size_t) t] = old->flags[(size_t) s]; l->holds[(size_t) t] = old->holds[(size_t) s];
+            l->copyTick (*old, t, s);
         }
     barLock.resize ((size_t) nb, false);
     setLine (l);
@@ -552,15 +553,15 @@ juce::File KnokkinProcessor::writeWavFile()
     double spt = rate * 60.0 / bpm / knokk::BEAT, swing = params.getRawParameterValue ("swing")->load() / 100.0 * 3;
     int total = (int) (ln->ticks * spt + rate);
     juce::AudioBuffer<float> b (2, total); b.clear();
-    struct Ev { int at; int kind; int note; bool slide; };
+    struct Ev { int at; int kind; int note; bool slide; int vel = 100; };
     std::vector<Ev> evs; int cur = -1;
     for (int t = 0; t < ln->ticks; ++t)
     {
-        int nn = ln->notes[(size_t) t]; if (nn == 0) continue;
+        int nn = ln->notes[(size_t) t]; if (nn == 0 || ln->muted (t)) continue;
         int at = (int) ((t + (t % 12 == 6 ? swing : 0)) * spt);
         bool sl = (ln->flags[(size_t) t] & 1) && cur >= 0;
-        evs.push_back ({ at, 1, nn, sl });
-        evs.push_back ({ (int) ((t + std::max<int> (1, ln->holds[(size_t) t])) * spt), 0, nn, false });
+        evs.push_back ({ at, 1, nn, sl, ln->vel (t) });
+        evs.push_back ({ (int) ((t + std::max<int> (1, ln->holds[(size_t) t])) * spt), 0, nn, false, 0 });
         cur = nn;
     }
     std::stable_sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& c) { return a.at != c.at ? a.at < c.at : a.kind < c.kind; });
@@ -569,7 +570,7 @@ juce::File KnokkinProcessor::writeWavFile()
     {
         int at = std::clamp (v.at, 0, total);
         if (at > pos) { e.render (b.getWritePointer (0) + pos, b.getWritePointer (1) + pos, at - pos); pos = at; }
-        if (v.kind == 1) e.noteOn (v.note, v.slide, 1.0); else e.noteOff (v.note);
+        if (v.kind == 1) e.noteOn (v.note, v.slide, v.vel / 100.0); else e.noteOff (v.note);
     }
     if (pos < total) e.render (b.getWritePointer (0) + pos, b.getWritePointer (1) + pos, total - pos);
     auto f = tempFile ("audio", ".wav");
@@ -1030,7 +1031,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = params.copyState();
     auto l = currentLine();
     juce::MemoryBlock mb;
-    mb.append (l->notes.data(), l->notes.size()); mb.append (l->flags.data(), l->flags.size()); mb.append (l->holds.data(), l->holds.size());
+    mb.append (l->notes.data(), l->notes.size()); mb.append (l->flags.data(), l->flags.size()); mb.append (l->holds.data(), l->holds.size()); mb.append (l->vels.data(), l->vels.size());
     state.setProperty ("line", mb.toBase64Encoding(), nullptr);
     state.setProperty ("ticks", l->ticks, nullptr);
     state.setProperty ("seed", (juce::int64) seed, nullptr);
@@ -1052,11 +1053,12 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto state = juce::ValueTree::fromXml (*xml);
     int ticks = state.getProperty ("ticks", 0);
     juce::MemoryBlock mb;
-    if (ticks > 0 && mb.fromBase64Encoding (state.getProperty ("line").toString()) && (int) mb.getSize() == ticks * 3)
+    if (ticks > 0 && mb.fromBase64Encoding (state.getProperty ("line").toString()) && ((int) mb.getSize() == ticks * 3 || (int) mb.getSize() == ticks * 4))
     {
         auto l = std::make_shared<knokk::Line> (ticks);
         auto* p = static_cast<const uint8_t*> (mb.getData());
         std::copy (p, p + ticks, l->notes.begin()); std::copy (p + ticks, p + 2 * ticks, l->flags.begin()); std::copy (p + 2 * ticks, p + 3 * ticks, l->holds.begin());
+        if ((int) mb.getSize() == ticks * 4) std::copy (p + 3 * ticks, p + 4 * ticks, l->vels.begin());
         const juce::SpinLock::ScopedLockType lk (lineLock); line = l;
     }
     seed = (uint32_t) (juce::int64) state.getProperty ("seed", (juce::int64) seed);
