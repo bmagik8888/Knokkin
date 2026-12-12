@@ -6,6 +6,10 @@ on:
   push:
     paths: [ "plugin/**", ".github/workflows/plugin.yml" ]
   workflow_dispatch:
+  # GitHub tops up the free build minutes each month; the Mac build runs on its own on January 1 (06:00 UTC),
+  # and any day from the Actions tab with "Run workflow"
+  schedule:
+    - cron: "0 6 1 1 *"
 jobs:
   mac:
     env: { AAX_SDK_URL: "${{ secrets.AAX_SDK_URL }}" }
