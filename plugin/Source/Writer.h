@@ -20,8 +20,9 @@ struct Chord { int pc = 0; bool minor = true; int at = 0; };
 struct Loop { double bpm = 140; int bars = 8; int keyPc = 5; bool keyMinor = true; std::vector<Chord> chords; };
 
 /// flags: 1 slides in, 2 released early (holds is its length), 4 muted (kept, but not played or exported)
-/// swoops: the drill swoop (round 48), semitones above the note. A short note that high starts together with the
-/// note, so a gliding 808 dives from it into the note, as drill producers (Jay Cactus's MIDI) write it. 0 = none.
+/// swoops: the drill slide note (FL Studio's slide notes, as Jay Cactus writes drill 808s), semitones from the note.
+/// A short slide note starts with the note; the 808 starts on its note and glides to the slide note's pitch by the
+/// slide note's end, and stays there until the note ends (round 49; round 48 had it gliding the other way). 0 = none.
 struct Line
 {
     int ticks = 0;
@@ -40,8 +41,8 @@ struct Line
     }
 };
 
-/// How long a swoop's high note lasts, in beats (his are 1/16 to 1/10 of a beat).
-constexpr double kSwoopBeats = 0.083;
+/// How long a slide note lasts, in beats: FL's "1/3 step" (1/12 of a beat), the length his are drawn with.
+constexpr double kSwoopBeats = 1.0 / 12;
 
 /// mulberry32, exactly as Gen.Rng
 struct Rng
@@ -383,14 +384,15 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * (flavour == 1 ? .55 : .3)) line.flags[(size_t) t] |= 1;
         prevAt = t;
     }
-    // drill swoops: about a quarter of the notes, mostly late in the bar, mostly an octave above (else a fifth, a
-    // minor third, a minor sixth, two octaves...), weighted as in the person's Jay Cactus MIDI; SLIDE sets how many
+    // drill slide notes: about a third of the notes rise to a slide note, mostly late in the bar, mostly an octave
+    // (else a fifth, a minor third, a minor sixth, an octave and a fifth, two octaves...), weighted as in the person's
+    // Jay Cactus MIDI (608 slide notes in 1562 notes); SLIDE sets how many
     if (style != nullptr && std::string (style->name) == "drill")
     {
-        static const int ivs[] = { 12, 7, 3, 8, 24, 19, 15, 5, 10, 14 };
-        static const double ivw[] = { 208, 55, 28, 24, 22, 16, 15, 15, 14, 13 };
+        static const int ivs[] = { 12, 7, 3, 8, 19, 24, 15, 14, 5, 10 };
+        static const double ivw[] = { 226, 72, 36, 35, 23, 22, 20, 19, 17, 14 };
         double ivSum = 0; for (double w : ivw) ivSum += w;
-        double base = .12 + .42 * slide / 100;
+        double base = .18 + .42 * slide / 100;
         for (int t = 0; t < ticks; ++t)
         {
             if (line.notes[(size_t) t] == 0 || (line.flags[(size_t) t] & 1)) continue;
@@ -436,12 +438,13 @@ inline std::vector<uint8_t> midiFile (const Line& line, double bpm)
         int off = std::min (end * Q + (intoSlide ? 2 : -2), line.ticks * Q - 1);
         if (int sw = line.swoop (t); sw != 0 && n + sw >= 0 && n + sw <= 127)
         {
-            // the swoop's short high note, starting with the note (written first, so a gliding 808 dives from it)
+            // the slide note: short (1/12 of a beat), starting with the note and overlapping it, as FL Studio writes
+            // slide notes to MIDI and as his drill files have them
             int sl = std::max (2, (int) std::round (kSwoopBeats * 96));
-            ev.push_back ({ t * Q, 1, 0x90, (uint8_t) (n + sw), (uint8_t) std::clamp (line.vel (t), 1, 127) });
+            ev.push_back ({ t * Q, 2, 0x90, (uint8_t) (n + sw), (uint8_t) std::clamp (line.vel (t), 1, 127) });
             ev.push_back ({ std::min (t * Q + sl, line.ticks * Q - 1), 0, 0x80, (uint8_t) (n + sw), 0 });
         }
-        ev.push_back ({ t * Q, 2, 0x90, (uint8_t) n, (uint8_t) std::clamp (line.vel (t), 1, 127) });
+        ev.push_back ({ t * Q, 1, 0x90, (uint8_t) n, (uint8_t) std::clamp (line.vel (t), 1, 127) });
         ev.push_back ({ std::max (t * Q + 1, off), 0, 0x80, (uint8_t) n, 0 });
     }
     std::stable_sort (ev.begin(), ev.end(), [] (const Ev& x, const Ev& y) { return x.t != y.t ? x.t < y.t : x.order < y.order; });

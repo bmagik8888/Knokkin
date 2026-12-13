@@ -62,9 +62,17 @@ inline juce::Rectangle<float> carBox (int b)
 }
 
 /// The car painted for a theme at w x h (the cut-out's own size when w is 0). Cached: the last few stay.
+/// The painted cars and theme cards kept for reuse. Never freed while the plug-in's DLL unloads: by then Windows'
+/// graphics (Direct2D) and the Mac's are gone, and freeing a picture there crashes the host on exit (FL Studio).
+/// clearImageCaches() lets go of them while JUCE is alive, when the last KNOKKIN window closes.
+using ImageCacheList = std::vector<std::pair<juce::String, juce::Image>>;
+inline ImageCacheList& carCache() { static auto* c = new ImageCacheList(); return *c; }
+inline ImageCacheList& sceneCache() { static auto* c = new ImageCacheList(); return *c; }
+inline void clearImageCaches() { carCache().clear(); sceneCache().clear(); }
+
 inline juce::Image paintedCar (int b, const ThemeRow& th, int shift, int w = 0)
 {
-    static std::vector<std::pair<juce::String, juce::Image>> cache;
+    auto& cache = carCache();
     auto src = carInput (b), win = carWindows (b);
     const auto& bodies = carBodies();
     if (! src.isValid() || b < 0 || b >= (int) bodies.size()) return {};
@@ -119,7 +127,7 @@ inline juce::Image paintedCar (int b, const ThemeRow& th, int shift, int w = 0)
 /// A small picture of a theme's car parked on its street (theme cards, the bank's card).
 inline juce::Image scene (int theme, int body, int shift, int w, int h)
 {
-    static std::vector<std::pair<juce::String, juce::Image>> cache;
+    auto& cache = sceneCache();
     juce::String key = juce::String (theme) + "|" + juce::String (body) + "|" + juce::String (shift) + "|" + juce::String (w) + "x" + juce::String (h);
     for (auto& c : cache) if (c.first == key) return c.second;
     const auto& th = pluginThemes()[(size_t) juce::jlimit (0, (int) pluginThemes().size() - 1, theme)];

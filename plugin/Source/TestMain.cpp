@@ -196,7 +196,8 @@ int main (int argc, char** argv)
     if (argc > 1 && juce::String (argv[1]) == "--kits")
     {
         auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto& lib = knokk::KitLibrary::get(); lib.scanNow();
+        auto& lib = knokk::KitLibrary::get();
+        lib.scanNow();
         std::cout << "kits: " << lib.summary() << " in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000, 1) << " s" << std::endl;
         for (int i = 0; i < lib.count(); i += std::max (1, lib.count() / 8))
         {
@@ -381,9 +382,26 @@ int main (int argc, char** argv)
         int kept = 0; { KnokkinProcessor q; q.setStateInformation (st.getData(), (int) st.getSize()); auto l = q.currentLine(); for (int t = 0; t < l->ticks; ++t) if (l->swoop (t)) ++kept; }
         int before = 0; { auto l = p.currentLine(); for (int t = 0; t < l->ticks; ++t) if (l->swoop (t)) ++before; }
         juce::String hs; for (auto& [h, c] : heights) hs << "+" << h << " x" << c << " ";
-        drillOk = sw > 0 && midiPairs >= sw && kept == before;
-        drillReport << "drill swoops: " << sw << " of " << notesN << " notes (" << juce::String (100.0 * sw / std::max (1, notesN), 0) << "%), heights " << hs
-                    << "| MIDI swoop notes " << midiPairs << " | kept by the session " << kept << "/" << before << " " << (drillOk ? "ok" : "NO") << "\n";
+        // the sound: a slide note an octave up makes the 808 rise to it and stay there (FL Studio's slide notes)
+        double ratio = 0;
+        {
+            knokk::Engine e; e.bank = &KnokkinProcessor::bank(); e.sound = 0; e.prepare (48000);
+            auto hz = [&] (bool slideUp)
+            {
+                e.reset(); std::vector<float> L (48000), R (48000);
+                e.noteOn (36, false, 1); if (slideUp) e.slideTo (48, .03);
+                e.render (L.data(), R.data(), 48000);
+                // crossings of the signal around its own middle, from 0.08 to 0.28 s (the sample is still sounding)
+                double mean = 0; for (int i = 3840; i < 13440; ++i) mean += L[(size_t) i]; mean /= 9600;
+                int c = 0; for (int i = 3841; i < 13440; ++i) if (L[(size_t) i - 1] < mean && L[(size_t) i] >= mean) ++c;
+                return c / .2;
+            };
+            double a0 = hz (false), a1 = hz (true); ratio = a0 > 0 ? a1 / a0 : 0;
+        }
+        bool rises = std::abs (ratio - 2) < .12;
+        drillOk = sw > 0 && midiPairs >= sw && kept == before && rises;
+        drillReport << "drill slide notes: " << sw << " of " << notesN << " notes (" << juce::String (100.0 * sw / std::max (1, notesN), 0) << "%), heights " << hs
+                    << "| slide notes in the MIDI file " << midiPairs << " | octave slide sounds " << juce::String (ratio, 2) << "x the note (2 = an octave up) " << " | kept by the session " << kept << "/" << before << " " << (drillOk ? "ok" : "NO") << "\n";
         {
             // a picture of a Drill line in the piano roll, its swoops drawn
             p.patMode = 1; p.knokk (true);

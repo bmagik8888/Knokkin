@@ -416,6 +416,16 @@ public:
         }
         v1.on = true; v1.holding = true; v1.note = note;
     }
+    /// An FL Studio slide note: the sounding note glides toward this pitch, reaching it after `seconds`, and stays
+    /// there (its key, for note-off, is unchanged).
+    void slideTo (int note, double seconds)
+    {
+        if (! v1.on) return;
+        const Sound* sd = at (v1.snd); if (sd == nullptr) return;
+        v1.target = note + sd->play - sd->root;
+        v1.glide = 1 - std::exp (-1 / (std::max (0.004, seconds / 3) * hostRate));
+        lastNote = note + sd->play;
+    }
     void noteOff (int note) { if (v1.on && v1.note == note) { v1.holding = false; v1.stage = 2; } if (v2.on && v2.note == note) { v2.holding = false; v2.stage = 2; } }
     void allOff() { v1.holding = v2.holding = false; v1.stage = v2.stage = 2; }
     int playingNote() const { return v1.on && v1.holding ? v1.note : -1; }

@@ -230,17 +230,17 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             bool sl = (ln->flags[(size_t) h.idx] & 1) != 0 && patNote >= 0;
             if (patNote >= 0 && ! sl) { evs.push_back ({ at, 0, patNote, false, 0 }); out.addEvent (juce::MidiMessage::noteOff (1, patNote), at); }
             int vel = ln->vel (h.idx), sw = ln->swoop (h.idx);
-            if (sw != 0 && note + sw <= 127)
-            {
-                // the drill swoop: the high note starts, and the 808 dives from it into the note
-                double dive = knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm);
-                evs.push_back ({ at, 1, note + sw, false, vel });
-                evs.push_back ({ at, 4, note, true, vel });
-                out.addEvent (juce::MidiMessage::noteOn (1, note + sw, (juce::uint8) juce::jlimit (1, 127, vel)), at);
-                out.addEvent (juce::MidiMessage::noteOff (1, note + sw), std::min (n - 1, at + std::max (1, (int) (dive * sr))));
-            }
-            else evs.push_back ({ at, 1, note, sl, vel });
+            evs.push_back ({ at, 1, note, sl, vel });
             out.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) juce::jlimit (1, 127, vel)), at);
+            if (sw != 0 && note + sw >= 0 && note + sw <= 127)
+            {
+                // the slide note (FL Studio's): the 808 starts on its note and glides to the slide note's pitch over
+                // 1/12 of a beat, then stays there; out as MIDI the way FL writes slide notes
+                double glide = knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm);
+                evs.push_back ({ at, 4, note + sw, false, vel });
+                out.addEvent (juce::MidiMessage::noteOn (1, note + sw, (juce::uint8) juce::jlimit (1, 127, vel)), at);
+                out.addEvent (juce::MidiMessage::noteOff (1, note + sw), std::min (n - 1, at + std::max (1, (int) (glide * sr))));
+            }
             if (sl && patNote >= 0 && patNote != note) out.addEvent (juce::MidiMessage::noteOff (1, patNote), at);
             patNote = note; releaseAt = h.k + std::max<int> (1, ln->holds[(size_t) h.idx]);
         }
@@ -270,7 +270,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             const auto& v = evs[e++];
             if (v.kind == 1) engine.noteOn (v.note, v.slide, v.vel / 100.0);
-            else if (v.kind == 4) engine.noteOn (v.note, true, v.vel / 100.0, knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm));
+            else if (v.kind == 4) engine.slideTo (v.note, knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm));
             else if (v.kind == 2) { bool legatoIn = engine.playingNote() >= 0 && engine.slide > 0; engine.noteOn (v.note, legatoIn, juce::jlimit (0.2, 1.27, v.vel / 100.0)); }
             else if (v.kind == 3 && v.note < 0) engine.allOff();
             else engine.noteOff (v.note);
@@ -648,8 +648,8 @@ juce::File KnokkinProcessor::writeWavFile()
         int nn = ln->notes[(size_t) t]; if (nn == 0 || ln->muted (t)) continue;
         int at = (int) ((t + (t % 12 == 6 ? swing : 0)) * spt);
         bool sl = (ln->flags[(size_t) t] & 1) && cur >= 0;
-        if (int sw = ln->swoop (t); sw != 0 && nn + sw <= 127) { evs.push_back ({ at, 1, nn + sw, false, ln->vel (t) }); evs.push_back ({ at, 4, nn, true, ln->vel (t) }); }
-        else evs.push_back ({ at, 1, nn, sl, ln->vel (t) });
+        evs.push_back ({ at, 1, nn, sl, ln->vel (t) });
+        if (int sw = ln->swoop (t); sw != 0 && nn + sw >= 0 && nn + sw <= 127) evs.push_back ({ at, 4, nn + sw, false, ln->vel (t) });
         evs.push_back ({ (int) ((t + std::max<int> (1, ln->holds[(size_t) t])) * spt), 0, nn, false, 0 });
         cur = nn;
     }
@@ -660,7 +660,7 @@ juce::File KnokkinProcessor::writeWavFile()
         int at = std::clamp (v.at, 0, total);
         if (at > pos) { e.render (b.getWritePointer (0) + pos, b.getWritePointer (1) + pos, at - pos); pos = at; }
         if (v.kind == 1) e.noteOn (v.note, v.slide, v.vel / 100.0);
-        else if (v.kind == 4) e.noteOn (v.note, true, v.vel / 100.0, knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm));
+        else if (v.kind == 4) e.slideTo (v.note, knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm));
         else e.noteOff (v.note);
     }
     if (pos < total) e.render (b.getWritePointer (0) + pos, b.getWritePointer (1) + pos, total - pos);
@@ -951,7 +951,7 @@ bool KnokkinProcessor::writeKit (knokk::Line& l)
             if (t >= l.ticks) break;
             l.notes[(size_t) t] = (uint8_t) std::clamp (home + n.iv + shift, 1, 127);
             l.flags[(size_t) t] = (uint8_t) ((n.slide ? 1 : 0) | 2);
-            l.swoops[(size_t) t] = (int8_t) std::clamp (n.swoop, 0, 36);   // the pack's own drill swoop
+            l.swoops[(size_t) t] = (int8_t) std::clamp (n.swoop, -24, 36);   // the pack's own slide note
             l.holds[(size_t) t] = (uint8_t) std::clamp (std::min (n.len, l.ticks - t), 1, 255);
         }
     lastKit = "MIDI KITS: " + p.name + " (" + p.genre + " " + p.type + ", " + juce::String ((int) std::round (p.bpm)) + " BPM) in " + keyNames()[key()];

@@ -94,7 +94,7 @@ void LineView::commit (std::vector<PNote> ns, const juce::String& message)
         l->flags[(size_t) n.start] = (uint8_t) ((n.slide ? 1 : 0) | (early && len <= 255 ? 2 : 0) | (n.mute ? 4 : 0));
         l->holds[(size_t) n.start] = (uint8_t) juce::jlimit (1, 255, len);
         l->vels[(size_t) n.start] = (uint8_t) juce::jlimit (1, 127, n.vel);
-        l->swoops[(size_t) n.start] = (int8_t) (n.pitch + n.swoop <= 127 ? juce::jlimit (0, 36, n.swoop) : 0);
+        l->swoops[(size_t) n.start] = (int8_t) (n.pitch + n.swoop <= 127 && n.pitch + n.swoop >= 0 ? juce::jlimit (-24, 36, n.swoop) : 0);
     }
     proc.setLine (l);
     proc.generated = false;
@@ -195,7 +195,7 @@ juce::String LineView::info() const
     {
         auto& n = ns[(size_t) i];
         return proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1) + face::DOT() + "BAR " + juce::String (n.start / knokk::TPB + 1) + "." + juce::String (n.start % knokk::TPB / knokk::BEAT + 1)
-               + face::DOT() + "LEN " + juce::String (n.len) + face::DOT() + "VEL " + juce::String (n.vel) + (n.slide ? face::DOT() + "SLIDE" : juce::String()) + (n.swoop > 0 ? face::DOT() + "SWOOP +" + juce::String (n.swoop) : juce::String()) + (n.mute ? face::DOT() + "MUTED" : juce::String());
+               + face::DOT() + "LEN " + juce::String (n.len) + face::DOT() + "VEL " + juce::String (n.vel) + (n.slide ? face::DOT() + "SLIDE" : juce::String()) + (n.swoop != 0 ? face::DOT() + "SLIDE NOTE " + (n.swoop > 0 ? "+" : "") + juce::String (n.swoop) : juce::String()) + (n.mute ? face::DOT() + "MUTED" : juce::String());
     }
     return juce::String ((int) ns.size()) + " NOTES" + (sel.empty() ? juce::String() : face::DOT() + juce::String ((int) sel.size()) + " SELECTED") + face::DOT() + toolHint();
 }
@@ -270,15 +270,18 @@ void LineView::paint (juce::Graphics& g)
                 fillRound (g, r, rad, A (juce::Colours::black, .45 * (1 - juce::jlimit (.05, 1.0, n.vel / 127.0))));   // velocity: how lit the note is
                 strokeRound (g, r, rad, on ? juce::Colours::white : (int) i == hover ? A (juce::Colours::white, .8) : mix (pal.accent, juce::Colours::black, .55), on ? 1.3f : 1.f);
             }
-            if (n.swoop > 0 && ! n.mute)
+            if (n.swoop != 0 && ! n.mute)
             {
-                // the drill swoop: its short high note, and the dive from it into the note
-                float sy = py (n.pitch + n.swoop) + .6f, sw = std::max (3.f, tx (n.start + 2) - x);
-                if (sy + h > G.getY())
+                // the slide note, as FL Studio draws it: a short note at the pitch the 808 glides to, with the slide
+                // triangle, and a faint bend from the note up (or down) to it
+                float sy = py (n.pitch + n.swoop) + .6f, sw = std::max (4.f, tx (n.start + 2) - x);
+                if (sy + h > G.getY() && sy < G.getBottom())
                 {
-                    fillRound (g, R (x, sy, sw, h), rad, A (pal.accent, .45)); strokeRound (g, R (x, sy, sw, h), rad, A (juce::Colours::white, .55), .8f);
-                    juce::Path dive; dive.startNewSubPath (x + sw, sy + h / 2); dive.quadraticTo (x + sw * 1.6f, y + h / 2, x + sw * 2.2f, y + h / 2);
-                    g.setColour (A (juce::Colours::white, .7)); g.strokePath (dive, juce::PathStrokeType (1.1f));
+                    juce::Path bend; bend.startNewSubPath (x + 1, y + h / 2); bend.quadraticTo (x + sw * .2f, sy + h / 2, x + sw, sy + h / 2);
+                    g.setColour (A (juce::Colours::white, .35)); g.strokePath (bend, juce::PathStrokeType (1.f));
+                    fillRoundV (g, R (x, sy, sw, h), rad, mix (pal.accent, juce::Colours::white, .3), mix (pal.accent, juce::Colours::black, .2));
+                    strokeRound (g, R (x, sy, sw, h), rad, A (juce::Colours::white, .7), .8f);
+                    if (h >= 5) { juce::Path tri; float tw = std::min (sw - 1, h * .7f); tri.addTriangle (x + sw - tw, sy + h - 1, x + sw - 1, sy + h - 1, x + sw - 1, sy + 1.5f); g.setColour (A (juce::Colours::black, .7)); g.fillPath (tri); }
                 }
             }
             if (n.slide && ! n.mute) { juce::Path tri; tri.addTriangle (x + 2, y + 1.5f, x + 2 + h * .55f, y + h / 2, x + 2, y + h - 1.5f); g.setColour (A (juce::Colours::white, .85)); g.fillPath (tri); }
@@ -652,7 +655,7 @@ void LineView::op (const juce::String& id)
             else if (id == "up" || id == "down" || id == "octup" || id == "octdown") { n.pitch = juce::jlimit (kPMin, kPMax, n.pitch + (id == "up" ? 1 : id == "down" ? -1 : id == "octup" ? 12 : -12)); msg = "Transposed to " + proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1); }
             else if (id == "left" || id == "right") { n.start = juce::jlimit (0, ticks - 1, n.start + (id == "left" ? -snap : snap)); msg = "Nudged by " + juce::String (snapName (snapIndex)); }
             else if (id == "slide") { n.slide = ! n.slide; msg = n.slide ? "Slides in" : "No slide"; }
-            else if (id == "swoop") { n.swoop = n.swoop > 0 ? 0 : 12; msg = n.swoop ? "Drill swoop: dives from an octave up into the note" : "No swoop"; }
+            else if (id == "swoop") { n.swoop = n.swoop != 0 ? 0 : 12; msg = n.swoop ? "Slide note: the 808 glides up an octave as the note starts (FL Studio slide note)" : "No slide note"; }
             else if (id == "mute") { n.mute = ! n.mute; msg = n.mute ? "Muted" : "Unmuted"; }
             else if (id == "humanize") { n.vel = juce::jlimit (30, 127, n.vel + rnd.nextInt (31) - 15); if (n.len > 3) n.len = std::max (1, n.len + rnd.nextInt (5) - 2); msg = "Humanized velocity and length"; }
             else if (id == "random") { n.pitch = fitPitch (n.pitch + rnd.nextInt (11) - 5); msg = "Randomized the notes (in the scale, same rhythm)"; }
@@ -694,7 +697,7 @@ KnokkinEditor::~KnokkinEditor()
 {
     stopTimer();
     chooser.reset();   // a file dialog still open closes with the window, so its answer never reaches a closed editor
-    if (--openEditors == 0) face::clearTextCache();   // the last window closing lets go of the laid-out labels and their fonts
+    if (--openEditors == 0) { face::clearTextCache(); stage::clearImageCaches(); }   // the last window closing lets go of the laid-out labels and their fonts
 }
 
 int KnokkinEditor::sectionOf (int s) const
@@ -2096,7 +2099,7 @@ void KnokkinEditor::drawRollPage (juce::Graphics& g)
     x = 24;
     std::pair<const char*, juce::String> ops[] = { { "quantize", "QUANTIZE" }, { "chop", "CHOP" }, { "glue", "GLUE" }, { "legato", "LEGATO" }, { "arp", "ARP" },
         { "fliph", U ("FLIP \xe2\x86\x94") }, { "flipv", U ("FLIP \xe2\x86\x95") }, { "humanize", "HUMANIZE" }, { "random", "RANDOM" }, { "toscale", "TO SCALE" },
-        { "dup", "DUPLICATE" }, { "slide", "SLIDE" }, { "swoop", "SWOOP" }, { "half", U ("\xc2\xbd LEN") }, { "double", U ("2\xc3\x97 LEN") }, { "copy", "COPY" }, { "paste", "PASTE" },
+        { "dup", "DUPLICATE" }, { "slide", "SLIDE" }, { "swoop", "SLIDE NOTE" }, { "half", U ("\xc2\xbd LEN") }, { "double", U ("2\xc3\x97 LEN") }, { "copy", "COPY" }, { "paste", "PASTE" },
         { "clear", "CLEAR" }, { "knokk", "KNOKK" } };
     for (auto& [id, label] : ops)
     {

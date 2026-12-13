@@ -175,7 +175,7 @@ private:
     std::atomic<double> capBpm { 0 };
     std::vector<float> loopAudio; double loopRate = 44100; mutable juce::SpinLock loopLock;
     // the audio thread's working lists, made once so playing never allocates memory
-    struct PEv { int at; int kind; int note; bool slide; int vel; };   // kind 4: a swoop's dive into its note
+    struct PEv { int at; int kind; int note; bool slide; int vel; };   // kind 4: a slide note (the 808 glides to its pitch)
     struct PHit { double at; long long k; int idx; };
     std::vector<PEv> evBuf; std::vector<PHit> hitBuf; juce::MidiBuffer outBuf; std::vector<float> monoBuf;
     void setLoopAudio (const std::vector<float>& a, double rate, double bpm, int bars, bool playIt);

@@ -33,7 +33,7 @@ public:
 
     static juce::File settingsDir() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio"); }
     static juce::File foldersFile() { return settingsDir().getChildFile ("knokkin-midi-folders.txt"); }
-    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits-v2.txt"); }   // v2: swoops, Jay Cactus = Drill
+    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits-v3.txt"); }   // v3: slide notes both ways, kick rhythms
 
     juce::StringArray folders() const
     {
@@ -177,8 +177,20 @@ public:
         return "Trap";
     }
 
-    static bool readFile (const juce::File& f, KitPattern& out)
+    /// Windows refuses paths over 260 characters unless they're written in its long form (\?\D:\...): deep
+    /// pack folders were skipped without it.
+    static juce::File longPath (const juce::File& f)
     {
+       #if JUCE_WINDOWS
+        auto p = f.getFullPathName();
+        if (p.length() >= 240 && ! p.startsWith ("\\\\")) return juce::File ("\\\\?\\" + p);
+       #endif
+        return f;
+    }
+
+    static bool readFile (const juce::File& f0, KitPattern& out)
+    {
+        auto f = longPath (f0);
         juce::FileInputStream in (f);
         juce::MidiFile mf;
         if (! in.openedOk() || ! mf.readFrom (in)) return false;
@@ -216,8 +228,10 @@ public:
         }
         if (all.size() < 2) return false;
         std::sort (all.begin(), all.end(), [] (const N& a, const N& b) { return a.s != b.s ? a.s < b.s : a.p < b.p; });
-        // drill swoops: a short note (up to 0.3 beat) starting with a longer, lower note is that note's swoop (the
-        // 808 dives from it), kept as the interval and taken out of the notes
+        // FL Studio slide notes (drill): a short note (up to 0.3 beat) starting with a longer note is that note's slide
+        // note (the 808 rises or falls to it), kept as the interval and taken out of the notes. A short note inside a
+        // held note (not at its start) is a slide in the middle: it becomes a note that slides in and holds to the end
+        // of the note it bends, since the pitch stays where the slide took it.
         std::map<size_t, int> swoopOf;
         {
             std::vector<bool> gone (all.size());
@@ -225,8 +239,11 @@ public:
             {
                 double la = all[a].e - all[a].s; if (la > .3) continue;
                 for (size_t b = 0; b < all.size(); ++b)
-                    if (b != a && ! gone[b] && std::abs (all[b].s - all[a].s) <= .07 && all[b].p < all[a].p && all[b].e - all[b].s > la)
-                    { gone[a] = true; if (! swoopOf.count (b)) swoopOf[b] = all[a].p - all[b].p; break; }
+                {
+                    if (b == a || gone[b] || all[b].p == all[a].p || all[b].e - all[b].s <= la) continue;
+                    if (std::abs (all[b].s - all[a].s) <= .07) { gone[a] = true; if (! swoopOf.count (b)) swoopOf[b] = all[a].p - all[b].p; break; }
+                    if (all[a].s > all[b].s + .07 && all[a].s < all[b].e - .02) { all[a].e = all[b].e; break; }
+                }
             }
             std::vector<N> kept; std::map<size_t, int> remap;
             for (size_t a = 0; a < all.size(); ++a) if (! gone[a]) { if (swoopOf.count (a)) remap[kept.size()] = swoopOf[a]; kept.push_back (all[a]); }
@@ -261,14 +278,16 @@ public:
         {
             int t = (int) std::round ((mono[i].s - origin) * BEAT);
             if (t < 0 || t >= ticks) continue;
-            double end = mono[i].e;
+            // a kick pattern (drill and grime kits: the 808 follows the kick) rings to the next hit, like an 808
+            bool kick = name.containsIgnoreCase ("kick");
+            double end = kick ? (i + 1 < mono.size() ? mono[i + 1].s : origin + bars * 4.0) : mono[i].e;
             bool slideNext = i + 1 < mono.size() && mono[i + 1].s < end - 1.0 / 32;   // overlapping notes glide
             if (i + 1 < mono.size()) end = std::min (end, mono[i + 1].s);
             int len = std::clamp ((int) std::round ((end - mono[i].s) * BEAT), 1, 255);
             bool slide = i > 0 && mono[i - 1].e > mono[i].s + 1.0 / 32 && mono[i - 1].p != mono[i].p;
             juce::ignoreUnused (slideNext);
             if (! out.notes.empty() && out.notes.back().t == t) continue;
-            out.notes.push_back ({ t, len, mono[i].p - base, slide, std::clamp (monoSwoop[i], 0, 36) });
+            out.notes.push_back ({ t, len, mono[i].p - base, slide, std::clamp (monoSwoop[i], -24, 36) });
         }
         return out.notes.size() >= 2;
     }
@@ -287,7 +306,7 @@ private:
         std::vector<KitPattern> v;
         for (auto& d : dirs)
         {
-            juce::File f (d);
+            juce::File f = longPath (juce::File (d));
             juce::Array<juce::File> files;
             if (f.existsAsFile()) files.add (f);
             else if (f.isDirectory()) files = f.findChildFiles (juce::File::findFiles, true, "*.mid;*.midi");
