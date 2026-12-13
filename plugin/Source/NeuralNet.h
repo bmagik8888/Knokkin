@@ -39,10 +39,17 @@ public:
         {
             if (session != nullptr) api->ReleaseSession (session);
             if (memInfo != nullptr) api->ReleaseMemoryInfo (memInfo);
+           #if ! JUCE_MAC
             if (env != nullptr) api->ReleaseEnv (env);
+           #endif
         }
-        session = nullptr; memInfo = nullptr; env = nullptr; api = nullptr;
+        session = nullptr; memInfo = nullptr;
+       #if ! JUCE_MAC
+        env = nullptr; api = nullptr;
         lib.close();
+       #endif
+        // on a Mac the library stays loaded and its environment is kept for the next KNOKKIN: unloading ONNX
+        // Runtime there leaves its own locks destroyed, and the host crashes when it quits
         tried = false; error = {};
     }
     bool available() { ensure(); return session != nullptr; }
@@ -229,13 +236,16 @@ private:
         const juce::ScopedLock sl (lock);
         if (tried) return;
         tried = true;
-        auto f = libraryFile();
-        if (! f.existsAsFile() || ! lib.open (f.getFullPathName())) { error = "the neural engine (" + f.getFileName() + ") isn't next to the plug-in"; return; }
-        using GetBase = const OrtApiBase* (ORT_API_CALL*) ();
-        auto getBase = (GetBase) lib.getFunction ("OrtGetApiBase");
-        if (getBase == nullptr || (api = getBase()->GetApi (ORT_API_VERSION)) == nullptr) { error = "the neural engine is the wrong version"; return; }
+        if (api == nullptr)
+        {
+            auto f = libraryFile();
+            if (! f.existsAsFile() || ! lib.open (f.getFullPathName())) { error = "the neural engine (" + f.getFileName() + ") isn't next to the plug-in"; return; }
+            using GetBase = const OrtApiBase* (ORT_API_CALL*) ();
+            auto getBase = (GetBase) lib.getFunction ("OrtGetApiBase");
+            if (getBase == nullptr || (api = getBase()->GetApi (ORT_API_VERSION)) == nullptr) { error = "the neural engine is the wrong version"; return; }
+        }
         OrtSessionOptions* so = nullptr;
-        if (! ok (api->CreateEnv (ORT_LOGGING_LEVEL_WARNING, "knokkin", &env)) || ! ok (api->CreateSessionOptions (&so))) return;
+        if ((env == nullptr && ! ok (api->CreateEnv (ORT_LOGGING_LEVEL_WARNING, "knokkin", &env))) || ! ok (api->CreateSessionOptions (&so))) return;
         api->SetIntraOpNumThreads (so, 2);
         api->SetSessionGraphOptimizationLevel (so, ORT_ENABLE_ALL);
         bool made = ok (api->CreateSessionFromArray (env, BinaryData::basicpitch_onnx, (size_t) BinaryData::basicpitch_onnxSize, so, &session));
