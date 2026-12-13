@@ -656,6 +656,8 @@ void LineView::op (const juce::String& id)
 
 // ---------------------------------------------------------------------------------------------- the editor
 
+static int openEditors = 0;   // message thread only
+
 KnokkinEditor::KnokkinEditor (KnokkinProcessor& p) : AudioProcessorEditor (&p), proc (p), rollView (p)
 {
     addChildComponent (rollView);
@@ -665,6 +667,7 @@ KnokkinEditor::KnokkinEditor (KnokkinProcessor& p) : AudioProcessorEditor (&p), 
     T = paletteFor (pluginThemes()[(size_t) shownTheme]);
     rollView.pal = T;
     themeHistory.push_back (shownTheme); themeHistPos = 0;
+    ++openEditors;
     bankTab = usingYours() ? 5 : sectionOf (sound());
     setResizable (true, true);
     setResizeLimits ((int) (W * .6f), (int) (H * .6f), (int) (W * 2.5f), (int) (H * 2.5f));
@@ -677,6 +680,7 @@ KnokkinEditor::~KnokkinEditor()
 {
     stopTimer();
     chooser.reset();   // a file dialog still open closes with the window, so its answer never reaches a closed editor
+    if (--openEditors == 0) face::clearTextCache();   // the last window closing lets go of the laid-out labels and their fonts
 }
 
 int KnokkinEditor::sectionOf (int s) const

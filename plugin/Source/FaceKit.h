@@ -89,9 +89,13 @@ inline float spacedWidth (const juce::String& s, float em, bool bold, float spac
 /// y is the top of the text. Returns the width.
 /// Each label's glyphs are laid out once and kept (laying text out every frame is what costs the most CPU).
 struct SpacedText { juce::GlyphArrangement ga; float width = 0; };
+/// The laid-out labels hold fonts, so the cache is never left for the program's exit to free: by then the system's
+/// font service is gone and freeing a font there crashes (macOS). clearTextCache() empties it while JUCE is alive.
+inline std::map<juce::String, SpacedText>& textCache() { static auto* c = new std::map<juce::String, SpacedText>(); return *c; }
+inline void clearTextCache() { textCache().clear(); }
 inline const SpacedText& spacedLayout (const juce::String& s, float em, bool bold, float spacing)
 {
-    static std::map<juce::String, SpacedText> cache;
+    auto& cache = textCache();
     juce::String key; key << s << "|" << (int) std::round (em * 100) << (bold ? "b" : "r") << (int) std::round (spacing * 1000);
     auto it = cache.find (key);
     if (it != cache.end()) return it->second;
