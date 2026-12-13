@@ -1,4 +1,5 @@
-﻿using System.Drawing.Imaging;
+﻿using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 namespace Subline;
@@ -133,6 +134,7 @@ public static partial class Stage
         }
         double[] floorY = new double[w];
         var floorCut = new bool[n];   // pixels taken out as floor or shadow: never filled back
+        var lineCut = new bool[n];    // only the straight cuts: below the tyre line and under the sills
         if (wheels.Length > 0)
         {
             var pts = wheels.Select(wh => (x: wh.cx, y: wh.cy + wh.ry)).OrderBy(p => p.x).ToArray();
@@ -155,7 +157,7 @@ public static partial class Stage
             for (int x = 0; x < w; ++x)
             {
                 int fy = (int)Math.Round(floorY[x]) + 2;
-                for (int y = Math.Max(0, fy); y < h; ++y) if (!InWheel(x, y)) { fg[y * w + x] = false; floorCut[y * w + x] = true; }
+                for (int y = Math.Max(0, fy); y < h; ++y) if (!InWheel(x, y)) { fg[y * w + x] = false; floorCut[y * w + x] = true; lineCut[y * w + x] = true; }
                 // up from the ground under the body, while it still looks like floor or shadow
                 for (int y = Math.Min(h - 1, fy - 1), stop = Math.Max(0, fy - 140); y >= stop; --y)
                 {
@@ -180,7 +182,7 @@ public static partial class Stage
                 for (int x = Math.Max(0, xa); x <= Math.Min(w - 1, xb); ++x)
                 {
                     double t = (x - x0) / (x1 - x0), sill = y0 + (y1 - y0) * t;
-                    for (int y = Math.Max(0, (int)Math.Ceiling(sill)); y < h; ++y) if (!InWheel(x, y)) { fg[y * w + x] = false; floorCut[y * w + x] = true; }
+                    for (int y = Math.Max(0, (int)Math.Ceiling(sill)); y < h; ++y) if (!InWheel(x, y)) { fg[y * w + x] = false; floorCut[y * w + x] = true; lineCut[y * w + x] = true; }
                 }
             }
             Sill(front, .05, .45);   // under the doors
@@ -198,6 +200,98 @@ public static partial class Stage
                         if (rr > .88 * .88 && (lightFloor || tealFloor)) continue;
                         fg[y * w + x] = true;
                     }
+        }
+
+        // round 45: a learned cut-out. When the photo has a mask beside it (cars/x.mask.png, made once by an image
+        // segmentation network from the photo: smooth anti-aliased edges, whole windows, every pillar, mirror and lid),
+        // that mask is the car's outline, and only the straight ground cuts still apply on top of it: everything below the
+        // tyre line and under the sills is taken out, the tyres are kept whole.
+        var learned = LoadMask(file, w, h);
+        if (learned != null)
+        {
+            var la = new byte[n];
+            for (int i = 0; i < n; ++i) la[i] = lineCut[i] ? (byte)0 : learned[i];
+            // the floor cut feathered over a pixel so the ground line isn't a hard step
+            var soft = (byte[])la.Clone();
+            for (int y = 1; y < h - 1; ++y)
+                for (int x = 1; x < w - 1; ++x)
+                {
+                    int i = y * w + x; if (la[i] == 0) continue;
+                    bool nearCut = lineCut[i - 1] || lineCut[i + 1] || lineCut[i - w] || lineCut[i + w];
+                    if (nearCut) soft[i] = (byte)((la[i - 1] + la[i + 1] + la[i - w] + la[i + w] + 4 * la[i]) / 8);
+                }
+            la = soft;
+            foreach (var (cx, cy, rx, ry) in wheels)
+                for (int y = Math.Max(0, cy - ry); y <= Math.Min(h - 1, cy + ry); ++y)
+                    for (int x = Math.Max(0, cx - rx); x <= Math.Min(w - 1, cx + rx); ++x)
+                    {
+                        double dx = (x - cx) / (double)rx, dy = (y - cy) / (double)ry;
+                        if (dx * dx + dy * dy <= .86 * .86) la[y * w + x] = 255;   // the tyre itself, never the floor at its rim
+                    }
+            // only the largest piece: stray specks of floor or reflection go
+            {
+                var on = new bool[n]; for (int i = 0; i < n; ++i) on[i] = la[i] >= 24;
+                Array.Clear(seen); int best = -1, bestN = 0;
+                for (int s0 = 0; s0 < n; ++s0)
+                {
+                    if (!on[s0] || seen[s0]) continue;
+                    int head = 0, tail = 0; q[tail++] = s0; seen[s0] = true;
+                    while (head < tail) { int i = q[head++], x = i % w, y = i / w; void T(int j) { if (!seen[j] && on[j]) { seen[j] = true; q[tail++] = j; } } if (x > 0) T(i - 1); if (x < w - 1) T(i + 1); if (y > 0) T(i - w); if (y < h - 1) T(i + w); }
+                    if (tail > bestN) { bestN = tail; best = s0; }
+                }
+                var main = new bool[n];
+                if (best >= 0) { int head = 0, tail = 0; q[tail++] = best; main[best] = true; while (head < tail) { int i = q[head++], x = i % w, y = i / w; void T(int j) { if (!main[j] && on[j]) { main[j] = true; q[tail++] = j; } } if (x > 0) T(i - 1); if (x < w - 1) T(i + 1); if (y > 0) T(i - w); if (y < h - 1) T(i + w); } }
+                // the soft fringe next to the main piece stays; separate specks go
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                    {
+                        int i = y * w + x; if (la[i] == 0 || main[i]) continue;
+                        bool touch = false;
+                        for (int dy = -2; dy <= 2 && !touch; ++dy) for (int dx = -2; dx <= 2 && !touch; ++dx) { int xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && main[yy * w + xx]) touch = true; }
+                        if (!touch) la[i] = 0;
+                    }
+            }
+            // see-through glass the network left open (a rear side window), and any gap closed in on every side: filled
+            // with the photo itself, as long as it is a window-sized gap above the ground
+            {
+                var outer = new bool[n]; qh = qt = 0;
+                void O(int i) { if (!outer[i] && la[i] < 250) { outer[i] = true; q[qt++] = i; } }
+                for (int x = 0; x < w; ++x) { O(x); O((h - 1) * w + x); }
+                for (int y = 0; y < h; ++y) { O(y * w); O(y * w + w - 1); }
+                while (qh < qt) { int i = q[qh++], x = i % w, y = i / w; if (x > 0) O(i - 1); if (x < w - 1) O(i + 1); if (y > 0) O(i - w); if (y < h - 1) O(i + w); }
+                Array.Clear(seen);
+                for (int s0 = 0; s0 < n; ++s0)
+                {
+                    if (la[s0] >= 250 || outer[s0] || seen[s0] || lineCut[s0]) continue;
+                    int head = 0, tail = 0; q[tail++] = s0; seen[s0] = true; bool ground = false;
+                    while (head < tail) { int i = q[head++], x = i % w, y = i / w; if (lineCut[i]) ground = true; void T(int j) { if (!seen[j] && !outer[j] && la[j] < 250) { seen[j] = true; q[tail++] = j; } } if (x > 0) T(i - 1); if (x < w - 1) T(i + 1); if (y > 0) T(i - w); if (y < h - 1) T(i + w); }
+                    if (!ground && tail <= 40000) for (int k = 0; k < tail; ++k) la[q[k]] = 255;
+                }
+                // the soft rim around a filled gap closes too
+                for (int y = 1; y < h - 1; ++y)
+                    for (int x = 1; x < w - 1; ++x)
+                    {
+                        int i = y * w + x; if (la[i] >= 250 || outer[i]) continue;
+                        if (la[i - 1] == 255 && la[i + 1] == 255 || la[i - w] == 255 && la[i + w] == 255) la[i] = 255;
+                    }
+            }
+            // the windows keep the photo's own glass and reflections (the studio's cyan in them is toned down with the
+            // rest of the spill when the car is graded): no separate glass, so no blocky patches in them
+            var lglassMask = new bool[n];
+            // the spill band: within four pixels of the outside
+            var ldist = new byte[n]; qh = qt = 0;
+            for (int i = 0; i < n; ++i) if (la[i] < 128) { ldist[i] = 0; q[qt++] = i; } else ldist[i] = 255;
+            while (qh < qt)
+            {
+                int i = q[qh++], x = i % w, y = i / w, d = ldist[i] + 1;
+                if (d > 4) continue;
+                void T(int j) { if (ldist[j] > d) { ldist[j] = (byte)d; q[qt++] = j; } }
+                if (x > 0) T(i - 1); if (x < w - 1) T(i + 1); if (y > 0) T(i - w); if (y < h - 1) T(i + w);
+            }
+            var ledge = new bool[n];
+            if (!teal) for (int i = 0; i < n; ++i) ledge[i] = la[i] > 0 && ldist[i] <= 4;
+            lock (gate) { masks[file] = la; edges[file] = ledge; glass[file] = lglassMask; }
+            return la;
         }
 
         // 6. the largest piece, a one-pixel pull-in, a soft edge and the spill band
@@ -338,6 +432,21 @@ public static partial class Stage
         for (int i = 0; i < n; ++i) if (enclosed[i] && diff[i] < 38) glassMask[i] = true;
         lock (gate) { masks[file] = alpha; edges[file] = edge; glass[file] = glassMask; }
         return alpha;
+    }
+
+    /// <summary>The learned mask beside a photo (cars/x.jpg -> cars/x.mask.png), as 0..255 per pixel, or null.</summary>
+    static byte[] LoadMask(string file, int w, int h)
+    {
+        var path = Path.Combine(AssetDir, Path.ChangeExtension(file, ".mask.png").Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path)) return null;
+        using var src = new Bitmap(path);
+        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(src, 0, 0, w, h); }
+        var d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var row = new int[w]; var a = new byte[w * h];
+        for (int y = 0; y < h; ++y) { Marshal.Copy(d.Scan0 + y * d.Stride, row, 0, w); for (int x = 0; x < w; ++x) a[y * w + x] = (byte)((row[x] >> 8) & 0xFF); }
+        bmp.UnlockBits(d);
+        return a;
     }
 
     /// <summary>Take the backdrop's cyan out of an edge pixel: green and blue are pulled down toward red by how much
