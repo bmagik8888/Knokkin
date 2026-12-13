@@ -43,10 +43,12 @@ public static partial class Stage
         new("BOAT TAIL",   "cars/boat.jpg",  16, "burnt-orange 71 boat-tail coupe",                   .09f, .09f, .32f, .62f, .80f, .55f) { Wheels = new[] { (802,485,104,113), (465,482,80,53), (1268,445,74,68) } },
         new("FASTBACK",    "cars/fastback.jpg", 288, "blue-violet fastback muscle car",               .11f, .11f, .29f, .58f, .75f, .55f) { Wheels = new[] { (731,490,112,114), (452,487,74,53), (1272,415,78,86) } },
         new("MUSCLE SEDAN","cars/sedan.jpg",  356, "candy-red four-door · black vinyl roof",           .09f, .11f, .29f, .60f, .79f, .50f) { Wheels = new[] { (697,505,106,105), (425,495,78,52), (1292,423,82,78) } },
+        // WIDEBODY and DONK: the door hangs open and the doorway shows the interior (round 44; the closed door painted
+        // on the body was the extra one)
         // the convertible was taken out at the person's request (round 21): its themes now drive the other bodies
-        new("WIDEBODY",    "cars/wide-fix.jpg", 52, "yellow widebody restomod",                       .10f, .10f, .27f, .61f, .644f, .49f) { Wheels = new[] { (730,470,112,110), (435,485,85,45), (1290,405,72,85) },
+        new("WIDEBODY",    "cars/wide-open.jpg", 52, "yellow widebody restomod",                      .10f, .10f, .27f, .61f, .79f, .50f) { Wheels = new[] { (730,470,112,110), (435,485,85,45), (1290,405,72,85) },
                                                                                                                          Keep = new[] { new PointF[] { new(777,349), new(816,349), new(853,373), new(860,467), new(840,469), new(800,387), new(777,367) } } },
-        new("DONK",        "cars/donk-fix.jpg", 316, "magenta box sedan, lifted, four 15s",           .13f, .10f, .27f, .58f, .676f, .53f) { Wheels = new[] { (740,485,92,105), (455,492,85,53), (1220,450,70,70) } },
+        new("DONK",        "cars/donk-open.jpg", 316, "magenta box sedan, lifted, four 15s",          .13f, .10f, .27f, .58f, .79f, .50f) { Wheels = new[] { (740,485,92,105), (455,492,85,53), (1220,450,70,70) } },
         new("WAGON",       "cars/wagon.jpg",  34, "copper 70s estate, sub wall under the tailgate",   .11f, .08f, .26f, .66f, .80f, .52f) { Wheels = new[] { (802,488,95,108), (510,497,80,48), (1275,440,66,62) },
                                                                                                                          Keep = new[] { new PointF[] { new(880,425), new(1240,410), new(1240,455), new(1200,456), new(910,496), new(880,496) } } },
         new("TRUCK",       "cars/truck.jpg", 190, "turquoise El Camino-style, four 15s in the bed",   .66f, .33f, .27f, .38f, .18f, .50f) { Wheels = new[] { (812,492,107,118), (335,478,70,68), (1160,505,90,57) } },
