@@ -6,7 +6,7 @@
 #include <set>
 
 /// One note of the piano roll. The 808 plays one note at a time, so the roll keeps the line monophonic.
-struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; };
+struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; int swoop = 0; };   // swoop: the drill dive's height
 
 /// EDIT ROLL: the FL Studio piano roll's way of working, on the 808 line. Tools: draw, paint, select, slice, erase,
 /// mute; snap from none to a bar; a velocity lane; zoom and scroll both ways; copy, cut, paste, duplicate, delete,

@@ -20,20 +20,28 @@ struct Chord { int pc = 0; bool minor = true; int at = 0; };
 struct Loop { double bpm = 140; int bars = 8; int keyPc = 5; bool keyMinor = true; std::vector<Chord> chords; };
 
 /// flags: 1 slides in, 2 released early (holds is its length), 4 muted (kept, but not played or exported)
+/// swoops: the drill swoop (round 48), semitones above the note. A short note that high starts together with the
+/// note, so a gliding 808 dives from it into the note, as drill producers (Jay Cactus's MIDI) write it. 0 = none.
 struct Line
 {
     int ticks = 0;
     std::vector<uint8_t> notes, flags, holds, vels;   // vels 0 = the default 100
-    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t) {}
+    std::vector<int8_t> swoops;
+    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t), swoops ((size_t) t) {}
     bool empty() const { for (auto n : notes) if (n) return false; return true; }
     int vel (int t) const { int v = t >= 0 && t < (int) vels.size() ? vels[(size_t) t] : 0; return v > 0 ? v : 100; }
+    int swoop (int t) const { return t >= 0 && t < (int) swoops.size() && notes[(size_t) t] != 0 ? swoops[(size_t) t] : 0; }
     bool muted (int t) const { return (flags[(size_t) t] & 4) != 0; }
     void copyTick (const Line& o, int to, int from)
     {
         notes[(size_t) to] = o.notes[(size_t) from]; flags[(size_t) to] = o.flags[(size_t) from]; holds[(size_t) to] = o.holds[(size_t) from];
         vels[(size_t) to] = from < (int) o.vels.size() ? o.vels[(size_t) from] : 0;
+        swoops[(size_t) to] = from < (int) o.swoops.size() ? o.swoops[(size_t) from] : 0;
     }
 };
+
+/// How long a swoop's high note lasts, in beats (his are 1/16 to 1/10 of a beat).
+constexpr double kSwoopBeats = 0.083;
 
 /// mulberry32, exactly as Gen.Rng
 struct Rng
@@ -79,8 +87,10 @@ inline const Style* styleFor (int genre)
 {
     static const Style trap   { { {0}, {0,36}, {0,36,72}, {0,24,36,72}, {0,30,60}, {0,36,42,72,90}, {0,30,36,66,84}, {0,36,54,72}, {0,6,36,48,72,78},
                                   {0,18,36,66,84}, {0,18,36,60,72,90}, {0,12,36,54,72,84} }, 0, true, 1, 0, "trap" };
-    static const Style drill  { { {0,42}, {0,18,42}, {0,30,42,66}, {0,18,42,66}, {0,18,42,54,78}, {0,30,42,66,90}, {0,18,42,60,78}, {0,12,42,60,66,90},
-                                  {0,12,30,42,66,84} }, 0, true, 1.7, 0, "drill" };
+    // drill (round 48, from the person's Jay Cactus and drill 808 MIDI): an 8th-note grid, a long note on the one,
+    // the movement late in the bar (beats 2 to 4: 48, 60, 72, 84), the odd 16th push (66, 90)
+    static const Style drill  { { {0}, {0,72}, {0,60,84}, {0,48,72,84}, {0,36,60,72,84}, {0,48,60,72,84}, {0,36,48,60,72,84}, {0,36,48,60,66,72,84},
+                                  {0,24,48,60,72,84,90}, {0,12,36,48,60,72,84} }, 0, false, 1.4, 0, "drill" };
     static const Style boombap{ { {0}, {0,60}, {0,36,60}, {0,42,60,90}, {0,18,60,78}, {0,30,48,78}, {0,24,36,60,84}, {0,18,36,48,66,84} }, 0, false, .8, 0, "boom bap" };
     static const Style westc  { { {0,60}, {0,36,60}, {0,42,60,84}, {0,30,48,78}, {0,18,48,66,84}, {0,24,42,60,84} }, 4, false, 1.8, 0, "g-funk" };
     static const Style rnb    { { {0}, {0,60}, {0,36,60}, {0,42,72}, {0,30,48,78}, {0,30,60,78} }, 0, false, 1.4, 0, "r&b" };
@@ -373,6 +383,25 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * (flavour == 1 ? .55 : .3)) line.flags[(size_t) t] |= 1;
         prevAt = t;
     }
+    // drill swoops: about a quarter of the notes, mostly late in the bar, mostly an octave above (else a fifth, a
+    // minor third, a minor sixth, two octaves...), weighted as in the person's Jay Cactus MIDI; SLIDE sets how many
+    if (style != nullptr && std::string (style->name) == "drill")
+    {
+        static const int ivs[] = { 12, 7, 3, 8, 24, 19, 15, 5, 10, 14 };
+        static const double ivw[] = { 208, 55, 28, 24, 22, 16, 15, 15, 14, 13 };
+        double ivSum = 0; for (double w : ivw) ivSum += w;
+        double base = .12 + .42 * slide / 100;
+        for (int t = 0; t < ticks; ++t)
+        {
+            if (line.notes[(size_t) t] == 0 || (line.flags[(size_t) t] & 1)) continue;
+            int beat = (t % TPB) / 12;   // 8ths in the bar
+            static const double where[] = { .35, .25, .7, 1.1, 1.35, 1.6, 1.45, 1.6 };
+            if (r.next() >= std::min (.9, base * where[std::clamp (beat, 0, 7)])) continue;
+            double x = r.next() * ivSum; int iv = 12;
+            for (int k = 0; k < 10; ++k) if ((x -= ivw[k]) < 0) { iv = ivs[k]; break; }
+            if (line.notes[(size_t) t] + iv <= 127) line.swoops[(size_t) t] = (int8_t) iv;
+        }
+    }
     for (auto [b, h] : cut)
         for (int t = b - 1; t >= 0; --t) if (line.notes[(size_t) t] != 0)
         {
@@ -405,7 +434,14 @@ inline std::vector<uint8_t> midiFile (const Line& line, double bpm)
         int end = t + line.holds[(size_t) t];
         bool intoSlide = end < line.ticks && (line.flags[(size_t) end] & 1);
         int off = std::min (end * Q + (intoSlide ? 2 : -2), line.ticks * Q - 1);
-        ev.push_back ({ t * Q, 1, 0x90, (uint8_t) n, (uint8_t) std::clamp (line.vel (t), 1, 127) });
+        if (int sw = line.swoop (t); sw != 0 && n + sw >= 0 && n + sw <= 127)
+        {
+            // the swoop's short high note, starting with the note (written first, so a gliding 808 dives from it)
+            int sl = std::max (2, (int) std::round (kSwoopBeats * 96));
+            ev.push_back ({ t * Q, 1, 0x90, (uint8_t) (n + sw), (uint8_t) std::clamp (line.vel (t), 1, 127) });
+            ev.push_back ({ std::min (t * Q + sl, line.ticks * Q - 1), 0, 0x80, (uint8_t) (n + sw), 0 });
+        }
+        ev.push_back ({ t * Q, 2, 0x90, (uint8_t) n, (uint8_t) std::clamp (line.vel (t), 1, 127) });
         ev.push_back ({ std::max (t * Q + 1, off), 0, 0x80, (uint8_t) n, 0 });
     }
     std::stable_sort (ev.begin(), ev.end(), [] (const Ev& x, const Ev& y) { return x.t != y.t ? x.t < y.t : x.order < y.order; });

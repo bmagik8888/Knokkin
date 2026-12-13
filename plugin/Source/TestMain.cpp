@@ -203,6 +203,18 @@ int main (int argc, char** argv)
             auto p = lib.at (i); juce::String h; for (auto& n : p.notes) { if (n.t >= 96) break; h << n.t << (n.slide ? "~" : "") << "(" << n.iv << ") "; }
             std::cout << "  " << p.name << " | " << p.genre << " " << p.type << " " << p.bpm << " BPM, " << p.bars << " bars, home " << p.tonic << (p.minor ? "m" : "") << " | bar 1: " << h << std::endl;
         }
+        {
+            int drill = 0, jay = 0, sw = 0, swNotes = 0, notes = 0;
+            for (int i = 0; i < lib.count(); ++i)
+            {
+                auto p = lib.at (i); if (p.genre != "Drill") continue;
+                ++drill; bool any = false;
+                for (auto& n : p.notes) { ++notes; if (n.swoop) { ++swNotes; any = true; } }
+                if (any) ++sw;
+            }
+            for (int i = 0; i < lib.count(); ++i) { auto p = lib.at (i); if (p.genre == "Drill" && p.name.containsIgnoreCase ("bpm]")) ++jay; }
+            std::cout << "kits: Drill " << drill << " patterns (" << sw << " with swoops, " << swNotes << " of " << notes << " notes swoop)" << std::endl;
+        }
         KnokkinProcessor q; q.patMode = 3;
         for (auto gname : { "Trap", "Drill", "R&B", "West Coast", "Rage", "House" })
         {
@@ -337,6 +349,63 @@ int main (int argc, char** argv)
         styleReport << "style " << gname << ": " << hits << "| " << KnokkinProcessor::bank()[(size_t) (int) p.params.getRawParameterValue ("sound")->load()].category
                     << " " << KnokkinProcessor::bank()[(size_t) (int) p.params.getRawParameterValue ("sound")->load()].name << "\n";
     }
+    // drill swoops (round 48): KNOKK in Drill writes them in every pattern mode, they reach the MIDI file as a short
+    // high note starting with the note, and the session keeps them
+    juce::String drillReport; bool drillOk = false;
+    {
+        int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == "Drill") gi = i;
+        int modeKeep = p.patMode; int sw = 0, notesN = 0, midiPairs = 0; std::map<int, int> heights;
+        p.setParam ("slide", 60);
+        for (int mode : { 1, 0 })
+            for (int k = 0; k < 6; ++k)
+            {
+                p.patMode = mode; p.following = false; p.pickGenre (gi, ""); p.knokk (true);
+                auto l = p.currentLine();
+                for (int t = 0; t < l->ticks; ++t) if (l->notes[(size_t) t]) { ++notesN; if (int v = l->swoop (t)) { ++sw; heights[v]++; } }
+                auto bytes = knokk::midiFile (*l, 142);
+                juce::MemoryInputStream in (bytes.data(), bytes.size(), false); juce::MidiFile mf; mf.readFrom (in);
+                juce::MidiMessageSequence seq (*mf.getTrack (0)); seq.updateMatchedPairs();
+                for (int i = 0; i < seq.getNumEvents(); ++i)
+                {
+                    auto* e = seq.getEventPointer (i); if (! e->message.isNoteOn() || e->noteOffObject == nullptr) continue;
+                    double len = e->noteOffObject->message.getTimeStamp() - e->message.getTimeStamp();
+                    for (int j = 0; j < seq.getNumEvents(); ++j)
+                    {
+                        auto* f = seq.getEventPointer (j);
+                        if (j != i && f->message.isNoteOn() && f->message.getTimeStamp() == e->message.getTimeStamp() && f->message.getNoteNumber() < e->message.getNoteNumber() && len <= 12) { ++midiPairs; break; }
+                    }
+                }
+            }
+        // the session keeps them
+        juce::MemoryBlock st; p.getStateInformation (st);
+        int kept = 0; { KnokkinProcessor q; q.setStateInformation (st.getData(), (int) st.getSize()); auto l = q.currentLine(); for (int t = 0; t < l->ticks; ++t) if (l->swoop (t)) ++kept; }
+        int before = 0; { auto l = p.currentLine(); for (int t = 0; t < l->ticks; ++t) if (l->swoop (t)) ++before; }
+        juce::String hs; for (auto& [h, c] : heights) hs << "+" << h << " x" << c << " ";
+        drillOk = sw > 0 && midiPairs >= sw && kept == before;
+        drillReport << "drill swoops: " << sw << " of " << notesN << " notes (" << juce::String (100.0 * sw / std::max (1, notesN), 0) << "%), heights " << hs
+                    << "| MIDI swoop notes " << midiPairs << " | kept by the session " << kept << "/" << before << " " << (drillOk ? "ok" : "NO") << "\n";
+        {
+            // a picture of a Drill line in the piano roll, its swoops drawn
+            p.patMode = 1; p.knokk (true);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); ed->setSize (1140, 705);
+            if (auto* ke = dynamic_cast<KnokkinEditor*> (ed.get())) ke->setPage (KnokkinEditor::roll);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto f = outDir.getChildFile ("knokkin-roll-drill.png"); f.deleteFile();
+            juce::PNGImageFormat png; if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+        }
+        p.patMode = modeKeep; p.setParam ("slide", 0);
+    }
+    // the DAW leads: its PLAY plays the line, its STOP stops KNOKKIN (its own PLAY too)
+    juce::String dawReport; bool dawOk = false;
+    {
+        p.knokk (true); juce::AudioBuffer<float> b2 (2, block);
+        p.internalPlay.store (true); head.playing = true; head.ppq = 0; float pk = 0;
+        for (int i = 0; i < 60; ++i) { juce::MidiBuffer m; p.processBlock (b2, m); pk = std::max (pk, b2.getMagnitude (0, 0, block)); head.ppq += block / sr * head.bpm / 60; }
+        bool ranWithDaw = p.isRunning() && pk > .01f;
+        head.playing = false; { juce::MidiBuffer m; p.processBlock (b2, m); }
+        dawOk = ranWithDaw && ! p.internalPlay.load() && ! p.isRunning();
+        dawReport << "daw sync: plays with the DAW " << (ranWithDaw ? "yes" : "NO") << ", stops when the DAW stops " << (! p.internalPlay.load() && ! p.isRunning() ? "yes" : "NO") << "\n";
+    }
     // the piano roll's edit tools and undo
     juce::String rollReport; bool rollOk = false;
     {
@@ -399,12 +468,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << rollReport << followReport << styleReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

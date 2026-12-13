@@ -12,7 +12,7 @@
 
 namespace knokk
 {
-struct KitNote { int t = 0, len = 6, iv = 0; bool slide = false; };
+struct KitNote { int t = 0, len = 6, iv = 0; bool slide = false; int swoop = 0; };
 struct KitPattern { juce::String name, genre, type; double bpm = 140; int bars = 1, tonic = 0; bool minor = true; std::vector<KitNote> notes; };
 
 class KitLibrary
@@ -33,7 +33,7 @@ public:
 
     static juce::File settingsDir() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio"); }
     static juce::File foldersFile() { return settingsDir().getChildFile ("knokkin-midi-folders.txt"); }
-    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits.txt"); }
+    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits-v2.txt"); }   // v2: swoops, Jay Cactus = Drill
 
     juce::StringArray folders() const
     {
@@ -158,7 +158,7 @@ public:
     {
         auto p = path.toLowerCase().replace ("/", "\\");
         auto has = [&] (const char* w) { return p.contains (w); };
-        if (has ("drill") || has ("\\uk")) return "Drill";
+        if (has ("drill") || has ("cactus") || has ("\\uk")) return "Drill";
         if (has ("rage") || has ("whole lotta red")) return "Rage";
         if (has ("west coast")) return "West Coast";
         if (has ("r&b") || has ("rnb")) return "R&B";
@@ -216,9 +216,31 @@ public:
         }
         if (all.size() < 2) return false;
         std::sort (all.begin(), all.end(), [] (const N& a, const N& b) { return a.s != b.s ? a.s < b.s : a.p < b.p; });
+        // drill swoops: a short note (up to 0.3 beat) starting with a longer, lower note is that note's swoop (the
+        // 808 dives from it), kept as the interval and taken out of the notes
+        std::map<size_t, int> swoopOf;
+        {
+            std::vector<bool> gone (all.size());
+            for (size_t a = 0; a < all.size(); ++a)
+            {
+                double la = all[a].e - all[a].s; if (la > .3) continue;
+                for (size_t b = 0; b < all.size(); ++b)
+                    if (b != a && ! gone[b] && std::abs (all[b].s - all[a].s) <= .07 && all[b].p < all[a].p && all[b].e - all[b].s > la)
+                    { gone[a] = true; if (! swoopOf.count (b)) swoopOf[b] = all[a].p - all[b].p; break; }
+            }
+            std::vector<N> kept; std::map<size_t, int> remap;
+            for (size_t a = 0; a < all.size(); ++a) if (! gone[a]) { if (swoopOf.count (a)) remap[kept.size()] = swoopOf[a]; kept.push_back (all[a]); }
+            all = kept; swoopOf = remap;
+        }
+        if (all.size() < 2) return false;
         // the lowest voice: one note at a time, the lowest when several start together
-        std::vector<N> mono;
-        for (auto& n : all) { if (! mono.empty() && std::abs (mono.back().s - n.s) < 1.0 / 32) { if (n.p < mono.back().p) mono.back() = n; continue; } mono.push_back (n); }
+        std::vector<N> mono; std::vector<int> monoSwoop;
+        for (size_t k = 0; k < all.size(); ++k)
+        {
+            auto& n = all[k]; int sw = swoopOf.count (k) ? swoopOf[k] : 0;
+            if (! mono.empty() && std::abs (mono.back().s - n.s) < 1.0 / 32) { if (n.p < mono.back().p) { mono.back() = n; monoSwoop.back() = sw; } continue; }
+            mono.push_back (n); monoSwoop.push_back (sw);
+        }
         double origin = std::floor (mono.front().s / 4) * 4;
         double lastEnd = 0; for (auto& n : mono) lastEnd = std::max (lastEnd, n.e - origin);
         int needBars = std::max (1, (int) std::ceil (lastEnd / 4 - .02)), bars = 1;
@@ -246,7 +268,7 @@ public:
             bool slide = i > 0 && mono[i - 1].e > mono[i].s + 1.0 / 32 && mono[i - 1].p != mono[i].p;
             juce::ignoreUnused (slideNext);
             if (! out.notes.empty() && out.notes.back().t == t) continue;
-            out.notes.push_back ({ t, len, mono[i].p - base, slide });
+            out.notes.push_back ({ t, len, mono[i].p - base, slide, std::clamp (monoSwoop[i], 0, 36) });
         }
         return out.notes.size() >= 2;
     }
@@ -300,7 +322,7 @@ private:
         for (auto& p : pats)
         {
             s << p.name.replaceCharacter ('|', '/') << "|" << p.genre << "|" << p.type << "|" << p.bpm << "|" << p.bars << "|" << p.tonic << "|" << (p.minor ? 1 : 0) << "|";
-            for (auto& n : p.notes) s << n.t << "," << n.len << "," << n.iv << "," << (n.slide ? 1 : 0) << ";";
+            for (auto& n : p.notes) s << n.t << "," << n.len << "," << n.iv << "," << (n.slide ? 1 : 0) << "," << n.swoop << ";";
             s << "\n";
         }
         settingsDir().createDirectory();
@@ -319,7 +341,7 @@ private:
             for (auto& n : juce::StringArray::fromTokens (c[7], ";", ""))
             {
                 auto q = juce::StringArray::fromTokens (n, ",", "");
-                if (q.size() == 4) p.notes.push_back ({ q[0].getIntValue(), q[1].getIntValue(), q[2].getIntValue(), q[3] == "1" });
+                if (q.size() >= 4) p.notes.push_back ({ q[0].getIntValue(), q[1].getIntValue(), q[2].getIntValue(), q[3] == "1", q.size() >= 5 ? q[4].getIntValue() : 0 });
             }
             if (p.notes.size() >= 2) pats.push_back (std::move (p));
         }

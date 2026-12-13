@@ -65,7 +65,7 @@ std::vector<PNote> LineView::notes() const
     auto ln = proc.currentLine(); std::vector<PNote> v;
     for (int t = 0; t < ln->ticks; ++t)
         if (int n = ln->notes[(size_t) t])
-            v.push_back ({ t, juce::jlimit (1, ln->ticks - t, std::max (1, (int) ln->holds[(size_t) t])), n, ln->vel (t), (ln->flags[(size_t) t] & 1) != 0, ln->muted (t) });
+            v.push_back ({ t, juce::jlimit (1, ln->ticks - t, std::max (1, (int) ln->holds[(size_t) t])), n, ln->vel (t), (ln->flags[(size_t) t] & 1) != 0, ln->muted (t), ln->swoop (t) });
     return v;
 }
 
@@ -94,6 +94,7 @@ void LineView::commit (std::vector<PNote> ns, const juce::String& message)
         l->flags[(size_t) n.start] = (uint8_t) ((n.slide ? 1 : 0) | (early && len <= 255 ? 2 : 0) | (n.mute ? 4 : 0));
         l->holds[(size_t) n.start] = (uint8_t) juce::jlimit (1, 255, len);
         l->vels[(size_t) n.start] = (uint8_t) juce::jlimit (1, 127, n.vel);
+        l->swoops[(size_t) n.start] = (int8_t) (n.pitch + n.swoop <= 127 ? juce::jlimit (0, 36, n.swoop) : 0);
     }
     proc.setLine (l);
     proc.generated = false;
@@ -194,7 +195,7 @@ juce::String LineView::info() const
     {
         auto& n = ns[(size_t) i];
         return proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1) + face::DOT() + "BAR " + juce::String (n.start / knokk::TPB + 1) + "." + juce::String (n.start % knokk::TPB / knokk::BEAT + 1)
-               + face::DOT() + "LEN " + juce::String (n.len) + face::DOT() + "VEL " + juce::String (n.vel) + (n.slide ? face::DOT() + "SLIDE" : juce::String()) + (n.mute ? face::DOT() + "MUTED" : juce::String());
+               + face::DOT() + "LEN " + juce::String (n.len) + face::DOT() + "VEL " + juce::String (n.vel) + (n.slide ? face::DOT() + "SLIDE" : juce::String()) + (n.swoop > 0 ? face::DOT() + "SWOOP +" + juce::String (n.swoop) : juce::String()) + (n.mute ? face::DOT() + "MUTED" : juce::String());
     }
     return juce::String ((int) ns.size()) + " NOTES" + (sel.empty() ? juce::String() : face::DOT() + juce::String ((int) sel.size()) + " SELECTED") + face::DOT() + toolHint();
 }
@@ -268,6 +269,17 @@ void LineView::paint (juce::Graphics& g)
                 fillRoundV (g, r, rad, mix (pal.accent, juce::Colours::white, on ? .38 : .14), mix (pal.accent, juce::Colours::black, .25));
                 fillRound (g, r, rad, A (juce::Colours::black, .45 * (1 - juce::jlimit (.05, 1.0, n.vel / 127.0))));   // velocity: how lit the note is
                 strokeRound (g, r, rad, on ? juce::Colours::white : (int) i == hover ? A (juce::Colours::white, .8) : mix (pal.accent, juce::Colours::black, .55), on ? 1.3f : 1.f);
+            }
+            if (n.swoop > 0 && ! n.mute)
+            {
+                // the drill swoop: its short high note, and the dive from it into the note
+                float sy = py (n.pitch + n.swoop) + .6f, sw = std::max (3.f, tx (n.start + 2) - x);
+                if (sy + h > G.getY())
+                {
+                    fillRound (g, R (x, sy, sw, h), rad, A (pal.accent, .45)); strokeRound (g, R (x, sy, sw, h), rad, A (juce::Colours::white, .55), .8f);
+                    juce::Path dive; dive.startNewSubPath (x + sw, sy + h / 2); dive.quadraticTo (x + sw * 1.6f, y + h / 2, x + sw * 2.2f, y + h / 2);
+                    g.setColour (A (juce::Colours::white, .7)); g.strokePath (dive, juce::PathStrokeType (1.1f));
+                }
             }
             if (n.slide && ! n.mute) { juce::Path tri; tri.addTriangle (x + 2, y + 1.5f, x + 2 + h * .55f, y + h / 2, x + 2, y + h - 1.5f); g.setColour (A (juce::Colours::white, .85)); g.fillPath (tri); }
             float fs = std::min (8.f, rowH - 2.5f);
@@ -552,6 +564,7 @@ bool LineView::keyPressed (const juce::KeyPress& kp)
         if (ch == (juce::juce_wchar) keys[i])
         { tool = (Tool) i; proc.statusText = juce::String (toolName (i)) + ": " + toolHint(); repaint(); if (auto* p = getParentComponent()) p->repaint(); return true; }
     if (ch == 'S') { op ("slide"); return true; }
+    if (ch == 'W') { op ("swoop"); return true; }
     if (ch == 'M') { op ("mute"); return true; }
     return false;
 }
@@ -639,6 +652,7 @@ void LineView::op (const juce::String& id)
             else if (id == "up" || id == "down" || id == "octup" || id == "octdown") { n.pitch = juce::jlimit (kPMin, kPMax, n.pitch + (id == "up" ? 1 : id == "down" ? -1 : id == "octup" ? 12 : -12)); msg = "Transposed to " + proc.noteSpelled (n.pitch) + juce::String (n.pitch / 12 - 1); }
             else if (id == "left" || id == "right") { n.start = juce::jlimit (0, ticks - 1, n.start + (id == "left" ? -snap : snap)); msg = "Nudged by " + juce::String (snapName (snapIndex)); }
             else if (id == "slide") { n.slide = ! n.slide; msg = n.slide ? "Slides in" : "No slide"; }
+            else if (id == "swoop") { n.swoop = n.swoop > 0 ? 0 : 12; msg = n.swoop ? "Drill swoop: dives from an octave up into the note" : "No swoop"; }
             else if (id == "mute") { n.mute = ! n.mute; msg = n.mute ? "Muted" : "Unmuted"; }
             else if (id == "humanize") { n.vel = juce::jlimit (30, 127, n.vel + rnd.nextInt (31) - 15); if (n.len > 3) n.len = std::max (1, n.len + rnd.nextInt (5) - 2); msg = "Humanized velocity and length"; }
             else if (id == "random") { n.pitch = fitPitch (n.pitch + rnd.nextInt (11) - 5); msg = "Randomized the notes (in the scale, same rhythm)"; }
@@ -1162,7 +1176,7 @@ void KnokkinEditor::drawHotspots (juce::Graphics& g)
     auto sr = photoFit (body);
     auto tr = b.trunk; bool right = b.trunkRight();
     auto Tx = [&] (float f) { return tr.getX() + tr.getWidth() * (right ? 1 - f : f); };
-    bool playing = proc.internalPlay.load();
+    bool playing = proc.internalPlay.load() || proc.isRunning();
     juce::String paintLabel = "PAINT" + DOT() + (proc.paint > 0 ? "+" : "") + juce::String (proc.paint) + U ("\xc2\xb0");
     struct Hs { const char* id; juce::String label; float fx, fy, dx, dy; };
     Hs spots[] = {
@@ -2082,7 +2096,7 @@ void KnokkinEditor::drawRollPage (juce::Graphics& g)
     x = 24;
     std::pair<const char*, juce::String> ops[] = { { "quantize", "QUANTIZE" }, { "chop", "CHOP" }, { "glue", "GLUE" }, { "legato", "LEGATO" }, { "arp", "ARP" },
         { "fliph", U ("FLIP \xe2\x86\x94") }, { "flipv", U ("FLIP \xe2\x86\x95") }, { "humanize", "HUMANIZE" }, { "random", "RANDOM" }, { "toscale", "TO SCALE" },
-        { "dup", "DUPLICATE" }, { "slide", "SLIDE" }, { "half", U ("\xc2\xbd LEN") }, { "double", U ("2\xc3\x97 LEN") }, { "copy", "COPY" }, { "paste", "PASTE" },
+        { "dup", "DUPLICATE" }, { "slide", "SLIDE" }, { "swoop", "SWOOP" }, { "half", U ("\xc2\xbd LEN") }, { "double", U ("2\xc3\x97 LEN") }, { "copy", "COPY" }, { "paste", "PASTE" },
         { "clear", "CLEAR" }, { "knokk", "KNOKK" } };
     for (auto& [id, label] : ops)
     {

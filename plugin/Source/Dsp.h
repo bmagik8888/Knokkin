@@ -391,7 +391,8 @@ public:
     void prepare (double rate) { hostRate = rate; fx.prepare (rate); reset(); }
     void reset() { v1 = {}; v2 = {}; lastX = lastF = 0; s1 = s2 = s3 = s4 = fenv = 0; smoothed = false; }
 
-    void noteOn (int note, bool slideInto, double vel)
+    /// glideSeconds > 0: this glide takes about that long whatever SLIDE says (a drill swoop's dive).
+    void noteOn (int note, bool slideInto, double vel, double glideSeconds = -1)
     {
         if (bank == nullptr || bank->empty()) return;
         int s = sound >= kUserSound && user != nullptr && ! user->empty() ? std::min (sound, kUserSound + (int) user->size() - 1) : std::clamp (sound, 0, (int) bank->size() - 1);
@@ -401,8 +402,8 @@ public:
         bool glide = (slideInto || legato > 0) && v1.on && v1.snd == s && v1.level > 0.05;
         if (glide)
         {
-            double tau = (slide * 0.25 / 100 + 0.03) / 3;
-            if (legato == 2) tau *= 0.5 + std::abs (semi - v1.target) / 12;
+            double tau = glideSeconds > 0 ? glideSeconds / 3 : (slide * 0.25 / 100 + 0.03) / 3;
+            if (legato == 2 && glideSeconds <= 0) tau *= 0.5 + std::abs (semi - v1.target) / 12;
             v1.target = semi; v1.glide = 1 - std::exp (-1 / (tau * hostRate)); v1.vel = vel;
         }
         else

@@ -165,7 +165,7 @@ private:
     std::atomic<bool> running { false };
     std::atomic<float> meterNow { 0 }, inLevel { 0 };
     std::atomic<int> auditionNote { -1 };
-    double internalPpq = 0, lastTickEnd = -1;
+    double internalPpq = 0, lastTickEnd = -1; bool wasDawPlaying = false;
     long long releaseAt = -1; int patNote = -1;
     double sr = 44100;
     float meterEnv = 0;
@@ -175,7 +175,7 @@ private:
     std::atomic<double> capBpm { 0 };
     std::vector<float> loopAudio; double loopRate = 44100; mutable juce::SpinLock loopLock;
     // the audio thread's working lists, made once so playing never allocates memory
-    struct PEv { int at; int kind; int note; bool slide; int vel; };
+    struct PEv { int at; int kind; int note; bool slide; int vel; };   // kind 4: a swoop's dive into its note
     struct PHit { double at; long long k; int idx; };
     std::vector<PEv> evBuf; std::vector<PHit> hitBuf; juce::MidiBuffer outBuf; std::vector<float> monoBuf;
     void setLoopAudio (const std::vector<float>& a, double rate, double bpm, int bars, bool playIt);
