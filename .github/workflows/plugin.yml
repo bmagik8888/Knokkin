@@ -34,7 +34,7 @@ jobs:
       - run: ./build/KnokkinTest_artefacts/Release/KnokkinTest "$PWD/build/test"
       - name: where it stopped (only when the test fails)
         if: failure()
-        run: lldb --batch -o run -k "thread backtrace all" -k "quit 1" -- ./build/KnokkinTest_artefacts/Release/KnokkinTest "$PWD/build/test2" 2>&1 | grep -v "^style\|^  " | tail -150
+        run: lldb --batch -o run -k "thread backtrace all" -k "quit 1" -- ./build/KnokkinTest_artefacts/Release/KnokkinTest "$PWD/build/test2" 2>&1 | grep -v "^style " | tail -200
       - run: ./build/KnokkinTest_artefacts/Release/KnokkinTest --host "$PWD/build/KNOKKIN_artefacts/Release/VST3/KNOKKIN.vst3"
       - name: package
         run: |
