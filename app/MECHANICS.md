@@ -219,7 +219,7 @@ Window: face laid out at 760 x 470, native window 1.5x (uiWidth default 1140, cl
 
 ## The photographic stage (round 13)
 
-- Source: the person's own OX8 design hand-off in `C:\Users\BMagix\Mock-up Desigins` — `OX8-BRIEF.md`
+- Source: the person's own OX8 design hand-off in `%USERPROFILE%\Mock-up Desigins` — `OX8-BRIEF.md`
   section 2 and its renders (`assets/doors.jpg`, `assets/cars/*.jpg`, `assets/candy.jpg`, `assets/hero.jpg`),
   all 1568 x 672. The brief says the stage is "a real render, not vector art"; those renders are copied into
   `app/assets/` (the app's own build output) and used as the car. No vendor (Cymatics) image is used.
