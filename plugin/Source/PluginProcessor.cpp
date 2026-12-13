@@ -73,6 +73,8 @@ KnokkinProcessor::KnokkinProcessor() : AudioProcessor (buses()), params (*this, 
     barLock.assign (8, false);
     statusText = "Empty line: press KNOKK, play MIDI from your DAW, or CAPTURE a loop for Knokk Finder";
     nnSettings.lowKey = 21; nnSettings.highKey = 48;
+    knokk::UserSounds::get().ensureLoaded();   // YOUR SOUNDS are read in the background too
+    startTimerHz (4);
     knokk::KitLibrary::get().ensureLoaded();   // the person's MIDI kits are read in the background   // Knokk Finder listens to the low end only (up to C3)
 }
 
@@ -82,8 +84,10 @@ KnokkinProcessor::~KnokkinProcessor()
     if (nnThread && nnThread->joinable()) nnThread->join();
     // the last KNOKKIN closing: stop the kit reader and let go of the finder's engine here, on the host's thread,
     // so nothing is left to do while the DLL unloads (that's where FL Studio hung on exit)
+    stopTimer();
     if (--liveInstances == 0)
     {
+        knokk::UserSounds::get().shutdown();
         knokk::KitLibrary::get().shutdown();
         knokk::Neural::get().shutdown();
     }
@@ -110,7 +114,8 @@ void KnokkinProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 void KnokkinProcessor::syncEngine (knokk::Engine& e) const
 {
     auto P = [this] (const char* id) { return (double) params.getRawParameterValue (id)->load(); };
-    e.sound = (int) P ("sound"); e.slide = P ("slide"); e.drive = P ("drive"); e.tail = P ("tail"); e.volumeDb = P ("volume");
+    int us = userSound.load();
+    e.sound = us >= 0 ? knokk::kUserSound + us : (int) P ("sound"); e.slide = P ("slide"); e.drive = P ("drive"); e.tail = P ("tail"); e.volumeDb = P ("volume");
     e.unison = (int) P ("unison"); e.detune = P ("detune"); e.spread = P ("spread"); e.uniLevel = P ("unilevel");
     e.dragon = P ("growl"); e.subLevel = P ("sub"); e.fm = P ("fm") / 100; e.cutoff = P ("cutoff") / 100; e.reso = P ("reso") / 100;
     e.attack = P ("attack") / 1000; e.decay = std::max (.005, P ("decay") / 1000); e.sustain = P ("sustain") / 100; e.release = std::max (.001, P ("release") / 1000);
@@ -171,6 +176,8 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
     buffer.clear();
+    { const juce::SpinLock::ScopedTryLockType l (userLock); if (l.isLocked() && userAudio != userShared) userAudio = userShared; }
+    engine.user = userAudio.get();
     syncEngine (engine);
     engine.fx.bpm = bpm;
 
@@ -493,9 +500,9 @@ void KnokkinProcessor::pickGenre (int g, const juce::String& how)
     }
     else { internalBpm.store (gr.typical); tempo = "tempo set to " + juce::String (gr.typical) + " BPM"; }
     int snd = soundForGenre (g);
-    setParam ("sound", (float) snd);
+    if (userSound.load() < 0) setParam ("sound", (float) snd);   // one of YOUR SOUNDS stays loaded when the genre changes
     knokk (true);   // the whole pattern switches to one that belongs to the genre (its style, its knobs, its sound)
-    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo + ", " + juce::String (bank()[(size_t) snd].name) + (patMode == 3 && lastKit.isNotEmpty() ? " - " + lastKit : juce::String());
+    statusText = how + gr.name + ": " + juce::String (gr.lo) + "-" + juce::String (gr.hi) + " BPM, " + tempo + ", " + currentSoundName() + (patMode == 3 && lastKit.isNotEmpty() ? " - " + lastKit : juce::String());
 }
 
 juce::String KnokkinProcessor::patternStatus() const
@@ -529,7 +536,74 @@ juce::File KnokkinProcessor::writeMidiFile()
     auto bytes = knokk::midiFile (*currentLine(), lastBpm.load());
     auto f = tempFile ("line", ".mid");
     f.replaceWithData (bytes.data(), bytes.size());
+    autoSaveMidi (bytes, "Line");
     return f;
+}
+
+/// Like a drum plug-in keeping what you used: Documents/KNOKKIN/MIDI/<YYYY-MM-DD>/KNOKKIN - <genre> - <key> - <BPM> BPM
+/// - <sound> - <time>.mid. The same MIDI dragged twice is kept once.
+juce::File KnokkinProcessor::autoSaveMidi (const std::vector<uint8_t>& bytes, const juce::String& what)
+{
+    if (bytes.empty() || ! autoSave) return {};
+    if (bytes == lastSavedBytes && lastAutoSave.existsAsFile()) return lastAutoSave;
+    auto now = juce::Time::getCurrentTime();
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("KNOKKIN").getChildFile ("MIDI").getChildFile (now.formatted ("%Y-%m-%d"));
+    if (! dir.createDirectory()) return {};
+    int g = std::clamp (genre(), 0, kNumGenres - 1);
+    auto keepUser = userList();
+    const auto& sound = currentSound();
+    juce::String name = "KNOKKIN - " + juce::String (kGenres[g].name).replace ("?", "").trim() + " - " + keyLabel (key()) + " - " + juce::String ((int) std::round (lastBpm.load())) + " BPM - "
+                      + juce::String (sound.category) + " " + juce::String (sound.name) + (what == "Line" ? juce::String() : " - " + what) + " - " + now.formatted ("%H.%M.%S");
+    auto f = dir.getChildFile (juce::File::createLegalFileName (name) + ".mid");
+    if (f.replaceWithData (bytes.data(), bytes.size())) { lastSavedBytes = bytes; lastAutoSave = f; }
+    return f;
+}
+
+// ------------------------------------------------------------------------------------------------ YOUR SOUNDS
+
+const knokk::Sound& KnokkinProcessor::currentSound() const
+{
+    int us = userSound.load();
+    if (us >= 0)
+    {
+        const juce::SpinLock::ScopedLockType l (userLock);
+        if (userShared && us < (int) userShared->size()) return (*userShared)[(size_t) us];   // the list is never changed in place, and userShared keeps it alive
+    }
+    return bank()[(size_t) std::clamp ((int) params.getRawParameterValue ("sound")->load(), 0, (int) bank().size() - 1)];
+}
+
+void KnokkinProcessor::chooseUserSound (int i)
+{
+    auto l = userList();
+    if (! l || i < 0 || i >= (int) l->size()) return;
+    userSound.store (i);
+    statusText = "YOUR SOUNDS: " + juce::String ((*l)[(size_t) i].category) + " " + juce::String ((*l)[(size_t) i].name);
+}
+
+void KnokkinProcessor::chooseBankSound (int i)
+{
+    userSound.store (-1);
+    setParam ("sound", (float) std::clamp (i, 0, (int) bank().size() - 1));
+}
+
+void KnokkinProcessor::refreshUserSounds()
+{
+    auto& lib = knokk::UserSounds::get();
+    juce::String keep; int us = userSound.load();
+    { auto old = userList(); if (old && us >= 0 && us < (int) old->size()) keep = juce::String ((*old)[(size_t) us].category) + "|" + juce::String ((*old)[(size_t) us].name); }
+    auto now = lib.sounds();
+    { const juce::SpinLock::ScopedLockType l (userLock); userShared = now; }
+    userSeen = lib.version.load();
+    if (userPending.isNotEmpty()) { keep = userPending; }
+    if (keep.isEmpty()) { if (us >= 0 && (! now || us >= (int) now->size())) userSound.store (-1); return; }
+    int found = -1;
+    if (now) for (int i = 0; i < (int) now->size(); ++i) if (juce::String ((*now)[(size_t) i].category) + "|" + juce::String ((*now)[(size_t) i].name) == keep) { found = i; break; }
+    if (found >= 0 || ! lib.loading()) { userSound.store (found); userPending = {}; }
+}
+
+void KnokkinProcessor::timerCallback()
+{
+    if (knokk::UserSounds::get().version.load() != userSeen) refreshUserSounds();
 }
 
 static bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b, double rate)
@@ -549,7 +623,8 @@ juce::File KnokkinProcessor::writeWavFile()
     // the line through a copy of the engine, offline at 44.1 kHz: one loop plus a second for the tail and effects
     auto ln = currentLine();
     const double rate = 44100, bpm = lastBpm.load();
-    knokk::Engine e; e.bank = &bank(); syncEngine (e); e.prepare (rate); e.fx.bpm = bpm;
+    auto keepUser = userList();
+    knokk::Engine e; e.bank = &bank(); e.user = keepUser.get(); syncEngine (e); e.prepare (rate); e.fx.bpm = bpm;
     double spt = rate * 60.0 / bpm / knokk::BEAT, swing = params.getRawParameterValue ("swing")->load() / 100.0 * 3;
     int total = (int) (ln->ticks * spt + rate);
     juce::AudioBuffer<float> b (2, total); b.clear();
@@ -580,7 +655,8 @@ juce::File KnokkinProcessor::writeWavFile()
 
 juce::File KnokkinProcessor::writeSoundFile()
 {
-    const auto& s = bank()[(size_t) std::clamp ((int) params.getRawParameterValue ("sound")->load(), 0, (int) bank().size() - 1)];
+    auto keepUser = userList();
+    const auto& s = currentSound();
     juce::AudioBuffer<float> b (1, (int) s.data.size());
     b.copyFrom (0, 0, s.data.data(), (int) s.data.size());
     auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::File::createLegalFileName ("KNOKKIN " + juce::String (s.category) + " " + juce::String (s.name)) + ".wav");
@@ -781,6 +857,7 @@ juce::File KnokkinProcessor::writeNeuralMidi (bool bassOnly)
     auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::File::createLegalFileName ("KNOKKIN neural " + nnSourceName + (bassOnly ? " bass" : " all")) + ".mid");
     f.deleteFile();
     if (auto os = f.createOutputStream()) mf.writeTo (*os);
+    { juce::MemoryOutputStream mo; mf.writeTo (mo); auto* d = static_cast<const uint8_t*> (mo.getData()); autoSaveMidi (std::vector<uint8_t> (d, d + mo.getDataSize()), "Knokk Finder " + nnSourceName); }
     return f;
 }
 
@@ -837,7 +914,8 @@ bool KnokkinProcessor::writeKit (knokk::Line& l)
     lib.ensureLoaded();
     if (! lib.ready()) { lastKit = "MIDI KITS are still being read..."; return false; }
     int g = genre();
-    const auto& snd = bank()[(size_t) std::clamp ((int) params.getRawParameterValue ("sound")->load(), 0, (int) bank().size() - 1)];
+    auto keepUser = userList();
+    const auto& snd = currentSound();
     auto list = lib.matching (kGenres[std::clamp (g, 0, kNumGenres - 1)].name, snd.category);
     if (list.empty()) { lastKit = juce::String ("No MIDI KITS for ") + kGenres[g].name + ": the genre's own style wrote this one"; return false; }
     knokk::Rng r (seed ^ 0x51D3u);
@@ -1040,6 +1118,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("body", body, nullptr); state.setProperty ("paint", paint, nullptr); state.setProperty ("generated", generated, nullptr);
     state.setProperty ("bpm", internalBpm.load(), nullptr);
     state.setProperty ("decklock", deckLock, nullptr);
+    { auto keepUser = userList(); auto& cs = currentSound(); state.setProperty ("usersound", userSound.load() >= 0 ? juce::String (cs.category) + "|" + juce::String (cs.name) : juce::String(), nullptr); }
     state.setProperty ("scale", scaleMode, nullptr); state.setProperty ("spelling", spelling, nullptr);
     state.setProperty ("pattern", juce::String (patMode) + "," + juce::String (subStyle) + "," + juce::String (quantIndex) + "," + juce::String (octShift) + ","
                                   + juce::String (rangeLow) + "," + juce::String (rangeHigh) + "," + juce::String (nameStyle), nullptr);
@@ -1068,11 +1147,13 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
     body = state.getProperty ("body", -1); paint = state.getProperty ("paint", 0); generated = state.getProperty ("generated", false);
     if (state.hasProperty ("bpm")) internalBpm.store ((double) state.getProperty ("bpm"));
     deckLock = state.getProperty ("decklock", false);
+    userPending = state.getProperty ("usersound").toString(); userSound.store (-1);
+    if (userPending.isNotEmpty()) refreshUserSounds();
     scaleMode = juce::jlimit (0, 11, (int) state.getProperty ("scale", 0)); spelling = juce::jlimit (0, 2, (int) state.getProperty ("spelling", 0));
     auto pat = juce::StringArray::fromTokens (state.getProperty ("pattern").toString(), ",", "");
     if (pat.size() == 7) { patMode = pat[0].getIntValue(); subStyle = pat[1].getIntValue(); quantIndex = pat[2].getIntValue(); octShift = pat[3].getIntValue();
                            rangeLow = pat[4].getIntValue(); rangeHigh = pat[5].getIntValue(); nameStyle = pat[6].getIntValue(); }
-    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling" }) state.removeProperty (id, nullptr);
+    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling", "usersound" }) state.removeProperty (id, nullptr);
     params.replaceState (state);
 }
 

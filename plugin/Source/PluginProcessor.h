@@ -6,6 +6,7 @@
 #include "PluginThemes.h"
 #include "NeuralNet.h"
 #include "KitLibrary.h"
+#include "UserSounds.h"
 #include <array>
 
 /// KNOKKIN' as a plug-in: an 808 instrument for any DAW. It plays MIDI from the DAW through the KNOKK BANK and the
@@ -13,7 +14,7 @@
 /// plays locked to the DAW's tempo and bar position and goes out as MIDI; it can CAPTURE audio coming into it (or take
 /// a dropped WAV) and turn it into notes with NEURAL NOTE; and the line, its audio and the sound can be dragged into
 /// the DAW as MIDI or WAV.
-class KnokkinProcessor : public juce::AudioProcessor
+class KnokkinProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     KnokkinProcessor();
@@ -97,6 +98,17 @@ public:
     void randomDeck();
     // ---- each genre's own sound
     int soundForGenre (int g) const;
+    // ---- YOUR SOUNDS: the person's own 808s, basses, donks, subs and Reese basses (UserSounds.h)
+    std::atomic<int> userSound { -1 };   // -1: the bank's sound plays; otherwise one of YOUR SOUNDS
+    const knokk::Sound& currentSound() const;
+    juce::String currentSoundName() const { auto& s = currentSound(); return juce::String (s.name); }
+    void chooseUserSound (int i);
+    void chooseBankSound (int i);
+    std::shared_ptr<const std::vector<knokk::Sound>> userList() const { const juce::SpinLock::ScopedLockType l (userLock); return userShared; }
+    void refreshUserSounds();            // after adding or removing: take the library's list now
+    // ---- every MIDI dragged or saved goes into Documents/KNOKKIN/MIDI/<date>/ too, named by genre, key, BPM and sound
+    juce::File autoSaveMidi (const std::vector<uint8_t>& bytes, const juce::String& what);
+    juce::File lastAutoSave; bool autoSave = true;
     // ---- what CAPTURE and LOAD hear: the bass engine finds the bass line, its key and its chords, and the patterns
     // follow them; everything lands on the bar grid at the loop's own tempo
     std::atomic<bool> followPending { false };
@@ -182,6 +194,11 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     static BusesProperties buses();
     void syncEngine (knokk::Engine& e) const;
+    void timerCallback() override;
+    std::shared_ptr<const std::vector<knokk::Sound>> userShared, userAudio;   // userAudio: the audio thread's own copy
+    mutable juce::SpinLock userLock;
+    int userSeen = -1; juce::String userPending;   // a saved choice waiting for the library to be read
+    std::vector<uint8_t> lastSavedBytes;
     juce::File tempFile (const juce::String& kind, const juce::String& ext) const;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KnokkinProcessor)
 };

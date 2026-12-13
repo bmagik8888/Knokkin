@@ -1,4 +1,4 @@
-using System.Drawing.Imaging;
+﻿using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 namespace Subline;
@@ -289,7 +289,23 @@ public static partial class Stage
                 void T(int j) { if (!seen[j] && !keep[j] && !outside[j]) { seen[j] = true; q[tail++] = j; } }
                 if (x > 0) T(i - 1); if (x < w - 1) T(i + 1); if (y > 0) T(i - w); if (y < h - 1) T(i + w);
             }
-            for (int k = 0; k < tail; ++k) { keep[q[k]] = true; if (tail >= 350) glassMask[q[k]] = true; }
+            // a big hole is glass only where it looks like the studio behind; car parts the walk mistook for studio
+            // (a teal pillar, a dark rocker) keep their own colour (round 44)
+            for (int k = 0; k < tail; ++k) { keep[q[k]] = true; if (tail >= 350 && diff[q[k]] < 38) glassMask[q[k]] = true; }
+        }
+        // the parts measured by hand as always car
+        foreach (var poly in body.Keep)
+        {
+            if (poly.Length < 3) continue;
+            int bx0 = Math.Max(0, (int)poly.Min(p => p.X)), bx1 = Math.Min(w - 1, (int)poly.Max(p => p.X)), by0 = Math.Max(0, (int)poly.Min(p => p.Y)), by1 = Math.Min(h - 1, (int)poly.Max(p => p.Y));
+            for (int y = by0; y <= by1; ++y)
+                for (int x = bx0; x <= bx1; ++x)
+                {
+                    bool inside = false;
+                    for (int a = 0, b = poly.Length - 1; a < poly.Length; b = a++)
+                        if ((poly[a].Y > y) != (poly[b].Y > y) && x < (poly[b].X - poly[a].X) * (y - poly[a].Y) / (poly[b].Y - poly[a].Y) + poly[a].X) inside = !inside;
+                    if (inside) { keep[y * w + x] = true; glassMask[y * w + x] = false; }
+                }
         }
         // pull the outline in by one pixel (the halo lives there), then soften it over a 3x3
         var core = new bool[n];

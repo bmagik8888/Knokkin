@@ -665,7 +665,7 @@ KnokkinEditor::KnokkinEditor (KnokkinProcessor& p) : AudioProcessorEditor (&p), 
     T = paletteFor (pluginThemes()[(size_t) shownTheme]);
     rollView.pal = T;
     themeHistory.push_back (shownTheme); themeHistPos = 0;
-    bankTab = sectionOf (sound());
+    bankTab = usingYours() ? 5 : sectionOf (sound());
     setResizable (true, true);
     setResizeLimits ((int) (W * .6f), (int) (H * .6f), (int) (W * 2.5f), (int) (H * 2.5f));
     getConstrainer()->setFixedAspectRatio (W / H);
@@ -711,7 +711,7 @@ void KnokkinEditor::setPage (Page p)
 {
     page = p;
     rollView.setVisible (p == roll);
-    if (p == bank) bankTab = sectionOf (sound());
+    if (p == bank) { bankTab = usingYours() ? 5 : sectionOf (sound()); removeArmed = false; if (usingYours()) yourPack = std::max (0, knokk::UserSounds::get().packOf (proc.userSound.load())); }
     if (p == themes) { themeFamily = 0; themePage = proc.theme() / 24; }
     resized();
     repaint();
@@ -737,12 +737,14 @@ void KnokkinEditor::timerCallback()
         repaint();
     }
     auto msg = proc.takeNeuralStatus(); if (msg.isNotEmpty()) proc.statusText = msg;
+    auto ym = knokk::UserSounds::get().takeMessage(); if (ym.isNotEmpty()) proc.statusText = ym;
     if (proc.followPending.exchange (false)) { proc.autoFollow = false; proc.followHeard(); repaint(); }
     auto ln = proc.currentLine();
     juce::String sig;
     sig << proc.theme() << "|" << sound() << "|" << pv ("genre") << "|" << proc.key() << "|" << proc.bars() << "|" << pv ("rolls") << pv ("slide") << pv ("drive") << pv ("density")
         << pv ("tail") << pv ("volume") << "|" << proc.statusText << "|" << (juce::pointer_sized_int) ln.get() << "|" << (int) proc.shownBpm() << "|" << (int) pv ("genrelock")
-        << "|" << (proc.nnHasResult() ? 1 : 0) << (proc.nnHasSource() ? 1 : 0) << "|" << proc.body << "|" << proc.paint;
+        << "|" << (proc.nnHasResult() ? 1 : 0) << (proc.nnHasSource() ? 1 : 0) << "|" << proc.body << "|" << proc.paint
+        << "|" << proc.userSound.load() << "|" << knokk::UserSounds::get().version.load() << (knokk::UserSounds::get().loading() ? "~" : "");
     bool live = proc.isRunning() || proc.isCapturing() || proc.nnBusy.load() || proc.internalPlay.load();
     auto px = [this] (R r) { return juce::Rectangle<float> (ox + r.getX() * sc, oy + r.getY() * sc, r.getWidth() * sc, r.getHeight() * sc).toNearestInt().expanded (2); };
     if (sig != lastSig) { lastSig = sig; repaint(); if (page == roll) rollView.repaint(); }
@@ -778,6 +780,7 @@ face::R KnokkinEditor::btnRect (const juce::String& id) const
 void KnokkinEditor::paint (juce::Graphics& g)
 {
     g.fillAll (T.bg);
+    auto keepYours = proc.userList();   // YOUR SOUNDS stay in memory while they're drawn
     // the pictures first, copied pixel for pixel
     if (page == front) g.drawImageAt (stageComposite(), (int) std::round (ox + HeroR.getX() * sc), (int) std::round (oy + HeroR.getY() * sc));
     else g.drawImageAt (backdropImage(), (int) std::round (ox + 7 * sc), (int) std::round (oy + 61 * sc));
@@ -816,7 +819,7 @@ void KnokkinEditor::drawHeader (juce::Graphics& g)
         else polyline (g, { { cx - 2.5f, cy - 5 }, { cx + 2.5f, cy }, { cx - 2.5f, cy + 5 } }, hv ? T.text : T.dim, 1.5f);
     }
     btn ("prev808", PrevR); btn ("next808", NextR); btn ("soundlabel", LabelR);
-    const auto& snd = KnokkinProcessor::bank()[(size_t) sound()];
+    const auto& snd = cur();
     {
         juce::String name (snd.name);
         if (name.length() > 14) name = name.substring (0, 13).trimEnd() + U ("\xe2\x80\xa6");
@@ -825,9 +828,15 @@ void KnokkinEditor::drawHeader (juce::Graphics& g)
         juce::Path tri; tri.addTriangle (tx - 3, 31, tx + 3, 31, tx, 35); g.setColour (T.dim); g.fillPath (tri);
     }
     {
-        int sec = sectionOf (sound()); auto items = sectionItems (sec);
-        int at = (int) (std::find (items.begin(), items.end(), sound()) - items.begin());
-        spaced (g, juce::String (kTabNames[sec]) + DOT() + juce::String (at + 1) + " OF " + juce::String ((int) items.size()), 6.5f, true, A (T.accent, .85), StripR.getX() + 2, 9.5f, .14f, 1);
+        juce::String where;
+        if (usingYours()) where = "YOURS" + DOT() + juce::String (snd.category) + DOT() + juce::String (proc.userSound.load() + 1) + " OF " + juce::String (knokk::UserSounds::get().count());
+        else
+        {
+            int sec = sectionOf (sound()); auto items = sectionItems (sec);
+            int at = (int) (std::find (items.begin(), items.end(), sound()) - items.begin());
+            where = juce::String (kTabNames[sec]) + DOT() + juce::String (at + 1) + " OF " + juce::String ((int) items.size());
+        }
+        spaced (g, where, 6.5f, true, A (T.accent, .85), StripR.getX() + 2, 9.5f, .14f, 1);
     }
     // what the line is
     auto ln = proc.currentLine();
@@ -1220,7 +1229,7 @@ void KnokkinEditor::drawStrip (juce::Graphics& g)
     drawMini (g, "bpm", "BPM " + juce::String ((int) std::round (proc.shownBpm())), 596, 384, 1);
     drawMini (g, "bars", juce::String (proc.bars()) + " BARS", 648, 384, 1);
     drawMini (g, "loopaudio", proc.hasLoop() ? (proc.loopOn.load() ? "LOOP ON" : "LOOP OFF") : U ("LOOP \xe2\x80\x94"), 730, 384, -1);
-    drawMini (g, "soundname", "808" + DOT() + juce::String (KnokkinProcessor::bank()[(size_t) sound()].name).toUpperCase(), 596, 402, 1);
+    drawMini (g, "soundname", juce::String (usingYours() ? cur().category : std::string ("808")) + DOT() + juce::String (cur().name).toUpperCase(), 596, 402, 1);
     drawLineMap (g, MapR);
     bool hv = over (NewLineR);
     g.setGradientFill (juce::ColourGradient::vertical (mix (T.accent2, juce::Colours::white, hv ? .18 : .05), NewLineR.getY(), mix (T.accent2, juce::Colours::black, .28), NewLineR.getBottom()));
@@ -1233,7 +1242,7 @@ void KnokkinEditor::drawStrip (juce::Graphics& g)
     chip (g, "follow", R (EditBtnR.getX() + 68, EditBtnR.getY(), EditBtnR.getWidth() - 68, EditBtnR.getHeight()), proc.nnBusy.load() ? "FINDING " + juce::String ((int) (proc.nnProgress.load() * 100)) + "%" : juce::String ("KNOKK FINDER"),
           proc.following && proc.hasHeard, false, 6.6f);
     drawNoteRow (g);
-    drawScope (g, ScopeR, sound());
+    drawScope (g, ScopeR, cur());
     spaced (g, "NOW WEARING", 6, false, T.soft (.7), 736, 432, .14f, -1);
     spaced (g, pluginThemes()[(size_t) proc.theme()].name.toUpperCase(), 9, true, T.text, 736, 442, .08f, -1);
 }
@@ -1325,10 +1334,9 @@ void KnokkinEditor::drawLineMap (juce::Graphics& g, R r)
     if (proc.isRunning() || proc.internalPlay.load()) { float px = Xt (proc.playTick()); g.setColour (A (T.text, .6)); g.fillRect (px, top - 6, 1.f, bottom + 9 - top); }
 }
 
-void KnokkinEditor::drawScope (juce::Graphics& g, R r, int snd)
+void KnokkinEditor::drawScope (juce::Graphics& g, R r, const knokk::Sound& s)
 {
     fillRound (g, r, 5, A (mix (T.ink, juce::Colours::black, .4), .95)); strokeRound (g, r, 5, T.edge);
-    const auto& s = KnokkinProcessor::bank()[(size_t) snd];
     double hz = 440 * std::pow (2.0, (s.root - 69) / 12);
     spaced (g, "808 SCOPE" + DOT() + juce::String (hz, 1) + " HZ", 5.6f, false, T.soft (.75), r.getRight() - 5, r.getY() + 3, .1f, -1);
     int n = std::min ((int) s.data.size(), (int) (knokk::kBankRate * .12));
@@ -1406,22 +1414,25 @@ void KnokkinEditor::drawBank (juce::Graphics& g)
     drawBackdrop (g);
     fillRound (g, tr, 8, A (hex (0x08090b), .86)); strokeRound (g, tr, 8, A (T.accent, .4));
     spaced (g, "KNOKK BANK", 15, true, hex (0xf2f3f5), tr.getX() + 16, tr.getY() + 9, .16f, 1);
-    for (int k = 0; k < 5; ++k)
+    for (int k = 0; k < 6; ++k)
     {
         R r (tr.getX() + 150 + k * 84, tr.getY() + 10, 78, 18); bool on = bankTab == k, hv = over (r);
-        fillRound (g, r, 9, on ? A (T.accent, .2) : hv ? A (T.accent, .08) : A (juce::Colours::white, .03));
-        strokeRound (g, r, 9, on ? T.accent : A (juce::Colours::white, .16));
-        spaced (g, juce::String (kTabNames[k]) + DOT() + juce::String ((int) sectionItems (k).size()), 7.5f, true, on ? T.accent : hv ? hex (0xdbdcde) : hex (0x94959f), r.getCentreX(), r.getY() + 4.5f, .08f);
+        Colour hue = k == 5 ? T.accent2 : T.accent;
+        fillRound (g, r, 9, on ? A (hue, .2) : hv ? A (hue, .08) : A (juce::Colours::white, .03));
+        strokeRound (g, r, 9, on ? hue : A (k == 5 ? hue : juce::Colours::white, k == 5 ? .45 : .16));
+        juce::String label = k == 5 ? "YOURS" + DOT() + juce::String (knokk::UserSounds::get().count()) : juce::String (kTabNames[k]) + DOT() + juce::String ((int) sectionItems (k).size());
+        spaced (g, label, 7.5f, true, on ? hue : hv ? hex (0xdbdcde) : hex (0x94959f), r.getCentreX(), r.getY() + 4.5f, .08f);
         btn ("tab" + juce::String (k), r);
     }
     chip (g, "bankclose", R (tr.getRight() - 50, tr.getY() + 8, 40, 18), "ESC", false, false, 7);
+    if (bankTab == 5) { drawYours (g, tr); return; }
     auto items = sectionItems (bankTab);
     int n = (int) items.size(), rows = std::max (16, (n + 2) / 3);
     float rowH = 312.f / rows;
     for (int j = 0; j < n; ++j)
     {
         R r (tr.getX() + 12 + (j / rows) * 158, tr.getY() + 38 + (j % rows) * rowH, 154, rowH);
-        bool hv = over (r), on = items[(size_t) j] == sound();
+        bool hv = over (r), on = ! usingYours() && items[(size_t) j] == sound();
         if (hv || on) fillRound (g, r, 3, A (T.accent, on ? .2 : .1));
         if (on) { g.setColour (T.accent); g.fillRect (r.getX(), r.getY() + 3, 2.f, r.getHeight() - 6); }
         spaced (g, fit (KnokkinProcessor::bank()[(size_t) items[(size_t) j]].name, 9.5f, false, r.getWidth() - 10), 9.5f, false,
@@ -1436,14 +1447,14 @@ void KnokkinEditor::drawBank (juce::Graphics& g)
         juce::Path clip; clip.addRoundedRectangle (pic, 6); g.reduceClipRegion (clip);
         g.setOpacity (1.0f); g.drawImage (stage::scene (proc.theme(), bodyIndex(), proc.paint, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic);
     }
-    const auto& s = KnokkinProcessor::bank()[(size_t) sound()];
+    const auto& s = cur();
     spaced (g, fit (juce::String (s.name).toUpperCase(), 14, true, card.getWidth() - 20), 14, true, hex (0xf2f3f5), card.getX() + 10, pic.getBottom() + 8, .1f, 1);
     double hz = 440 * std::pow (2.0, (s.root - 69) / 12);
-    spaced (g, juce::String (kTabNames[sectionOf (sound())]) + DOT() + "ROOT " + juce::String (kFlats[((int) std::round (s.root)) % 12]) + juce::String ((int) std::round (s.root) / 12 - 1)
+    spaced (g, (usingYours() ? "YOURS " + juce::String (s.category) : juce::String (kTabNames[sectionOf (sound())])) + DOT() + "ROOT " + juce::String (kFlats[((int) std::round (s.root)) % 12]) + juce::String ((int) std::round (s.root) / 12 - 1)
                + DOT() + juce::String (hz, 1) + " HZ" + DOT() + juce::String (s.data.size() / (double) knokk::kBankRate, 1) + " S", 6.8f, false, T.soft (.85), card.getX() + 10, pic.getBottom() + 28, .1f, 1);
     Colour sw[] = { T.pale, T.accent, T.accent2 };
     for (int i = 0; i < 3; ++i) fillRound (g, R (card.getX() + 10 + i * 22, pic.getBottom() + 42, 18, 7), 3, sw[i]);
-    drawScope (g, R (card.getX() + 8, pic.getBottom() + 56, card.getWidth() - 16, 56), sound());
+    drawScope (g, R (card.getX() + 8, pic.getBottom() + 56, card.getWidth() - 16, 56), s);
     R wear (card.getX() + 8, card.getBottom() - 40, card.getWidth() - 16, 32);
     bool wh = over (wear);
     g.setGradientFill (juce::ColourGradient::vertical (mix (T.accent2, juce::Colours::white, wh ? .18 : .05), wear.getY(), mix (T.accent2, juce::Colours::black, .28), wear.getBottom()));
@@ -1455,6 +1466,220 @@ void KnokkinEditor::drawBank (juce::Graphics& g)
     const char* foot[] = { "808s tuned to C1 with a pitch drop - click one to hear it - drag the sound name onto a track",
                            "Bass synths and plucks - click one to hear it", "Donk sounds - click one to hear it", "Reese basses - click one to hear it", "Clean subs - click one to hear it" };
     spaced (g, foot[bankTab], 7.5f, false, hex (0x7c7d86), tr.getX() + 14, tr.getBottom() - 18, 0, 1);
+}
+
+/// YOURS: your own packs down the left with their artwork, the open pack's sounds beside them, and the card with the
+/// pack's artwork. + FILES and + FOLDER copy sounds in (Documents/KNOKKIN/Sounds), ARTWORK picks the pack's picture,
+/// TYPE says what they are (808, BASS, DONK, SUB, REESE), REMOVE takes the pack out again.
+void KnokkinEditor::drawYours (juce::Graphics& g, R tr)
+{
+    auto& lib = knokk::UserSounds::get();
+    auto packs = lib.packs();
+    auto list = proc.userList();
+    if (! packs.empty()) yourPack = juce::jlimit (0, (int) packs.size() - 1, yourPack);
+    const Colour hue = T.accent2;
+    R card (tr.getRight() - 222, tr.getY() + 36, 212, 326);
+    // the packs
+    R left (tr.getX() + 12, tr.getY() + 38, 160, 276);
+    if (packs.empty())
+    {
+        R box (tr.getX() + 12, tr.getY() + 38, card.getX() - tr.getX() - 24, 276);
+        fillRound (g, box, 8, A (juce::Colours::white, .025));
+        float dl[] = { 4.f, 3.f }; juce::Path rr; rr.addRoundedRectangle (box.reduced (1), 8); juce::Path d; juce::PathStrokeType (1.f).createDashedStroke (d, rr, dl, 2);
+        g.setColour (A (hue, .5)); g.fillPath (d);
+        spaced (g, lib.loading() ? "READING YOUR SOUNDS..." : "YOUR OWN SOUNDS", 13, true, hex (0xf2f3f5), box.getCentreX(), box.getY() + 86, .14f);
+        spaced (g, "Add your own 808s, basses, donks, subs and Reese basses", 8.5f, false, hex (0xb3b4bd), box.getCentreX(), box.getY() + 112, 0);
+        spaced (g, "with + FILES or + FOLDER below, or drop them here.", 8.5f, false, hex (0xb3b4bd), box.getCentreX(), box.getY() + 126, 0);
+        spaced (g, "A folder becomes a pack, and its cover picture becomes the pack's artwork.", 7.5f, false, hex (0x7c7d86), box.getCentreX(), box.getY() + 150, 0);
+        spaced (g, "They're kept in Documents / KNOKKIN / Sounds, and every session remembers them.", 7.5f, false, hex (0x7c7d86), box.getCentreX(), box.getY() + 164, 0);
+    }
+    else
+    {
+        int n = (int) packs.size();
+        float rowH = std::min (42.f, left.getHeight() / (float) n);
+        for (int i = 0; i < n; ++i)
+        {
+            R r (left.getX(), left.getY() + i * rowH, left.getWidth(), rowH - 2);
+            bool on = i == yourPack, hv = over (r);
+            fillRound (g, r, 5, on ? A (hue, .2) : hv ? A (hue, .09) : A (juce::Colours::white, .03));
+            if (on) strokeRound (g, r, 5, A (hue, .8));
+            float th = std::max (8.f, r.getHeight() - 6);
+            R thumb (r.getX() + 3, r.getY() + 3, th, th);
+            auto img = lib.artwork (packs[(size_t) i].name);
+            {
+                juce::Graphics::ScopedSaveState ss (g);
+                juce::Path clip; clip.addRoundedRectangle (thumb, 3); g.reduceClipRegion (clip);
+                if (img.isValid())
+                {
+                    float k = std::max (thumb.getWidth() / img.getWidth(), thumb.getHeight() / img.getHeight());
+                    float iw = img.getWidth() * k, ih = img.getHeight() * k;
+                    g.setOpacity (1.0f); g.drawImage (img, R (thumb.getCentreX() - iw / 2, thumb.getCentreY() - ih / 2, iw, ih));
+                }
+                else
+                {
+                    g.setGradientFill (juce::ColourGradient (mix (hue, juce::Colours::black, .2), thumb.getX(), thumb.getY(), mix (T.accent, juce::Colours::black, .55), thumb.getRight(), thumb.getBottom(), false));
+                    g.fillRect (thumb);
+                    if (th >= 16) spaced (g, packs[(size_t) i].type, std::min (8.f, th * .3f), true, inkOn (hue), thumb.getCentreX(), thumb.getCentreY() - std::min (8.f, th * .3f) / 2 - 1, .06f);
+                }
+            }
+            float tx = thumb.getRight() + 6, tw = r.getRight() - tx - 4;
+            float fs = rowH >= 30 ? 9.f : 7.5f;
+            spaced (g, fit (packs[(size_t) i].name, fs, true, tw), fs, true, on ? juce::Colours::white : hex (0xdbdcde), tx, r.getY() + (rowH >= 30 ? r.getHeight() / 2 - fs - 1 : (r.getHeight() - fs) / 2 - 1), .04f, 1);
+            if (rowH >= 30) spaced (g, packs[(size_t) i].type + DOT() + juce::String (packs[(size_t) i].count) + (packs[(size_t) i].count == 1 ? " SOUND" : " SOUNDS"), 6.5f, true, A (hue, .9), tx, r.getCentreY() + 2, .1f, 1);
+            btn ("yourspack" + juce::String (i), r);
+        }
+        // the open pack's sounds, two columns
+        const auto& pk = packs[(size_t) yourPack];
+        R mid (left.getRight() + 10, tr.getY() + 38, card.getX() - left.getRight() - 20, 276);
+        const int rows = 16, per = rows * 2, pages = std::max (1, (pk.count + per - 1) / per);
+        yourPage = juce::jlimit (0, pages - 1, yourPage);
+        float rowH2 = mid.getHeight() / rows, colW = mid.getWidth() / 2;
+        for (int j = yourPage * per; j < std::min (pk.count, (yourPage + 1) * per); ++j)
+        {
+            int k = j - yourPage * per, idx = pk.first + j;
+            R r (mid.getX() + (k / rows) * colW, mid.getY() + (k % rows) * rowH2, colW - 4, rowH2);
+            bool on = proc.userSound.load() == idx, hv = over (r);
+            if (hv || on) fillRound (g, r, 3, A (hue, on ? .2 : .1));
+            if (on) { g.setColour (hue); g.fillRect (r.getX(), r.getY() + 3, 2.f, r.getHeight() - 6); }
+            juce::String nm = list && idx < (int) list->size() ? juce::String ((*list)[(size_t) idx].name) : juce::String ("...");
+            spaced (g, fit (nm, 9, false, r.getWidth() - 12), 9, false, on ? juce::Colours::white : hv ? hex (0xdbdcde) : hex (0xb3b4bd), r.getX() + 8, r.getY() + (rowH2 - 11) / 2, 0, 1);
+            btn ("yourssound" + juce::String (idx), r);
+        }
+        if (pages > 1)
+        {
+            chip (g, "yoursprev", R (mid.getRight() - 96, tr.getY() + 318, 22, 16), U ("â"), false, false, 6.5f);
+            spaced (g, juce::String (yourPage + 1) + " / " + juce::String (pages), 7, true, hex (0x94959f), mid.getRight() - 56, tr.getY() + 322, .06f);
+            chip (g, "yoursnext", R (mid.getRight() - 30, tr.getY() + 318, 22, 16), U ("â¶"), false, false, 6.5f);
+        }
+    }
+    // the buttons
+    {
+        float y = tr.getY() + 318, x = tr.getX() + 12;
+        auto b = [&] (const juce::String& id, const juce::String& label, float w, bool hot)
+        {
+            R r (x, y, w, 18); x += w + 6;
+            bool hv = over (r); btn (id, r);
+            fillRound (g, r, 9, hot ? A (hue, hv ? .34 : .22) : hv ? A (hue, .1) : A (juce::Colours::white, .04));
+            strokeRound (g, r, 9, hot ? hue : A (juce::Colours::white, hv ? .4 : .18));
+            spaced (g, label, 7, true, hot ? juce::Colours::white : hv ? hex (0xdbdcde) : hex (0xa3a4ad), r.getCentreX(), r.getY() + 5, .08f);
+        };
+        b ("yoursfiles", "+ FILES", 62, true);
+        b ("yoursfolder", "+ FOLDER", 68, true);
+        if (! packs.empty())
+        {
+            b ("yoursart", "ARTWORK", 62, false);
+            b ("yourstype", "TYPE" + DOT() + packs[(size_t) yourPack].type, 74, false);
+            b ("yoursremove", removeArmed ? "SURE? REMOVE" : "REMOVE", removeArmed ? 84 : 60, removeArmed);
+        }
+    }
+    // the card: the pack's artwork, the loaded sound
+    fillRound (g, card, 8, A (hex (0x111317), .92)); strokeRound (g, card, 8, A (T.text, .14));
+    R pic (card.getX() + 8, card.getY() + 8, card.getWidth() - 16, 92);
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        juce::Path clip; clip.addRoundedRectangle (pic, 6); g.reduceClipRegion (clip);
+        juce::Image img = packs.empty() ? juce::Image() : lib.artwork (packs[(size_t) yourPack].name);
+        if (img.isValid())
+        {
+            // the artwork, blurred-wide behind and whole in front
+            float k = std::max (pic.getWidth() / img.getWidth(), pic.getHeight() / img.getHeight());
+            g.setOpacity (.35f); g.drawImage (img, R (pic.getCentreX() - img.getWidth() * k / 2, pic.getCentreY() - img.getHeight() * k / 2, img.getWidth() * k, img.getHeight() * k));
+            float k2 = std::min (pic.getWidth() / img.getWidth(), pic.getHeight() / img.getHeight());
+            g.setOpacity (1.0f); g.drawImage (img, R (pic.getCentreX() - img.getWidth() * k2 / 2, pic.getCentreY() - img.getHeight() * k2 / 2, img.getWidth() * k2, img.getHeight() * k2));
+        }
+        else { g.setOpacity (1.0f); g.drawImage (stage::scene (proc.theme(), bodyIndex(), proc.paint, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic); }
+    }
+    const auto& s = cur();
+    spaced (g, fit (juce::String (s.name).toUpperCase(), 14, true, card.getWidth() - 20), 14, true, hex (0xf2f3f5), card.getX() + 10, pic.getBottom() + 8, .1f, 1);
+    double hz = 440 * std::pow (2.0, (s.root - 69) / 12);
+    int rt = std::max (0, (int) std::round (s.root));
+    spaced (g, (usingYours() ? "YOURS " + juce::String (s.category) : juce::String ("BANK ") + juce::String (s.category)) + DOT() + "ROOT " + juce::String (kFlats[rt % 12]) + juce::String (rt / 12 - 1)
+               + DOT() + juce::String (hz, 1) + " HZ", 6.8f, false, T.soft (.85), card.getX() + 10, pic.getBottom() + 28, .1f, 1);
+    Colour sw[] = { T.pale, T.accent, T.accent2 };
+    for (int i = 0; i < 3; ++i) fillRound (g, R (card.getX() + 10 + i * 22, pic.getBottom() + 42, 18, 7), 3, sw[i]);
+    drawScope (g, R (card.getX() + 8, pic.getBottom() + 56, card.getWidth() - 16, 56), s);
+    R wear (card.getX() + 8, card.getBottom() - 40, card.getWidth() - 16, 32);
+    bool wh = over (wear);
+    g.setGradientFill (juce::ColourGradient::vertical (mix (hue, juce::Colours::white, wh ? .18 : .05), wear.getY(), mix (hue, juce::Colours::black, .28), wear.getBottom()));
+    g.fillRoundedRectangle (wear, 6);
+    strokeRound (g, wear, 6, A (mix (hue, juce::Colours::white, .35), .8));
+    btn ("wearit", wear);
+    spaced (g, "WEAR IT", 9.5f, true, inkOn (hue), wear.getCentreX(), wear.getY() + 6, .18f);
+    spaced (g, usingYours() ? "YOUR SOUND IS LOADED" : "PICK ONE OF YOUR SOUNDS", 6, false, A (inkOn (hue), .78), wear.getCentreX(), wear.getY() + 20, .12f);
+    spaced (g, "Your own sounds play in tune: KNOKKIN finds each one's note - click one to hear it - drop files or folders here", 7.5f, false, hex (0x7c7d86), tr.getX() + 14, tr.getBottom() - 18, 0, 1);
+}
+
+void KnokkinEditor::yoursCommand (const juce::String& id)
+{
+    auto& lib = knokk::UserSounds::get();
+    auto packs = lib.packs();
+    if (id != "yoursremove") removeArmed = false;
+    if (id.startsWith ("yourspack")) { yourPack = id.substring (9).getIntValue(); yourPage = 0; return; }
+    if (id.startsWith ("yourssound")) { selectUserSound (id.substring (10).getIntValue()); return; }
+    if (id == "yoursprev") { yourPage = std::max (0, yourPage - 1); return; }
+    if (id == "yoursnext") { ++yourPage; return; }
+    if (id == "yoursfiles") { addYourSounds (false); return; }
+    if (id == "yoursfolder") { addYourSounds (true); return; }
+    if (packs.empty() || yourPack >= (int) packs.size()) return;
+    auto pack = packs[(size_t) yourPack];
+    if (id == "yourstype")
+    {
+        auto& t = knokk::UserSounds::types();
+        auto next = t[(t.indexOf (pack.type) + 1) % t.size()];
+        lib.setPackType (pack.name, next);
+        proc.refreshUserSounds();
+        proc.statusText = pack.name + " plays as " + next + (next == "DONK" || next == "REESE" ? " (an octave up, like the bank's)" : "");
+    }
+    else if (id == "yoursart")
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Pick the artwork for " + pack.name, pack.folder, "*.png;*.jpg;*.jpeg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, name = pack.name] (const juce::FileChooser& fc)
+        {
+            auto f = fc.getResult();
+            if (! f.existsAsFile()) return;
+            knokk::UserSounds::get().setArtwork (name, f);
+            proc.statusText = "New artwork for " + name;
+            repaint();
+        });
+    }
+    else if (id == "yoursremove")
+    {
+        if (! removeArmed) { removeArmed = true; proc.statusText = "Press REMOVE again to take " + pack.name + " out of YOUR SOUNDS (your own files stay where they are)"; return; }
+        removeArmed = false;
+        if (usingYours() && lib.packOf (proc.userSound.load()) == yourPack) proc.chooseBankSound (sound());
+        lib.removePack (pack.name);
+        yourPack = 0; yourPage = 0;
+        proc.statusText = "Removing " + pack.name + "...";
+    }
+}
+
+void KnokkinEditor::addYourSounds (bool folder)
+{
+    const juce::String type = {};   // guessed from the names (808, bass, donk, sub, Reese); TYPE changes it
+    if (folder)
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Add a folder of your sounds (it becomes a pack)", juce::File(), "*");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this, type] (const juce::FileChooser& fc)
+        {
+            auto f = fc.getResult();
+            if (! f.isDirectory()) return;
+            knokk::UserSounds::get().addFolder (f, type);
+            proc.statusText = "Adding the sounds in " + f.getFileName() + "...";
+            repaint();
+        });
+    }
+    else
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Add your sounds", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems, [this, type] (const juce::FileChooser& fc)
+        {
+            auto fs = fc.getResults();
+            if (fs.isEmpty()) return;
+            knokk::UserSounds::get().addFiles (fs, {}, type);
+            proc.statusText = "Adding " + juce::String (fs.size()) + (fs.size() == 1 ? " sound..." : " sounds...");
+            repaint();
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------------------------- theme bank, genre, key
@@ -1901,9 +2126,10 @@ void KnokkinEditor::mouseDown (const juce::MouseEvent& e)
     if (page == bank)
     {
         // the bank stays open: only its tabs, its sounds, WEAR IT, ESC and the top bar answer
-        if (id.startsWith ("tab")) { bankTab = id.substring (3).getIntValue(); repaint(); return; }
+        if (id.startsWith ("tab")) { bankTab = id.substring (3).getIntValue(); removeArmed = false; repaint(); return; }
+        if (id.startsWith ("yours")) { yoursCommand (id); repaint(); return; }
         if (id.startsWith ("item")) { auto items = sectionItems (bankTab); int j = id.substring (4).getIntValue(); if (j < (int) items.size()) selectSound (items[(size_t) j]); repaint(); return; }
-        if (id == "wearit") { selectSound (sound()); proc.statusText = "Wearing " + juce::String (KnokkinProcessor::bank()[(size_t) sound()].name); repaint(); return; }
+        if (id == "wearit") { if (usingYours()) selectUserSound (proc.userSound.load()); else selectSound (sound()); proc.statusText = "Wearing " + proc.currentSoundName(); repaint(); return; }
         if (id == "bankclose") { setPage (front); return; }
         if (mouse.y > 60) return;
     }
@@ -2187,12 +2413,30 @@ void KnokkinEditor::randomGenre()
 
 void KnokkinEditor::selectSound (int i)
 {
-    proc.setParam ("sound", (float) i);
+    proc.chooseBankSound (i);
+    if (! proc.isRunning()) proc.audition (24 + proc.key() % 12);
+}
+
+void KnokkinEditor::selectUserSound (int i)
+{
+    proc.chooseUserSound (i);
+    yourPack = std::max (0, knokk::UserSounds::get().packOf (i));
     if (! proc.isRunning()) proc.audition (24 + proc.key() % 12);
 }
 
 void KnokkinEditor::randomSound()
 {
+    if (usingYours())
+    {
+        // the random 808 stays with YOUR SOUNDS while one of them is loaded
+        int n = knokk::UserSounds::get().count(), cur0 = proc.userSound.load();
+        if (n <= 0) return;
+        int pick = juce::Random::getSystemRandom().nextInt (n);
+        if (n > 1 && pick == cur0) pick = (pick + 1 + juce::Random::getSystemRandom().nextInt (n - 1)) % n;
+        selectUserSound (pick);
+        proc.statusText = "Random from YOUR SOUNDS: " + proc.currentSoundName();
+        return;
+    }
     int n = proc.soundCount(), pick = juce::Random::getSystemRandom().nextInt (n);
     if (n > 1 && pick == sound()) pick = (pick + 1 + juce::Random::getSystemRandom().nextInt (n - 1)) % n;
     selectSound (pick);
@@ -2201,6 +2445,12 @@ void KnokkinEditor::randomSound()
 
 void KnokkinEditor::stepSound (int dir)
 {
+    if (usingYours())
+    {
+        int n = knokk::UserSounds::get().count();
+        if (n > 0) selectUserSound ((proc.userSound.load() + dir + n) % n);
+        return;
+    }
     auto items = sectionItems (sectionOf (sound()));
     if (items.empty()) return;
     int k = (int) (std::find (items.begin(), items.end(), sound()) - items.begin());
@@ -2375,12 +2625,24 @@ void KnokkinEditor::patternCommand (const juce::String& id, bool back)
 bool KnokkinEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files) if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg;mid;midi")) return true;
+    if (page == bank && bankTab == 5) for (auto& f : files) if (juce::File (f).isDirectory()) return true;
     return false;
 }
 
 void KnokkinEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     juce::File f (files[0]);
+    if (page == bank && bankTab == 5)
+    {
+        // dropped on YOURS: the sounds (or folders) join YOUR SOUNDS
+        auto& lib = knokk::UserSounds::get();
+        juce::Array<juce::File> audio;
+        for (auto& p : files) { juce::File x (p); if (x.isDirectory()) lib.addFolder (x, {}); else if (x.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg")) audio.add (x); }
+        if (! audio.isEmpty()) lib.addFiles (audio, {}, {});
+        proc.statusText = "Adding to YOUR SOUNDS...";
+        repaint();
+        return;
+    }
     if (f.hasFileExtension ("mid;midi")) importMidi (f);
     else proc.loadAudioFile (f);   // the bass engine listens; the line follows when it's done
     repaint();

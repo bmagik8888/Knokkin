@@ -2,7 +2,7 @@ BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|178|0.1|0.09|0.3|0.
 BOAT TAIL|burnt-orange 71 boat-tail coupe|16|0.09|0.09|0.32|0.62|0.8|0.55|0
 FASTBACK|blue-violet fastback muscle car|288|0.11|0.11|0.29|0.58|0.75|0.55|0
 MUSCLE SEDAN|candy-red four-door · black vinyl roof|356|0.09|0.11|0.29|0.6|0.79|0.5|0
-WIDEBODY|yellow widebody restomod|52|0.1|0.1|0.27|0.61|0.79|0.5|0
-DONK|magenta box sedan, lifted, four 15s|316|0.13|0.1|0.27|0.58|0.79|0.5|0
+WIDEBODY|yellow widebody restomod|52|0.1|0.1|0.27|0.61|0.644|0.49|0
+DONK|magenta box sedan, lifted, four 15s|316|0.13|0.1|0.27|0.58|0.676|0.53|0
 WAGON|copper 70s estate, sub wall under the tailgate|34|0.11|0.08|0.26|0.66|0.8|0.52|0
 TRUCK|turquoise El Camino-style, four 15s in the bed|190|0.66|0.33|0.27|0.38|0.18|0.5|1

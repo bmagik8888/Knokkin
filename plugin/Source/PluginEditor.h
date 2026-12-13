@@ -125,9 +125,10 @@ private:
     void drawStrip (juce::Graphics&);
     void drawLineMap (juce::Graphics&, R r);
     void drawNoteRow (juce::Graphics&);
-    void drawScope (juce::Graphics&, R r, int sound);
+    void drawScope (juce::Graphics&, R r, const knokk::Sound& s);
     void drawMini (juce::Graphics&, const juce::String& id, const juce::String& text, float x, float y, int align);
     void drawBank (juce::Graphics&);
+    void drawYours (juce::Graphics&, R tr);   // the bank's YOURS tab: your own packs, their artwork and sounds
     void drawBackdrop (juce::Graphics&);
     void drawPanel (juce::Graphics&, R r);
     void chip (juce::Graphics&, const juce::String& id, R r, const juce::String& label, bool on, bool hot = false, float font = 8.5f);
@@ -151,6 +152,9 @@ private:
     void randomSound();
     void stepSound (int dir);
     void selectSound (int i);
+    void selectUserSound (int i);
+    void yoursCommand (const juce::String& id);
+    void addYourSounds (bool folder);
     void generate();
     void togglePlay();
     void stepZoom (int dir);
@@ -164,6 +168,8 @@ private:
     // the processor's values
     float pv (const char* id) const { return proc.params.getRawParameterValue (id)->load(); }
     int sound() const { return juce::jlimit (0, proc.soundCount() - 1, (int) pv ("sound")); }
+    bool usingYours() const { return proc.userSound.load() >= 0; }
+    const knokk::Sound& cur() const { return proc.currentSound(); }
     int sectionOf (int s) const;
     std::vector<int> sectionItems (int section) const;
     int bodyIndex() const;
@@ -179,6 +185,7 @@ private:
     P mouse { -100, -100 };
     std::vector<std::pair<juce::String, R>> buttons;
     int bankTab = 0, themeFamily = 0, themePage = 0;
+    int yourPack = 0, yourPage = 0; bool removeArmed = false;   // the YOURS tab
     std::vector<int> themeHistory; int themeHistPos = -1;
     bool nnBassOnly = true; int nnRange = 1;   // Knokk Finder: the low end, up to C3
     // dragging a knob or a value, or a file out of the plug-in

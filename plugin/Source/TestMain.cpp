@@ -85,9 +85,113 @@ static int soundsTest()
     return bad == 0 ? 0 : 1;
 }
 
+/// YOUR SOUNDS: three made-up 808s with known notes go in as a folder with a cover picture; their notes must be found,
+/// one must play in tune through the engine, the bank's YOURS tab is pictured, and a used line must be kept in the
+/// KNOKKIN MIDI folder. Everything the test adds is taken out again.
+static int yoursTest (const juce::File& outDir)
+{
+    outDir.createDirectory();
+    auto src = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("KNOKKIN TEST 808s");
+    src.deleteRecursively(); src.createDirectory();
+    struct T { const char* name; double hz; int midi; } tests[] = { { "Test 808 A1", 55.0, 33 }, { "Test 808 C1", 32.703, 24 }, { "Test 808 F#1", 46.249, 30 } };
+    for (auto& t : tests)
+    {
+        const int sr = 48000, n = sr * 2; juce::AudioBuffer<float> b (2, n); double ph = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            double tt = i / (double) sr, f = t.hz * (1 + 1.5 * std::exp (-tt / .01));
+            ph += 2 * juce::MathConstants<double>::pi * f / sr;
+            float y = (float) (std::tanh (2.2 * std::sin (ph)) * std::exp (-tt / .9) * .7);
+            b.setSample (0, i, y); b.setSample (1, i, y);
+        }
+        auto f = src.getChildFile (juce::String (t.name) + ".wav");
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 24, {}, 0));
+        os.release(); w->writeFromAudioSampleBuffer (b, 0, n);
+    }
+    {
+        juce::Image art (juce::Image::RGB, 300, 300, true);
+        { juce::Graphics g (art); g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe0349a), 0, 0, juce::Colour (0xff2a1260), 300, 300, false)); g.fillAll();
+          g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (64.f, juce::Font::bold)); g.drawText ("808", art.getBounds(), juce::Justification::centred); }
+        juce::PNGImageFormat png; auto f = src.getChildFile ("cover.png");
+        if (auto os = f.createOutputStream()) png.writeImageToStream (art, *os);
+    }
+    auto& lib = knokk::UserSounds::get();
+    KnokkinProcessor p; p.setPlayConfigDetails (0, 2, 48000, 480); p.prepareToPlay (48000, 480);
+    TestHead head; head.playing = false; p.setPlayHead (&head);
+    auto wait = [&] { for (int i = 0; i < 400 && lib.loading(); ++i) juce::Thread::sleep (25); juce::Thread::sleep (30); p.refreshUserSounds(); };
+    wait();
+    int before = lib.count();
+    lib.addFolder (src, {});
+    wait();
+    bool ok = true;
+    auto packs = lib.packs(); int pi = -1;
+    for (int i = 0; i < (int) packs.size(); ++i) if (packs[(size_t) i].name == src.getFileName()) pi = i;
+    std::cout << "yours: " << before << " sounds before, " << lib.count() << " after; pack " << (pi >= 0 ? "found" : "MISSING") << std::endl;
+    if (pi < 0) return 1;
+    auto pk = packs[(size_t) pi];
+    std::cout << "yours: pack \"" << pk.name << "\" type " << pk.type << ", " << pk.count << " sounds, artwork " << (lib.artwork (pk.name).isValid() ? "yes" : "NO") << std::endl;
+    ok = ok && pk.count == 3 && pk.type == "808" && lib.artwork (pk.name).isValid();
+    auto list = p.userList();
+    for (int i = pk.first; i < pk.first + pk.count; ++i)
+    {
+        auto& s = (*list)[(size_t) i]; double want = 0;
+        for (auto& t : tests) if (s.name == t.name) want = t.midi;
+        bool good = std::abs (s.root - want) < .5;
+        std::cout << "yours: " << s.name << " found at note " << juce::String (s.root, 2) << " (made at " << want << ") " << (good ? "ok" : "WRONG") << std::endl;
+        ok = ok && good;
+    }
+    // play note 36 (C2) on the A1 test: the engine must sound at 65.4 Hz
+    int a1 = -1; for (int i = pk.first; i < pk.first + pk.count; ++i) if ((*list)[(size_t) i].name == "Test 808 A1") a1 = i;
+    p.chooseUserSound (a1);
+    std::vector<float> outv; juce::AudioBuffer<float> buf (2, 480);
+    for (int blk = 0; blk < 100; ++blk)
+    {
+        juce::MidiBuffer m; if (blk == 0) m.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 110), 0);
+        p.processBlock (buf, m); for (int q = 0; q < 480; ++q) outv.push_back (buf.getSample (0, q));
+    }
+    int cross = 0; for (size_t i = 48000 / 10 + 1; i < outv.size(); ++i) if (outv[i - 1] < 0 && outv[i] >= 0) ++cross;
+    double hz = cross / ((outv.size() - 4800) / 48000.0);
+    bool tuned = std::abs (12 * std::log2 (hz / 65.406)) < .5;
+    std::cout << "yours: C2 on \"" << p.currentSoundName() << "\" plays at " << juce::String (hz, 1) << " Hz (C2 is 65.4) " << (tuned ? "ok" : "OUT OF TUNE") << std::endl;
+    ok = ok && tuned;
+    // the state keeps the choice
+    juce::MemoryBlock st; p.getStateInformation (st);
+    { KnokkinProcessor q; q.setStateInformation (st.getData(), (int) st.getSize()); bool kept = q.currentSoundName() == "Test 808 A1";
+      std::cout << "yours: saved session reopens with " << q.currentSoundName() << " " << (kept ? "ok" : "LOST") << std::endl; ok = ok && kept; }
+    // the bank's YOURS tab
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); ed->setSize (1140, 705);
+        if (auto* ke = dynamic_cast<KnokkinEditor*> (ed.get())) ke->setPage (KnokkinEditor::bank);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("knokkin-bank-yours.png"); f.deleteFile();
+        juce::PNGImageFormat png; if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+    }
+    // a used line is kept in KNOKKIN / MIDI / <date>
+    p.knokk (true);
+    p.writeMidiFile();
+    bool kept = p.lastAutoSave.existsAsFile();
+    std::cout << "yours: line kept as " << p.lastAutoSave.getParentDirectory().getFileName() << " / " << p.lastAutoSave.getFileName() << " " << (kept ? "ok" : "MISSING") << std::endl;
+    auto again = p.lastAutoSave; p.writeMidiFile(); bool once = p.lastAutoSave == again;
+    std::cout << "yours: the same line dragged twice is kept once: " << (once ? "ok" : "NO") << std::endl;
+    ok = ok && kept && once;
+    auto day = p.lastAutoSave.getParentDirectory(); p.lastAutoSave.deleteFile();
+    if (day.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0) day.deleteFile();
+    // take the test pack out again
+    p.chooseBankSound (0);
+    lib.removePack (pk.name); wait();
+    std::cout << "yours: test pack removed, " << lib.count() << " sounds left" << std::endl;
+    src.deleteRecursively();
+    lib.shutdown();
+    std::cout << (ok ? "YOURS PASS" : "YOURS FAIL") << std::endl;
+    return ok ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && juce::String (argv[1]) == "--yours") return yoursTest (juce::File (juce::String (argv[2])));
     if (argc > 1 && juce::String (argv[1]) == "--sounds") return soundsTest();
     if (argc > 1 && juce::String (argv[1]) == "--kits")
     {
@@ -124,7 +228,7 @@ int main (int argc, char** argv)
     juce::File outDir = argc > 1 ? juce::File (juce::String (argv[1])) : juce::File::getCurrentWorkingDirectory();
     outDir.createDirectory();
     auto t0 = juce::Time::getMillisecondCounterHiRes();
-    KnokkinProcessor p;
+    KnokkinProcessor p; p.autoSave = false;   // the test's own lines don't go into the person's KNOKKIN MIDI folder
     std::cout << "step: bank" << std::endl;
     auto bankMs = juce::Time::getMillisecondCounterHiRes() - t0;
     const double sr = 48000; const int block = 480;

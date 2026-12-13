@@ -13,6 +13,7 @@ namespace knokk
 {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kBankRate = 44100;
+constexpr int kUserSound = 100000;   // an engine sound at or above this is one of YOUR SOUNDS
 
 struct Sound { std::string name, category; std::vector<float> data; double root = 24; double play = 0; };   // play: semitones the line is moved up for this section
 
@@ -367,7 +368,15 @@ class Engine
 {
 public:
     const std::vector<Sound>* bank = nullptr;
+    const std::vector<Sound>* user = nullptr;   // YOUR SOUNDS (kept alive by whoever set it)
     int sound = 0;
+    /// The sound behind an engine index: the bank's, or one of YOUR SOUNDS at kUserSound and above.
+    const Sound* at (int s) const
+    {
+        if (s >= kUserSound && user != nullptr && ! user->empty()) return &(*user)[(size_t) std::min (s - kUserSound, (int) user->size() - 1)];
+        if (bank == nullptr || bank->empty()) return nullptr;
+        return &(*bank)[(size_t) std::clamp (s, 0, (int) bank->size() - 1)];
+    }
     double slide = 0, tail = 100, drive = 0, volumeDb = 0;
     double attack = 0, decay = 0.3, sustain = 1, release = 0.006, fm = 0;
     int filterType = 0;   // 0 off, 1 LP24, 2 LP12, 3 BP, 4 HP
@@ -385,9 +394,10 @@ public:
     void noteOn (int note, bool slideInto, double vel)
     {
         if (bank == nullptr || bank->empty()) return;
-        int s = std::clamp (sound, 0, (int) bank->size() - 1);
-        double semi = note + (*bank)[(size_t) s].play - (*bank)[(size_t) s].root;
-        lastNote = note + (*bank)[(size_t) s].play;
+        int s = sound >= kUserSound && user != nullptr && ! user->empty() ? std::min (sound, kUserSound + (int) user->size() - 1) : std::clamp (sound, 0, (int) bank->size() - 1);
+        const Sound* sd = at (s);
+        double semi = note + sd->play - sd->root;
+        lastNote = note + sd->play;
         bool glide = (slideInto || legato > 0) && v1.on && v1.snd == s && v1.level > 0.05;
         if (glide)
         {
@@ -485,7 +495,9 @@ private:
     {
         L = R = 0;
         if (! v.on) return;
-        const auto& snd = (*bank)[(size_t) std::min (v.snd, (int) bank->size() - 1)];
+        const Sound* sdp = at (v.snd);
+        if (sdp == nullptr) { v.on = false; return; }
+        const auto& snd = *sdp;
         const auto& dat = snd.data;
         if (! v.holding) v.rel -= v.rel * relCoef;
         if (v.stage == 0) { v.env += atkStep; if (v.env >= 1) { v.env = 1; v.stage = 1; } }
