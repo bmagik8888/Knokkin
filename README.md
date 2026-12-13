@@ -4,6 +4,21 @@ An 808 bass instrument built around a car on a street at night. The trunk holds 
 mids, the deck is the head unit, and every theme parks the car in its own street and weather. Made by EightFold
 Audio (8FA).
 
+## Download
+
+**[Get KNOKKIN' 1.0 for Windows and Mac](https://github.com/bmagik8888/Knokkin/releases/latest)**
+
+| Download | For | What's inside |
+| --- | --- | --- |
+| [KNOKKIN-Plugin-Windows.zip](https://github.com/bmagik8888/Knokkin/releases/latest/download/KNOKKIN-Plugin-Windows.zip) | Windows 10/11 (64-bit) | VST3 plug-in (FL Studio, Ableton, Studio One, Cubase, Reaper, Bitwig) and the standalone app |
+| [KNOKKIN-Plugin-Mac.zip](https://github.com/bmagik8888/Knokkin/releases/latest/download/KNOKKIN-Plugin-Mac.zip) | macOS (Apple Silicon and Intel) | VST3 and AU plug-ins (Logic, GarageBand, Ableton, FL Studio...) and the standalone app |
+| [KNOKKIN-Windows-x64.zip](https://github.com/bmagik8888/Knokkin/releases/latest/download/KNOKKIN-Windows-x64.zip) | Windows 10/11 (64-bit) | The KNOKKIN' desktop program (no DAW needed) |
+
+- **Windows:** unzip the plug-in, double-click `Install KNOKKIN VST3.cmd`, then rescan plug-ins in your DAW.
+- **Mac:** unzip the plug-in, double-click `install-mac.command` (if macOS refuses, right-click it and choose
+  **Open**), then rescan plug-ins (Logic: restart it). It isn't notarized by Apple yet, so macOS may ask you to
+  confirm the first time.
+
 ## What is here
 
 | folder | what it is | how to run it |
@@ -25,17 +40,6 @@ file, place and weather. Those files are exported by `web/export.html` from the 
 
 ## Status
 
-- Desktop program: builds and runs on Windows.
-- Browser mock-up: plain HTML, CSS and JavaScript, served by `web/server.js`.
-- Plugin: a working VST3 and Standalone for Windows, built with JUCE. It plays the 808 voice from MIDI with TUNE,
-  DECAY, DRIVE and LEVEL. `plugin/Tests/SmokeTest.cpp` renders a note offline and checks that it sounds and that it
-  decays after the key release.
-- macOS: the same source builds a VST3 and an AU with Xcode on a Mac. It has not been built or signed on a Mac yet.
-- Still to come: the car face on the stage, the theme bank and the sequencer inside the plugin.
-
-## Next step for the plugin
-
-1. Draw the car and the street on the plugin face, using the exported theme pictures from `web/assets/scenes/`.
-2. Bring the sequencer and the piano roll from `app/` into the plugin.
-3. Build and sign the macOS VST3 and AU on a Mac, then test in Ableton, FL Studio, Logic, Cubase, Reaper and
-   Studio One.
+- Desktop program (Windows) and plug-in (Windows VST3 + standalone, Mac VST3 + AU + standalone) are finished.
+- Every change to `plugin/` is built and tested on GitHub's Windows and Mac machines (`.github/workflows/plugin.yml`);
+  the finished plug-ins are attached to each run.
