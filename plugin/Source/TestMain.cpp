@@ -347,6 +347,41 @@ int main (int argc, char** argv)
         int kst = 0; for (auto n : p.currentLine()->notes) if (n) ++kst;
         followReport << ", KNOKK over its chords " << kst << " stops\n";
     }
+    // round 52: CAPTURE finds the low end as well as LOAD does. The same beat (the line's audio with a kick on every
+    // bar and beat 3) is LOADed as a file, then handed to CAPTURE the way the computer's sound comes back: 75 ms late
+    juce::String capReport; bool capOk = ! nnAvail;
+    if (nnAvail)
+    {
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (wavOut));
+        std::vector<float> src;
+        if (rd != nullptr) { juce::AudioBuffer<float> b ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, b.getNumSamples(), 0, true, true); for (int i = 0; i < b.getNumSamples(); ++i) src.push_back (b.getSample (0, i)); }
+        const int bars8 = 8; const double r48 = 48000, sec = bars8 * 240.0 / head.bpm;
+        std::vector<float> beat ((size_t) (sec * r48), 0.f);
+        for (size_t i = 0; i < beat.size(); ++i) { double sp = i * 44100.0 / r48; size_t k = (size_t) sp; if (k + 1 < src.size()) beat[i] = (float) (src[k] + (src[k + 1] - src[k]) * (sp - k)) * .7f; }
+        for (int b = 0; b < bars8; ++b)
+            for (double beatAt : { 0.0, 2.0 })
+            {
+                int a0 = (int) ((b * 4 + beatAt) * 60.0 / head.bpm * r48);
+                for (int i = 0; i < (int) (.25 * r48) && a0 + i < (int) beat.size(); ++i) { double x = i / r48; beat[(size_t) (a0 + i)] += (float) (std::sin (2 * 3.14159 * (55 + 100 * std::exp (-x * 45)) * x) * std::exp (-x * 14) * .5); }
+            }
+        auto runNotes = [&] { for (int w = 0; w < 1200 && p.nnBusy.load(); ++w) juce::Thread::sleep (50); juce::Thread::sleep (100); for (int w = 0; w < 1200 && p.nnBusy.load(); ++w) juce::Thread::sleep (50); p.followPending.store (false); return p.neuralNotes (true); };
+        auto f = outDir.getChildFile ("knokkin-beat.wav"); f.deleteFile();
+        { juce::AudioBuffer<float> b (1, (int) beat.size()); b.copyFrom (0, 0, beat.data(), (int) beat.size()); juce::WavAudioFormat wav;
+          if (auto os = std::unique_ptr<juce::OutputStream> (f.createOutputStream().release())) if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), r48, 1, 24, {}, 0))) { os.release(); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); } }
+        p.loadAudioFile (f); auto loaded = runNotes();
+        std::vector<float> late ((size_t) (.075 * r48), 0.f); juce::Random nz (3); for (auto& v : late) v = (nz.nextFloat() - .5f) * .002f;
+        late.insert (late.end(), beat.begin(), beat.end());
+        float pk = 0; for (float v : late) pk = std::max (pk, std::abs (v));
+        p.captureSource = "your computer's sound";
+        p.finishCapture (late, head.bpm, bars8, pk); auto captured = runNotes();
+        int matched = 0;
+        for (auto& n : loaded) for (auto& m : captured) if (m.pitch == n.pitch && std::abs (m.start - n.start) < .03) { ++matched; break; }
+        capOk = ! loaded.empty() && matched * 10 >= (int) loaded.size() * 9 && std::abs ((int) captured.size() - (int) loaded.size()) <= std::max (2, (int) loaded.size() / 10) && std::abs (p.capDelayMs - 75) < 6;
+        capReport << "capture vs load: load heard " << (int) loaded.size() << " low notes, capture (75 ms late) heard " << (int) captured.size() << ", " << matched
+                  << " the same (pitch, start within 30 ms); delay found " << juce::String (p.capDelayMs, 1) << " ms " << (capOk ? "ok" : "NO") << juce::newLine;
+        p.followBeat = false; p.following = false;
+    }
     // each genre's own style: the first bar's hits for a few genres, and the sound each one picks
     juce::String styleReport;
     for (auto gname : { "Trap", "House", "Drum & Bass", "Reggaeton", "Jazz", "Country", "Baton Rouge" })
@@ -511,8 +546,12 @@ int main (int argc, char** argv)
         lv.op ("mute"); bool allMuted = true; for (auto& n : lv.notes()) allMuted = allMuted && n.mute;
         auto mid = knokk::midiFile (*p.currentLine(), 140);
         lv.op ("mute"); lv.op ("copy"); lv.op ("deselect"); lv.op ("legato"); lv.op ("quantize"); lv.op ("humanize");
-        rollOk = nChop > n0 && nUndo == n0 && nRedo == nChop && allMuted && mid.size() < 40;
-        rollReport << "roll: " << n0 << " notes, chop to 1/32 -> " << nChop << ", undo -> " << nUndo << ", redo -> " << nRedo << ", muted MIDI " << (int) mid.size() << " bytes, top " << top << "\n";
+        lv.op ("selall"); int nAll = (int) lv.notes().size(); lv.op ("claw"); int nClaw = (int) lv.notes().size();
+        lv.op ("selall"); lv.op ("levels"); auto lvn = lv.notes(); bool rising = lvn.size() < 2 || lvn.back().vel > lvn.front().vel;
+        lv.op ("lfo"); lv.op ("limit"); lv.op ("mutesel"); bool mutedAll = true; for (auto& n : lv.notes()) mutedAll = mutedAll && n.mute;
+        lv.op ("unmutesel"); lv.op ("nudger"); lv.op ("nudgel");
+        rollOk = nChop > n0 && nUndo == n0 && nRedo == nChop && allMuted && mid.size() < 40 && nClaw == (nAll + 1) / 2 && rising && mutedAll;
+        rollReport << "roll: " << n0 << " notes, chop to 1/32 -> " << nChop << ", undo -> " << nUndo << ", redo -> " << nRedo << ", muted MIDI " << (int) mid.size() << " bytes, top " << top << "\n" << "  claw " << nAll << "->" << nClaw << ", rising " << (int) rising << ", muted " << (int) mutedAll;
     }
     // the stereo deck: RANDOM rolls it, LOCK keeps it
     float cut0 = p.params.getRawParameterValue ("decay")->load(); p.randomDeck();
@@ -560,12 +599,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << capReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

@@ -15,7 +15,7 @@ struct BeatInfo { Rhythm kick; double offset = 0; int onsets = 0; double strengt
 /// ~150 Hz) is followed; a jump in its level is a kick. The capture's own delay (the sound card) is found as the
 /// shift that puts the kicks closest to the 16th grid, between -20 and +90 ms, and each kick lands on the nearest
 /// 16th or 1/3-beat (triplet 8th) step.
-inline BeatInfo hearKicks (const std::vector<float>& a, double rate, double bpm, int bars)
+inline BeatInfo hearKicks (const std::vector<float>& a, double rate, double bpm, int bars, double maxDelay = .09)
 {
     BeatInfo out; out.kick.ticks = bars * TPB; out.kick.fromBeat = true;
     if (a.size() < 1000 || rate <= 0 || bpm <= 0 || bars <= 0) return out;
@@ -46,15 +46,17 @@ inline BeatInfo hearKicks (const std::vector<float>& a, double rate, double bpm,
     for (size_t f = 1; f + 1 < on.size(); ++f)
     {
         if (on[f] < thr || on[f] < on[f - 1] || on[f] < on[f + 1]) continue;
-        double t = (double) f * hop / rate;
+        double t = (double) f * hop / rate - .0075;   // the 10 ms rise peaks ~7.5 ms after the hit starts (measured)
         if (! peaks.empty() && (t - peaks.back().first) * rate / hop < minGap) { if (on[f] > peaks.back().second) peaks.back() = { t, on[f] }; continue; }
         peaks.push_back ({ t, on[f] });
     }
     out.onsets = (int) peaks.size(); out.strength = top;
     if (peaks.empty()) return out;
     // the delay: the shift that brings the kicks onto the 16ths (the first kick counts most: beats start on one)
-    double six = 60.0 / bpm / 4, best = -1e9;
-    for (double off = -.02; off <= .09; off += .001)
+    double six = 60.0 / bpm / 4, best = -1e9, lo = -.02, hi = maxDelay;
+    // a longer possible delay (the computer's own sound comes back late): the first kick, on the one, sets it
+    if (maxDelay > .09 && peaks.front().first <= maxDelay + .02) { lo = peaks.front().first - .02; hi = peaks.front().first + .02; }
+    for (double off = lo; off <= hi; off += .001)
     {
         double sc = 0;
         for (size_t k = 0; k < peaks.size(); ++k) sc += std::cos (2 * pi * (peaks[k].first - off) / six) * peaks[k].second * (k == 0 ? 3 : 1);

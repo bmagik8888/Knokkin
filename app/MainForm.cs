@@ -280,7 +280,16 @@ public sealed partial class MainForm : Form
         // a line the detector heard in a capture stays as heard until NEW LINE writes a fresh one
         if (followBass && heard != null && heard.Ticks == loop.Bars * Gen.TPB) { line = heard.Clone(); Finish(line); if (editing) line.Poly ??= line.ToNotes(); PushEngine(); return; }
         if (blank) { line = new Line(Math.Max(1, loop.Bars) * Gen.TPB); PushEngine(); return; }
-        var next = patMode == PatMode.Complex ? Gen.Write(loop, K("stops").Val, K("slide").Val, K("rolls").Val, seed, genreIndex) : WriteSimple(loop);
+        // as the plug-in: KITS writes one of the person's patterns as it is; COMPLEX and CREATIVE write the genre over a
+        // real rhythm (a captured beat's kick when it's followed, else one of the genre's kits); SUB a clean sub
+        string gname = Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)].Name;
+        bool onBeat = followBeat && beatRhythm != null && patMode != PatMode.Sub;
+        Gen.Rhythm rh = onBeat ? beatRhythm : patMode is PatMode.Complex or PatMode.Creative ? KitCache.RhythmFor(gname, seed) : null;
+        Line next = null; lastKit = "";
+        if (patMode == PatMode.Kits && !onBeat) next = KitCache.WriteKit(loop, gname, seed, out lastKit);
+        if (next == null && patMode != PatMode.Sub)
+            next = Gen.Write(loop, K("stops").Val, K("slide").Val, K("rolls").Val, seed, genreIndex, patMode == PatMode.Creative ? 1 : 0, rh);
+        next ??= WriteSimple(loop);
         // a locked bar keeps what it has while the other bars are written again
         bool sameLength = line != null && line.Ticks == next.Ticks;
         if (locks != null && sameLength)
@@ -322,12 +331,42 @@ public sealed partial class MainForm : Form
         followBass = false;   // SPIN / KNOKK writes a fresh pattern (the heard line is kept for FOLLOW)
         blank = false;
         RandomizeKnobs();
+        if (!patLock && !followBeat) patMode = new[] { PatMode.Creative, PatMode.Complex, PatMode.Kits }[(seed >> 7) % 3];
         undo.Push(line.Clone());
         Rewrite();
+        Remember();
         bool barLocks = locks != null && locks.Any(v => v);
         int rolled = knobLock.Count(v => !v);
         status = barLocks ? "A knokk around the locked bars" : rolled > 0 ? $"Knokk - {rolled} unlocked knob{(rolled == 1 ? "" : "s")} rolled" : "Knokk - every knob is locked";
+        if (followBeat && beatRhythm != null) status = $"Knokk on your beat's kick ({beatRhythm.Hits.Count} kicks)";
+        else if (patMode == PatMode.Kits && lastKit.Length > 0) status = "KITS: " + lastKit;
+        status += $" - pattern {HistoryLabel}";
     }
+
+    // ------------------------------------------------------------------ the KNOKK history (front UNDO / REDO)
+    readonly List<Line> history = new(); int historyPos = -1;
+    string HistoryLabel => history.Count == 0 ? "0/0" : $"{historyPos + 1}/{history.Count}";
+    void Remember()
+    {
+        history.Add(line.Clone());
+        if (history.Count > 300) history.RemoveAt(0);
+        historyPos = history.Count - 1;
+    }
+    void HistoryStep(int dir)
+    {
+        if (history.Count == 0) { status = "No patterns yet: press KNOKK"; return; }
+        int np = historyPos + dir;
+        if (np < 0) { status = $"That's the first pattern of this session (1/{history.Count})"; return; }
+        if (np >= history.Count) { status = "That's the newest pattern - KNOKK writes another"; return; }
+        historyPos = np;
+        line = history[np].Clone();
+        PushEngine();
+        status = $"{(dir < 0 ? "Back to" : "Forward to")} pattern {HistoryLabel}";
+        Invalidate();
+    }
+    // the captured beat's kick: while followed, every KNOKK lands on it (FOLLOW ROOTS lets it go)
+    Gen.Rhythm beatRhythm; bool followBeat;
+
 
     /// <summary>NEW LINE rolls the four knobs unless they are locked: rolls, slide, drive and density all change
     /// within musical ranges, bent by the genre the line is written in. Locked knobs keep exactly what they show.</summary>
@@ -471,7 +510,7 @@ public sealed partial class MainForm : Form
                 var l = Gen.Analyse(audioData, Engine.SampleRate, useBpm, key);
                 l.Audio = audioData; l.Name = Path.GetFileNameWithoutExtension(path);
                 SetNeuralSource(audioData, l.Name);
-                var hr = BassDetect.Detect(l.Audio, Engine.SampleRate, l.Bpm, l.Bars, detect);
+                var hr = Beat.NeuralLow(l.Audio, Engine.SampleRate, l.Bpm, l.Bars) ?? BassDetect.Detect(l.Audio, Engine.SampleRate, l.Bpm, l.Bars, detect);   // the plug-in's Knokk Finder network, else the DSP detector
                 BeginInvoke(() =>
                 {
                     SetLoop(l);
@@ -522,10 +561,18 @@ public sealed partial class MainForm : Form
                 var l = Gen.AnalyseCapture(raw, Engine.SampleRate);
                 l.Name = "Capture";
                 SetNeuralSource((float[])raw.Clone(), "Capture");
-                var hr = BassDetect.Detect(l.Audio ?? raw, Engine.SampleRate, l.Bpm, l.Bars, detect);
+                // as the plug-in: the capture is lined up on its bar line by its kick (the sound comes back late), the
+                // kick becomes the 808's rhythm, and the low end is found by the neural network (Knokk Finder's)
+                var au = l.Audio ?? raw;
+                var bi = Beat.HearKicks(au, Engine.SampleRate, l.Bpm, l.Bars, .25);
+                int shift = bi.Onsets > 0 ? (int)Math.Round(bi.Offset * Engine.SampleRate) : 0;
+                if (shift > 0 && shift < au.Length) { var sh = new float[au.Length]; Array.Copy(au, shift, sh, 0, au.Length - shift); au = sh; if (l.Audio != null) l.Audio = au; }
+                if (shift != 0) bi = Beat.HearKicks(au, Engine.SampleRate, l.Bpm, l.Bars);
+                var hr = Beat.NeuralLow(au, Engine.SampleRate, l.Bpm, l.Bars) ?? BassDetect.Detect(au, Engine.SampleRate, l.Bpm, l.Bars, detect);
                 BeginInvoke(() =>
                 {
                     SetLoop(l);
+                    if (bi.Kick.Hits.Count >= 2) { beatRhythm = bi.Kick; followBeat = true; }
                     ApplyHeard(hr);
                     status = $"Heard {Gen.KeyName(l.Key)} at about {l.Bpm:0} BPM (tempo guessed; drag BPM if it's off)" + HeardNote(hr);
                     listening = busy = false; Invalidate();
@@ -1360,6 +1407,7 @@ public sealed partial class MainForm : Form
         SyncMinis();
         loop = Gen.Stock(pickKey, pickBars, genreIndex, bpm);
         SetLoop(loop);
+        Remember();
         view = View.Main;
         int rolled = knobLock.Count(v => !v);
         status = $"{gr.Name} in {Gen.KeyName(pickKey)} · {pickBars} bars" + (rolled > 0 ? $", {rolled} knob{(rolled == 1 ? "" : "s")} rolled" : ", knobs locked");
@@ -1634,6 +1682,7 @@ public sealed partial class MainForm : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         mouse = Face(e.Location);
+        if (fxlDrag >= 0) { SetFxLevel(fxlDrag); return; }
         if (miniDrag != null)
         {
             float dy = miniY0 - mouse.Y;
@@ -1663,9 +1712,22 @@ public sealed partial class MainForm : Form
         Invalidate();
     }
 
+    int fxlDrag = -1;   // an effect's LEVEL bar being dragged
+    void SetFxLevel(int i)
+    {
+        if (!buttons.TryGetValue("fxl" + i, out var r)) return;
+        var sl = engine.Fx.Slots[i];
+        sl.Level = Math.Round(Math.Clamp((mouse.X - r.X) / r.Width, 0, 1) * 150) / 100;
+        status = $"{sl.Name} level {sl.Level * 100:0}%";
+        Invalidate();
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         mouse = Face(e.Location);
+        if (view == View.Dragon)
+            for (int i = 0; i < engine.Fx.Slots.Length; ++i)
+                if (buttons.TryGetValue("fxl" + i, out var fr) && fr.Contains(mouse)) { fxlDrag = i; Capture = true; SetFxLevel(i); return; }
         // the Dragon knobs come first: they sit under no other control
         foreach (var m in minis)
         {
@@ -1775,6 +1837,17 @@ public sealed partial class MainForm : Form
                 case "capture": ToggleCapture(); break;
                 case "load": using (var d = new OpenFileDialog { Filter = "WAV loops or MIDI|*.wav;*.mid;*.midi|WAV loops|*.wav|MIDI files|*.mid;*.midi" }) if (d.ShowDialog(this) == DialogResult.OK) LoadLoop(d.FileName); break;
                 case "newline": case "hs:newline": NewLine(); break;
+                case "hist:back": HistoryStep(-1); break;
+                case "hist:fwd": HistoryStep(1); break;
+                case "frontpat":
+                {
+                    var order = new[] { PatMode.Creative, PatMode.Complex, PatMode.Kits, PatMode.Sub };
+                    int at = Array.IndexOf(order, patMode);
+                    var nm = order[(at + (e.Button == MouseButtons.Right ? 3 : 1)) % 4];
+                    PatternCommand(nm switch { PatMode.Creative => "pat:creative", PatMode.Complex => "pat:complex", PatMode.Kits => "pat:kits", _ => "pat:sub" }, false);
+                    break;
+                }
+                case "frontpatlock": patLock = !patLock; status = patLock ? $"PATTERN is locked: it stays {PatName(patMode)}" : "PATTERN is unlocked: every KNOKK picks CREATIVE, COMPLEX or KITS for you"; break;
                 case "rnd808": RandomSound(); return;
                 case "rndtheme": RandomTheme(); stageKey = null; Invalidate(); return;
                 case "size:+": StepZoom(1); return;
@@ -1852,6 +1925,7 @@ public sealed partial class MainForm : Form
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        if (fxlDrag >= 0) { fxlDrag = -1; Capture = false; Invalidate(); return; }
         if (miniDrag != null) { miniDrag = null; Capture = false; Invalidate(); }
         if (dragId != null)
         {
@@ -1873,6 +1947,13 @@ public sealed partial class MainForm : Form
     {
         mouse = Face(e.Location); int dir = Math.Sign(e.Delta);
         if (view == View.Main && editing && RollWheel(e)) { Invalidate(); return; }
+        if (view == View.Dragon)
+            for (int i = 0; i < engine.Fx.Slots.Length; ++i)
+                if (buttons.TryGetValue("fxl" + i, out var fr) && fr.Contains(mouse))
+                {
+                    var sl = engine.Fx.Slots[i]; sl.Level = Math.Clamp(Math.Round(sl.Level * 100 + dir * 5) / 100, 0, 1.5);
+                    status = $"{sl.Name} level {sl.Level * 100:0}%"; Invalidate(); return;
+                }
         if (view == View.Dragon)
             foreach (var m in minis)
                 if (Dist(mouse, m.C) < m.R + 8)

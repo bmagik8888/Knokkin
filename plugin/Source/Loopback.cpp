@@ -25,6 +25,7 @@ struct Loopback::Impl
     std::vector<float> buf;
     std::atomic<bool> run { false }, quit { false };
     std::atomic<int> count { 0 };
+    std::atomic<long long> base { -1 };   // when listening started, in 100 ns units of the system's audio clock (QPC)
     std::thread th;
     std::string why;
     double rate = 44100;
@@ -51,7 +52,7 @@ struct Loopback::Impl
             if (FAILED (ac->Start())) { fail ("couldn't start listening"); break; }
             run.store (true);
             std::vector<float> mono;
-            auto t0 = std::chrono::steady_clock::now();
+            base.store (Loopback::now100ns());
             while (! quit.load())
             {
                 Sleep (8);
@@ -60,7 +61,8 @@ struct Loopback::Impl
                 {
                     got = true;
                     BYTE* data = nullptr; UINT32 frames = 0; DWORD flags = 0;
-                    if (FAILED (cc->GetBuffer (&data, &frames, &flags, nullptr, nullptr))) break;
+                    UINT64 devPos = 0, qpcPos = 0;
+                    if (FAILED (cc->GetBuffer (&data, &frames, &flags, &devPos, &qpcPos))) break;
                     mono.assign (frames, 0.f);
                     if (! (flags & AUDCLNT_BUFFERFLAGS_SILENT) && data != nullptr)
                         for (UINT32 f = 0; f < frames; ++f)
@@ -76,8 +78,14 @@ struct Loopback::Impl
                             mono[f] = s / (float) ch;
                         }
                     cc->ReleaseBuffer (frames);
-                    // to the plug-in's rate, linear
+                    // to the plug-in's rate, linear, placed where the sound card's own clock says it was: a gap (nothing
+                    // played, or a glitch) becomes silence of the right length, so every bar stays on its bar line
                     std::lock_guard<std::mutex> g (m);
+                    if (qpcPos > 0)
+                    {
+                        double at = ((long long) qpcPos - base.load()) * 1e-7 * rate;
+                        if (at > (double) buf.size() + rate * .002) buf.resize ((size_t) at, 0.f);
+                    }
                     for (UINT32 f = 0; f < frames; ++f)
                     {
                         float cur = mono[f];
@@ -90,8 +98,8 @@ struct Loopback::Impl
                 // Windows sends nothing while nothing plays: that time is silence, so the bars stay in time
                 if (! got)
                 {
-                    double el = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
-                    size_t want = (size_t) std::max (0.0, (el - .03) * rate);
+                    double el = (Loopback::now100ns() - base.load()) * 1e-7;
+                    size_t want = (size_t) std::max (0.0, (el - .06) * rate);
                     std::lock_guard<std::mutex> g (m);
                     if (buf.size() < want) { buf.resize (want, 0.f); count.store ((int) buf.size()); }
                 }
@@ -137,6 +145,20 @@ void Loopback::stop()
 
 bool Loopback::running() const { return impl->run.load(); }
 int Loopback::size() const { return impl->count.load(); }
+long long Loopback::now100ns()
+{
+#if defined (_WIN32)
+    LARGE_INTEGER c, f; QueryPerformanceCounter (&c); QueryPerformanceFrequency (&f);
+    return (long long) ((double) c.QuadPart * 1e7 / (double) f.QuadPart);
+#else
+    return std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now().time_since_epoch()).count() / 100;
+#endif
+}
+int Loopback::indexAt (long long t100ns) const
+{
+    long long b = impl->base.load();
+    return b < 0 ? -1 : (int) std::max (0.0, (t100ns - b) * 1e-7 * impl->rate);
+}
 std::vector<float> Loopback::copy (int from) const
 {
     std::lock_guard<std::mutex> g (impl->m);

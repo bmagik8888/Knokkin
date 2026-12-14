@@ -13,8 +13,11 @@ namespace Subline;
 /// </summary>
 public sealed partial class MainForm
 {
-    enum PatMode { Creative, Complex, Sub }
-    PatMode patMode = PatMode.Complex;
+    enum PatMode { Creative, Complex, Sub, Kits }
+    PatMode patMode = PatMode.Kits;                 // as the plug-in: the person's own MIDI kits first
+    bool patLock = true;                            // the front's PATTERN lock (unlocked: KNOKK picks the mode)
+    string lastKit = "";
+    static string PatName(PatMode m) => m switch { PatMode.Creative => "CREATIVE", PatMode.Complex => "COMPLEX", PatMode.Sub => "SUB", _ => "KITS" };
     int subStyle;                                   // 0 HOLD, 1 BARS, 2 HALF, 3 BEATS, 4 PUSH
     static readonly string[] SubStyles = { "HOLD", "BARS", "HALF", "BEATS", "PUSH" };
     bool followBass;                                // true: follow the heard bass line (when there is one)
@@ -118,10 +121,11 @@ public sealed partial class MainForm
         {
             case "pat:creative": patMode = PatMode.Creative; followBass = false; break;
             case "pat:complex": patMode = PatMode.Complex; followBass = false; break;
+            case "pat:kits": patMode = PatMode.Kits; followBass = false; break;
             case "pat:sub": if (patMode == PatMode.Sub) subStyle = (subStyle + dir + SubStyles.Length) % SubStyles.Length; patMode = PatMode.Sub; followBass = false; break;
             case "pat:follow":
                 if (heard == null) { status = "FOLLOW BASS LINE needs a CAPTURE or a loop first: the detector hears the bass in it"; followBass = false; Invalidate(); return; }
-                followBass = !followBass; break;
+                followBass = !followBass; if (!followBass) followBeat = false; break;
             case "pat:spin": NewLine(); return;
             case "grid:quant": quantIndex = (quantIndex + dir + QuantNames.Length) % QuantNames.Length; break;
             case "grid:octdown": octShift = Math.Max(-2, octShift - 1); break;
@@ -138,7 +142,8 @@ public sealed partial class MainForm
 
     string PatternStatus() =>
         (followBass && heard != null ? "Following the heard BASS LINE" :
-            patMode == PatMode.Creative ? "CREATIVE: one 808 note per chord" :
+            patMode == PatMode.Kits ? (lastKit.Length > 0 ? "KITS: " + lastKit : $"KITS: patterns from your own MIDI packs ({KitCache.All.Count})") :
+            patMode == PatMode.Creative ? "CREATIVE: a melodic 808 on the genre's rhythms" :
             patMode == PatMode.Sub ? $"SUB · {SubStyles[subStyle]}: a clean sub under the chords" : "COMPLEX: the full genre pattern")
         + $" · grid {QuantNames[quantIndex]} · 808 range {Gen.NoteName(rangeLow, loop.Key)}–{Gen.NoteName(rangeHigh, loop.Key)} · oct {octShift:+0;-0;0} · in {ScaleLabel}";
 
@@ -150,11 +155,12 @@ public sealed partial class MainForm
             Spaced(g, "PATTERN", f, A(Color.White, .55), 40, y - 11, .16f, 1);
             Spaced(g, "GRID · RANGE · NAMES", f, A(Color.White, .55), 400, y - 11, .16f, 1);
         }
-        DeckButton(g, "pat:creative", new RectangleF(38, y, 70, 22), "CREATIVE", patMode == PatMode.Creative && !followBass, 6.4f);
-        DeckButton(g, "pat:complex", new RectangleF(110, y, 70, 22), "COMPLEX", patMode == PatMode.Complex && !followBass, 6.4f);
-        DeckButton(g, "pat:sub", new RectangleF(182, y, 78, 22), "SUB · " + SubStyles[subStyle], patMode == PatMode.Sub && !followBass, 6.4f);
-        DeckButton(g, "pat:follow", new RectangleF(262, y, 84, 22), followBass ? "FOLLOW · BASS" : "FOLLOW · ROOTS", followBass, 6.2f);
-        DeckButton(g, "pat:spin", new RectangleF(348, y, 46, 22), "SPIN", false, 6.4f);
+        DeckButton(g, "pat:creative", new RectangleF(38, y, 60, 22), "CREATIVE", patMode == PatMode.Creative && !followBass, 6.0f);
+        DeckButton(g, "pat:complex", new RectangleF(100, y, 60, 22), "COMPLEX", patMode == PatMode.Complex && !followBass, 6.0f);
+        DeckButton(g, "pat:kits", new RectangleF(162, y, 58, 22), $"KITS · {KitCache.All.Count}", patMode == PatMode.Kits && !followBass, 5.8f);
+        DeckButton(g, "pat:sub", new RectangleF(222, y, 62, 22), "SUB · " + SubStyles[subStyle], patMode == PatMode.Sub && !followBass, 5.8f);
+        DeckButton(g, "pat:follow", new RectangleF(286, y, 72, 22), followBass ? "FOLLOW · BASS" : "FOLLOW · ROOTS", followBass, 5.8f);
+        DeckButton(g, "pat:spin", new RectangleF(360, y, 34, 22), "SPIN", false, 6.0f);
         DeckButton(g, "grid:quant", new RectangleF(400, y, 64, 22), "Q " + QuantNames[quantIndex], quantIndex > 0, 6.4f);
         DeckButton(g, "grid:octdown", new RectangleF(466, y, 22, 22), "−", false, 7.5f);
         using (var f = F(6.6f, true)) Spaced(g, $"OCT {octShift:+0;-0;0}", f, Hex("#c9ccd2"), 512, y + 7, .1f);

@@ -18,7 +18,7 @@ public sealed partial class MainForm
     static readonly RectangleF HeroR = new(7, 61, 746, 300);
     static readonly RectangleF PanelR = new(24, 314, 712, 110);
     static readonly RectangleF MapR = new(286, 320, 298, 98);
-    static readonly RectangleF NewLineR = new(594, 320, 136, 34);
+    static readonly RectangleF NewLineR = new(594, 320, 90, 34), UndoR = new(688, 320, 42, 16), RedoR = new(688, 338, 42, 16);
     static readonly RectangleF EditBtnR = new(594, 358, 136, 18);
     static readonly RectangleF ScopeR = new(470, 430, 170, 28);
     const float KnobS = .6f;
@@ -506,15 +506,17 @@ public sealed partial class MainForm
         // the trunk's parts follow each car's own trunk (on the left for most, in the bed on the right for the truck)
         var b = ShownBody; var tr = b.Trunk; bool right = b.TrunkRight;
         float Tx(float f) => tr.X + tr.Width * (right ? 1 - f : f);
+        // inside the vehicle (the cabin, a little in from the door): the stereo deck and PLAY; KNOKK on the door
+        float cx = b.Door.X + (right ? .15f : -.15f), cy = b.Door.Y - .09f;
         return new[]
         {
             ("hs:bank", "KNOKK BANK", Tx(.62f), tr.Y + tr.Height * .62f, 4f, -26f),
             ("hs:themes", "THEMES", Tx(.28f), tr.Y + tr.Height * .22f, right ? 14f : -14f, 26f),
-            ("hs:designer", "STEREO DECK", b.Door.X, b.Door.Y, 0f, -30f),
+            ("hs:designer", "STEREO DECK", cx, cy, 0f, -34f),
             ("hs:paint", $"PAINT · {paintShift:+0;-0;0}°", .600f, .800f, 0f, -6f),
             ("hs:body", $"BODY · {b.Name}", .500f, .330f, 0f, -20f),
-            ("hs:play", engine.Playing ? "STOP" : "PLAY", Tx(.88f), tr.Y + tr.Height * .70f, right ? 30f : -30f, 20f),
-            ("hs:newline", "KNOKK", right ? .120f : .930f, right ? .700f : .600f, right ? 30f : -40f, right ? 26f : 6f),
+            ("hs:play", engine.Playing ? "STOP" : "PLAY", cx + (right ? .05f : -.05f), cy + .07f, right ? 26f : -26f, 22f),
+            ("hs:newline", "KNOKK", b.Door.X, b.Door.Y, right ? -34f : 34f, 18f),
         };
     }
 
@@ -645,7 +647,17 @@ public sealed partial class MainForm
         }
         buttons["newline"] = NewLineR;
         using (var f = F(9.5f, true)) Spaced(g, "KNOKK", f, InkOn(T.Accent2), NewLineR.X + NewLineR.Width / 2, NewLineR.Y + 7, .16f);
-        using (var f = F(6.2f)) Spaced(g, "GENERATE · N", f, A(InkOn(T.Accent2), .78), NewLineR.X + NewLineR.Width / 2, NewLineR.Y + 22, .12f);
+        using (var f = F(5.8f)) Spaced(g, $"PATTERN {HistoryLabel}", f, A(InkOn(T.Accent2), .78), NewLineR.X + NewLineR.Width / 2, NewLineR.Y + 22, .1f);
+        // the KNOKK history: every pattern written this session, one step back or forward (Ctrl+Z / Ctrl+Y)
+        Chip(g, "hist:back", UndoR, "◀ UNDO", false, historyPos > 0, 5.8f);
+        Chip(g, "hist:fwd", RedoR, "REDO ▶", false, historyPos + 1 < history.Count, 5.8f);
+        // the deck's PATTERN on the front, with its lock (unlocked, every KNOKK picks CREATIVE, COMPLEX or KITS)
+        var pr = new RectangleF(188, 399, 76, 15); var lk = new RectangleF(267, 399, 15, 15);
+        Chip(g, "frontpat", pr, "PATTERN · " + PatName(patMode), false, pr.Contains(mouse), 5.6f);
+        buttons["frontpatlock"] = lk;
+        using (var lb = new SolidBrush(A(patLock ? Accent : Color.Black, patLock ? .18 : .35))) g.FillEllipse(lb, lk);
+        using (var lp = new Pen(A(patLock ? Accent : Dim, lk.Contains(mouse) ? .95 : .5), .9f)) g.DrawEllipse(lp, lk);
+        DrawPadlock(g, lk.X + 4.5f, lk.Y + 4, patLock);
         Chip(g, "editroll", new RectangleF(EditBtnR.X, EditBtnR.Y, 64, EditBtnR.Height), "EDIT ROLL", false, font: 6.6f);
         Chip(g, "neural", new RectangleF(EditBtnR.X + 68, EditBtnR.Y, EditBtnR.Width - 68, EditBtnR.Height), "KNOKK FINDER", view == View.Neural, font: 6.6f);
         DrawNoteRow(g);

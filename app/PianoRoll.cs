@@ -702,6 +702,13 @@ public sealed partial class MainForm
                 msg = to == 0 ? "Slide note off" : $"Slide note {(to > 0 ? "+" : "")}{to}: the 808 glides there over 1/12 of a beat and stays (click again to change)";
                 break;
             }
+            // FL's Claw machine, Scale levels, LFO and Limit; mute / unmute; quantize starts only (as the plug-in, round 52)
+            case "claw": { int k = 0; var drop = tg.OrderBy(n => n.Start).Where(_ => k++ % 2 == 1).ToList(); Notes.RemoveAll(drop.Contains); msg = "Claw: every other note taken out"; break; }
+            case "levels": { int s0 = tg.Min(n => n.Start), e0 = tg.Max(n => n.Start); foreach (var n in tg) n.Vel = (int)Math.Clamp(Math.Round(60 + 67.0 * (e0 > s0 ? (n.Start - s0) / (double)(e0 - s0) : 1)), 1, 127); msg = "Levels: velocities rise across the notes"; break; }
+            case "lfo": { int s0 = tg.Min(n => n.Start); foreach (var n in tg) n.Vel = (int)Math.Clamp(Math.Round(95 + 30 * Math.Sin(2 * Math.PI * (n.Start - s0) / Gen.TPB)), 1, 127); msg = "LFO: velocities move in a wave, one a bar"; break; }
+            case "limit": { int lo = rangeLow, hi = Math.Max(rangeHigh, lo + 11); foreach (var n in tg) { while (n.Pitch > hi) n.Pitch -= 12; while (n.Pitch < lo) n.Pitch += 12; } msg = "Limited into the 808 range"; break; }
+            case "mutesel": case "unmutesel": foreach (var n in tg) n.Mute = op == "mutesel"; msg = op == "mutesel" ? "Muted" : "Unmuted"; break;
+            case "qstart": foreach (var n in tg) n.Start = Math.Clamp((int)Math.Round(n.Start / (double)s) * s, 0, line.Ticks - 1); msg = $"Quantized the starts to {Snaps[snapIndex].Name}"; break;
             case "half": foreach (var n in tg) n.Len = Math.Max(1, n.Len / 2); msg = "Halved the lengths"; break;
             case "double": foreach (var n in tg) n.Len = Math.Min(line.Ticks - n.Start, n.Len * 2); msg = "Doubled the lengths"; break;
             case "clear": Notes.Clear(); msg = "Cleared the roll (UNDO brings it back)"; break;
@@ -935,13 +942,40 @@ public sealed partial class MainForm
         return true;
     }
 
+    int lastSnapIdx = 3;   // Backspace brings this snap back
+
     bool RollKey(KeyEventArgs e)
     {
         bool ctrl = e.Control, shift = e.Shift;
         var sel = Notes.Where(n => n.Sel).ToList();
         switch (e.KeyCode)
         {
-            case Keys.Delete: case Keys.Back:
+            case Keys.Back:   // FL: Backspace switches snap off and back
+                if (snapIndex != 0) { lastSnapIdx = snapIndex; snapIndex = 0; } else snapIndex = lastSnapIdx;
+                status = "Snap " + Snaps[snapIndex].Name; return true;
+            case Keys.PageUp: Zoom(.75, Grid.X + Grid.Width / 2); return true;      // FL: PgUp / PgDn zoom
+            case Keys.PageDown: Zoom(1.33, Grid.X + Grid.Width / 2); return true;
+            case Keys.I when ctrl || shift: foreach (var n in Notes) n.Sel = !n.Sel; status = $"Selection inverted: {Notes.Count(n => n.Sel)} notes"; return true;
+            case Keys.Q when shift && !ctrl: RollOp("qstart"); return true;          // FL: Shift+Q quantizes the starts
+            case Keys.M when e.Alt: RollOp(shift ? "unmutesel" : "mutesel"); return true;   // FL: Alt+M / Alt+Shift+M
+            case Keys.A when e.Alt: RollOp("arp"); return true;
+            case Keys.Q when e.Alt: RollOp("quantize"); return true;
+            case Keys.L when e.Alt: RollOp("legato"); return true;
+            case Keys.U when e.Alt: RollOp("chop"); return true;
+            case Keys.G when e.Alt: RollOp("glue"); return true;
+            case Keys.Y when e.Alt: RollOp("fliph"); return true;
+            case Keys.K when e.Alt: RollOp("limit"); return true;
+            case Keys.X when e.Alt: RollOp("levels"); return true;
+            case Keys.W when e.Alt: RollOp("claw"); return true;
+            case Keys.O when e.Alt: RollOp("lfo"); return true;
+            case Keys.H when e.Alt: RollOp("humanize"); return true;
+            case Keys.S when e.Alt: RollOp("strum"); return true;
+            case Keys.E when e.Alt: RollOp("newline"); return true;                 // FL's riff machine: a new KNOKK
+            case Keys.W when !ctrl: RollOp("swoop"); return true;
+            case Keys.O when !ctrl:                                                   // FL: O, portamento (slides in)
+                if (sel.Count == 0) return true;
+                Snapshot(); bool po = sel.Any(n => !n.Slide); foreach (var n in sel) n.Slide = po; Commit(po ? "Porta on: glides in from the note before" : "Porta off"); return true;
+            case Keys.Delete:
                 if (sel.Count == 0) return true;
                 Snapshot(); Notes.RemoveAll(n => n.Sel); Commit($"Deleted {sel.Count} notes"); return true;
             case Keys.A when ctrl: foreach (var n in Notes) n.Sel = true; status = $"Selected all {Notes.Count} notes"; return true;
@@ -993,9 +1027,7 @@ public sealed partial class MainForm
             case Keys.C: tool = RollTool.Slice; return true;
             case Keys.D: tool = RollTool.Erase; return true;
             case Keys.T when !ctrl: tool = RollTool.Mute; return true;
-            case Keys.S when !ctrl:
-                if (sel.Count == 0) return true;
-                Snapshot(); bool to = sel.Any(n => !n.Slide); foreach (var n in sel) n.Slide = to; Commit(to ? "Slide on" : "Slide off"); return true;
+            case Keys.S when !ctrl: RollOp("swoop"); return true;   // FL: S, slide notes (the 808 glides to the slide note's pitch)
             case Keys.M when !ctrl:
                 if (sel.Count == 0) return true;
                 Snapshot(); bool mt = sel.Any(n => !n.Mute); foreach (var n in sel) n.Mute = mt; Commit(mt ? "Muted" : "Unmuted"); return true;

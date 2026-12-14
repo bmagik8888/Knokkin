@@ -84,6 +84,10 @@ public:
     // ---- how lines are written: the deck's PATTERN and GRID rows
     int patMode = 3, subStyle = 0, quantIndex = 1, octShift = 0, rangeLow = 22, rangeHigh = 46, nameStyle = 1;
     juce::String patternStatus() const;
+    /// The front's PATTERN lock: locked (the default), the pattern mode stays as chosen; unlocked, every KNOKK picks
+    /// CREATIVE, COMPLEX or KITS for you (like an unlocked knob rolls).
+    bool patLock = true;
+    static juce::String patName (int m) { return m == 0 ? "CREATIVE" : m == 1 ? "COMPLEX" : m == 2 ? "SUB" : "KITS"; }
     // ---- the key's scale and how notes are spelled (# or b)
     int scaleMode = 0;   // 0 the key's own (natural minor or major), then the modes, pentatonics and blues
     int spelling = 0;    // 0 as the key is written, 1 sharps, 2 flats
@@ -124,8 +128,9 @@ public:
     // ---- the captured beat's kick: while it's followed, every KNOKK (COMPLEX, CREATIVE, KITS) lands on it
     knokk::Rhythm beatRhythm; bool followBeat = false;
     juce::String captureSource;          // where CAPTURE heard the beat: the side-chain or the computer's own sound
-    int liveBarsDone = 0;
-    void liveListen();                   // while capturing: each finished bar updates the 808 to the kicks heard so far
+    int liveBarsDone = 0; double capDelayMs = 0;
+    void liveListen();
+    void finishCapture (std::vector<float> a, double bpm, int nb, float peak);                   // while capturing: each finished bar updates the 808 to the kicks heard so far
     // ---- the KNOKK history: every pattern KNOKK (or CAPTURE) wrote, to step back to from the front's UNDO / REDO
     std::vector<std::shared_ptr<const knokk::Line>> history; int historyPos = -1;
     void remember();

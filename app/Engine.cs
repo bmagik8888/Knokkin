@@ -323,7 +323,7 @@ public sealed class Engine
         o.Attack = Attack; o.Decay = Decay; o.Sustain = Sustain; o.Release = Release; o.Fm = Fm; o.FilterType = FilterType;
         o.Cutoff = Cutoff; o.Reso = Reso; o.FDrive = FDrive; o.EnvAmt = EnvAmt; o.EnvDecay = EnvDecay; o.Legato = Legato;
         o.Unison = Unison; o.Detune = Detune; o.Spread = Spread; o.UniLevel = UniLevel; o.Dragon = Dragon; o.SubLevel = SubLevel;
-        for (int i = 0; i < Fx.Slots.Length; ++i) { o.Fx.Slots[i].On = Fx.Slots[i].On; Fx.Slots[i].P.CopyTo(o.Fx.Slots[i].P, 0); }
+        for (int i = 0; i < Fx.Slots.Length; ++i) { o.Fx.Slots[i].On = Fx.Slots[i].On; o.Fx.Slots[i].Level = Fx.Slots[i].Level; Fx.Slots[i].P.CopyTo(o.Fx.Slots[i].P, 0); }
     }
 
     /// <summary>The line as audio, one loop long, with its effects (for AUDIO export and drag-out).</summary>

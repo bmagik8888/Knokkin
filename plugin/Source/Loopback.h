@@ -21,6 +21,9 @@ public:
     int size() const;
     /// A copy of what was heard from sample `from` on.
     std::vector<float> copy (int from = 0) const;
+    /// The sample index of a moment (now100ns() units), on the sound card's clock: the bar line CAPTURE starts on.
+    int indexAt (long long t100ns) const;
+    static long long now100ns();   // lock-free, safe on the audio thread
     std::string problem() const;
     struct Impl;
 private:

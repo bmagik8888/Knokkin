@@ -15,7 +15,7 @@ struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false
 /// (k = the face's scale) so it matches the rest of the screen.
 struct LineView : juce::Component
 {
-    enum Tool { Draw, Paint, Select, Slice, Erase, Mute };
+    enum Tool { Draw, Paint, Select, Slice, Erase, Mute, ZoomT, PlayT };   // FL: P B E C D T Z Y
     explicit LineView (KnokkinProcessor& p) : proc (p) { setWantsKeyboardFocus (true); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -28,6 +28,7 @@ struct LineView : juce::Component
     bool keyPressed (const juce::KeyPress&) override;
     /// A note's name as it lands in the DAW (the exported octave) in the deck's naming (FL C5, standard C4, Ableton C3).
     juce::String nameOf (int n) const;
+    bool showKeys = false;                  // the shortcut sheet over the roll (F1 or KEYS)
     int laneMode = 0;                       // the control lane under the notes: 0 VELOCITY, 1 PAN (FL's control target)
 
     // the model: the processor's line as notes, and back
@@ -59,7 +60,12 @@ struct LineView : juce::Component
     std::function<void()> onHover;          // the editor repaints the info line under the roll
 
 private:
-    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand };
+    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand, DrawLen, ResizeL, ZoomBox, Scrub, RulerSel, KeyZoom };
+    // FL's note properties box (double-click a note): velocity, pan, slide note, porta, mute, start, length
+    int propsAt = -1; std::vector<PNote> propsBefore;
+    juce::Rectangle<float> propsBox() const;
+    void propsChange (int field, int dir);
+    int lastSnapIndex = 3; bool copyDrag = false;
     juce::Rectangle<float> panel() const { return { 0, 0, 712, 320 }; }
     juce::Rectangle<float> grid() const { return { 44, 20, 664, 222 }; }
     juce::Rectangle<float> keysR() const { return { 4, 20, 38, 222 }; }

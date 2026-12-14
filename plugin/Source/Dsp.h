@@ -265,6 +265,8 @@ struct FxRack
     }
     bool on[kSlots] {};
     double p[kSlots][3] {};
+    /// each effect's LEVEL (round 52): how much of it you hear, 0 (none, as if off) .. 1 (as set) .. 1.5 (pushed)
+    double lvl[kSlots] { 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     double bpm = 140, sr = 44100;
 
     void prepare (double rate)
@@ -285,35 +287,45 @@ struct FxRack
     void process (double x, double& L, double& R)
     {
         auto mix = [] (double dry, double wet, double m) { return dry + (wet - dry) * m; };
-        if (on[0]) { double k = 1 + p[0][0] * 12; x = (std::tanh (k * x + .3 * p[0][0]) - std::tanh (.3 * p[0][0])) / std::tanh (k) * (0.4 + p[0][1]); }
-        if (on[1]) { double g = 1 + p[1][0] * 6, y = x * g; for (int i = 0; i < 4 && std::abs (y) > 1; ++i) y = y > 1 ? 2 - y : -2 - y; x = mix (x, std::clamp (y, -1.0, 1.0) * .8, p[1][1]); }
+        double d1 = x;
+        if (on[0]) { double k = 1 + p[0][0] * 12; x = (std::tanh (k * x + .3 * p[0][0]) - std::tanh (.3 * p[0][0])) / std::tanh (k) * (0.4 + p[0][1]); x = mix (d1, x, lvl[0]); }
+        d1 = x;
+        if (on[1]) { double g = 1 + p[1][0] * 6, y = x * g; for (int i = 0; i < 4 && std::abs (y) > 1; ++i) y = y > 1 ? 2 - y : -2 - y; x = mix (x, std::clamp (y, -1.0, 1.0) * .8, p[1][1]); x = mix (d1, x, lvl[1]); }
+        d1 = x;
         if (on[2])
         {
             int hold = 1 + (int) (p[2][1] * 24 * sr / 44100);
             if (++crushCount >= hold) { crushCount = 0; double levels = std::pow (2, 16 - p[2][0] * 13); crushHold = std::round (x * levels) / levels; }
-            x = mix (x, crushHold, p[2][2]);
+            x = mix (x, crushHold, p[2][2]); x = mix (d1, x, lvl[2]);
         }
+        d1 = x;
         if (on[3])
         {
             phLfo += 2 * kPi * (0.05 + p[3][0] * 3) / sr;
             double f = 200 + (1 - std::cos (phLfo)) * .5 * (400 + p[3][1] * 3000);
             double a = (1 - std::tan (kPi * f / sr)) / (1 + std::tan (kPi * f / sr)), y = x + phFb * .5;
             for (int i = 0; i < 4; ++i) { double o = a * y + ap[i]; ap[i] = y - a * o; y = o; }
-            phFb = y; x = mix (x, (x + y) * .5, std::min (1.0, p[3][2] * 2));
+            phFb = y; x = mix (x, (x + y) * .5, std::min (1.0, p[3][2] * 2)); x = mix (d1, x, lvl[3]);
         }
         modBuf[(size_t) modPos] = (float) x;
         L = R = x;
+        double dL = L, dR = R;
+        auto level = [&] (int i) { L = mix (dL, L, lvl[i]); R = mix (dR, R, lvl[i]); };
         if (on[4])
         {
             chLfo += 2 * kPi * (0.1 + p[4][0] * 2) / sr;
             L = mix (L, modRead (sr * (0.012 + 0.004 * std::sin (chLfo))), p[4][1] * .6); R = mix (R, modRead (sr * (0.014 + 0.004 * std::cos (chLfo))), p[4][1] * .6);
+            level (4);
         }
+        dL = L; dR = R;
         if (on[5])
         {
             flLfo += 2 * kPi * (0.05 + p[5][0] * 1.5) / sr;
             double y = modRead (sr * (0.001 + 0.003 * (1 + std::sin (flLfo)) * .5)) + flFb * p[5][1] * .85; flFb = y;
             L = mix (L, (L + y) * .6, p[5][2]); R = mix (R, (R + y) * .6, p[5][2]);
+            level (5);
         }
+        dL = L; dR = R;
         if (++modPos >= (int) modBuf.size()) modPos = 0;
         if (on[6])
         {
@@ -325,7 +337,9 @@ struct FxRack
             echoL[(size_t) echoPos] = (float) (L + er * p[6][1] * .9); echoR[(size_t) echoPos] = (float) (R + el * p[6][1] * .9);
             if (++echoPos >= n) echoPos = 0;
             L += el * p[6][2]; R += er * p[6][2];
+            level (6);
         }
+        dL = L; dR = R;
         if (on[7])
         {
             int n = (int) haas.size(); haas[(size_t) haasPos] = (float) R;
@@ -334,7 +348,9 @@ struct FxRack
             if (++haasPos >= n) haasPos = 0;
             double mid = (L + R) * .5, side = (L - R) * .5 + (L - delayed) * .5 * p[7][1];
             L = mid + side * (1 + p[7][0]); R = mid - side * (1 + p[7][0]);
+            level (7);
         }
+        dL = L; dR = R;
         if (on[8])
         {
             double fb = .7 + p[8][0] * .28, damp = .1 + (1 - p[8][1]) * .6, inp = (L + R) * .015, wl = 0, wr = 0;
@@ -343,6 +359,7 @@ struct FxRack
             for (auto& a : apL) wl = a.run (wl);
             for (auto& a : apR) wr = a.run (wr);
             L = mix (L, L * .8 + wl * 3, p[8][2]); R = mix (R, R * .8 + wr * 3, p[8][2]);
+            level (8);
         }
     }
 

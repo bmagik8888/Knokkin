@@ -4,6 +4,8 @@ namespace Subline;
 public sealed class FxSlot
 {
     public string Id, Name; public bool On; public string[] ParamNames; public double[] P;
+    /// <summary>The effect's LEVEL (round 52, as the plug-in): how much of it you hear, 0..1.5 (1 = as set).</summary>
+    public double Level = 1;
     public FxSlot(string id, string name, bool on, string[] names, double[] p) { Id = id; Name = name; On = on; ParamNames = names; P = p; }
 }
 
@@ -61,20 +63,23 @@ public sealed class FxRack
 
     public void Process(double x, out double L, out double R)
     {
-        FxSlot s;
-        if ((s = Slots[0]).On) { double k = 1 + s.P[0] * 12; x = (Math.Tanh(k * x + .3 * s.P[0]) - Math.Tanh(.3 * s.P[0])) / Math.Tanh(k) * (0.4 + s.P[1]); }
+        FxSlot s; double d1 = x;
+        if ((s = Slots[0]).On) { double k = 1 + s.P[0] * 12; x = (Math.Tanh(k * x + .3 * s.P[0]) - Math.Tanh(.3 * s.P[0])) / Math.Tanh(k) * (0.4 + s.P[1]); x = Mix(d1, x, s.Level); }
+        d1 = x;
         if ((s = Slots[1]).On)
         {
             double g = 1 + s.P[0] * 6, y = x * g;
             for (int i = 0; i < 4 && Math.Abs(y) > 1; ++i) y = y > 1 ? 2 - y : -2 - y;   // fold back inside ±1
-            x = Mix(x, Math.Clamp(y, -1, 1) * .8, s.P[1]);
+            x = Mix(x, Math.Clamp(y, -1, 1) * .8, s.P[1]); x = Mix(d1, x, s.Level);
         }
+        d1 = x;
         if ((s = Slots[2]).On)
         {
             int hold = 1 + (int)(s.P[1] * 24);
             if (++crushCount >= hold) { crushCount = 0; double levels = Math.Pow(2, 16 - s.P[0] * 13); crushHold = Math.Round(x * levels) / levels; }
-            x = Mix(x, crushHold, s.P[2]);
+            x = Mix(x, crushHold, s.P[2]); x = Mix(d1, x, s.Level);
         }
+        d1 = x;
         if ((s = Slots[3]).On)
         {
             phLfo += 2 * Math.PI * (0.05 + s.P[0] * 3) / SR;
@@ -82,23 +87,28 @@ public sealed class FxRack
             double a = (1 - Math.Tan(Math.PI * f / SR)) / (1 + Math.Tan(Math.PI * f / SR)), y = x + phFb * .5;
             for (int i = 0; i < 4; ++i) { double o = a * y + ap[i]; ap[i] = y - a * o; y = o; }
             phFb = y;
-            x = Mix(x, (x + y) * .5, s.P[2] * 2 > 1 ? 1 : s.P[2] * 2);
+            x = Mix(x, (x + y) * .5, s.P[2] * 2 > 1 ? 1 : s.P[2] * 2); x = Mix(d1, x, s.Level);
         }
         modBuf[modPos] = (float)x;
         L = R = x;
+        double dL = L, dR = R;
         if ((s = Slots[4]).On)
         {
             chLfo += 2 * Math.PI * (0.1 + s.P[0] * 2) / SR;
             double dl = SR * (0.012 + 0.004 * Math.Sin(chLfo)), dr = SR * (0.014 + 0.004 * Math.Cos(chLfo));
             L = Mix(L, ModRead(dl), s.P[1] * .6); R = Mix(R, ModRead(dr), s.P[1] * .6);
+            L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
         }
+        dL = L; dR = R;
         if ((s = Slots[5]).On)
         {
             flLfo += 2 * Math.PI * (0.05 + s.P[0] * 1.5) / SR;
             double d = SR * (0.001 + 0.003 * (1 + Math.Sin(flLfo)) * .5);
             double y = ModRead(d) + flFb * s.P[1] * .85; flFb = y;
             L = Mix(L, (L + y) * .6, s.P[2]); R = Mix(R, (R + y) * .6, s.P[2]);
+            L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
         }
+        dL = L; dR = R;
         if (++modPos >= modBuf.Length) modPos = 0;
         if ((s = Slots[6]).On)
         {
@@ -110,7 +120,9 @@ public sealed class FxRack
             echoL[echoPos] = (float)(L + er * s.P[1] * .9); echoR[echoPos] = (float)(R + el * s.P[1] * .9);   // ping-pong
             if (++echoPos >= echoL.Length) echoPos = 0;
             L += el * s.P[2]; R += er * s.P[2];
+            L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
         }
+        dL = L; dR = R;
         if ((s = Slots[7]).On)
         {
             haas[haasPos] = (float)R;
@@ -119,7 +131,9 @@ public sealed class FxRack
             if (++haasPos >= haas.Length) haasPos = 0;
             double mid = (L + R) * .5, side = (L - R) * .5 + (L - delayed) * .5 * s.P[1];
             L = mid + side * (1 + s.P[0]); R = mid - side * (1 + s.P[0]);
+            L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
         }
+        dL = L; dR = R;
         if ((s = Slots[8]).On)
         {
             double fb = .7 + s.P[0] * .28, damp = .1 + (1 - s.P[1]) * .6, inp = (L + R) * .015;
@@ -129,6 +143,7 @@ public sealed class FxRack
             foreach (var a in apL) wl = a.Run(wl);
             foreach (var a in apR) wr = a.Run(wr);
             L = Mix(L, L * .8 + wl * 3, s.P[2]); R = Mix(R, R * .8 + wr * 3, s.P[2]);
+            L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
         }
     }
 }

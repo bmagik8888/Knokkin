@@ -47,6 +47,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout KnokkinProcessor::layout()
     {
         String nm = knokk::FxRack::names()[i];
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "fx" + String (i), 1 }, nm, false));
+        // each effect's own LEVEL (round 52): how loud the effect is in the sound, 100% = as set
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "fx" + String (i) + "lvl", 1 }, nm + " Level", NormalisableRange<float> (0, 150, 1), 100.f));
         for (size_t j = 0; j < defs[(size_t) i].size(); ++j)
             p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "fx" + String (i) + "p" + String ((int) j), 1 }, nm + " " + defs[(size_t) i][j].first,
                                                                  NormalisableRange<float> (0, 1, 0.01f), (float) defs[(size_t) i][j].second));
@@ -125,6 +127,7 @@ void KnokkinProcessor::syncEngine (knokk::Engine& e) const
     {
         juce::String id = "fx" + juce::String (i);
         e.fx.on[i] = params.getRawParameterValue (id)->load() > 0.5f;
+        e.fx.lvl[i] = params.getRawParameterValue (id + "lvl")->load() / 100.0;
         for (size_t j = 0; j < defs[(size_t) i].size(); ++j) e.fx.p[i][j] = params.getRawParameterValue (id + "p" + juce::String ((int) j))->load();
     }
 }
@@ -156,14 +159,14 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (capArmed.load())
         {
             // the computer's own sound is marked at the same moment, so either source starts on the bar line
-            if (! dawPlaying) { capArmed.store (false); capturing.store (true); capWrite.store (0); capBpm.store (0); capLoopMark.store (loopbackOn ? loopback.size() : -1); }
+            if (! dawPlaying) { capArmed.store (false); capturing.store (true); capWrite.store (0); capBpm.store (0); capLoopMark.store (loopbackOn ? loopback.indexAt (knokk::Loopback::now100ns()) : -1); }
             else
             {
                 double barPpq = std::ceil (ppq / 4 - 1e-9) * 4, off = (barPpq - ppq) * 60.0 / bpm * sr;
                 if (off < n)
                 {
                     from = std::max (0, (int) off); capArmed.store (false); capturing.store (true); capWrite.store (0); capBpm.store (bpm);
-                    capLoopMark.store (loopbackOn ? loopback.size() + from : -1);
+                    capLoopMark.store (loopbackOn ? loopback.indexAt (knokk::Loopback::now100ns() + (long long) (from / sr * 1e7)) : -1);
                 }
             }
         }
@@ -319,6 +322,7 @@ void KnokkinProcessor::knokk (bool newSeed)
     {
         seed = seed * 1664525u + 1013904223u ^ (uint32_t) juce::Time::getMillisecondCounter();
         randomizeKnobs();
+        if (! patLock && ! followBeat) { static const int modes[] = { 0, 1, 3 }; patMode = modes[(seed >> 7) % 3]; }
     }
     writeLine();
     generated = true;
@@ -427,7 +431,9 @@ bool KnokkinProcessor::kitRhythm (knokk::Rhythm& out)
     // the genre must be the pattern's own (or its family's): a trap rhythm under a house line would be wrong
     if (knokk::KitLibrary::family (p.genre) != knokk::KitLibrary::family (kGenres[g].name)) return false;
     out = {}; out.ticks = std::max (1, p.bars) * knokk::TPB;
-    for (auto& n : p.notes) if (n.t >= 0 && n.t < out.ticks && (out.hits.empty() || out.hits.back() != n.t)) { out.hits.push_back (n.t); out.lens.push_back (n.len); }
+    for (auto& n : p.notes)
+        if (n.t >= 0 && n.t < out.ticks && (out.hits.empty() || out.hits.back() != n.t))
+        { out.hits.push_back (n.t); out.lens.push_back (n.len); out.ivs.push_back (n.iv); out.swoops.push_back (std::clamp (n.swoop, -24, 36)); }
     if (out.hits.size() < 2) return false;
     lastRhythm = p.name;
     return true;
@@ -788,7 +794,7 @@ void KnokkinProcessor::liveListen()
     if (nb < 1 || nb <= liveBarsDone) return;
     liveBarsDone = nb;
     a.resize ((size_t) std::round (nb * sr * 240.0 / bpm), 0.f);
-    auto bi = knokk::hearKicks (a, sr, bpm, nb);
+    auto bi = knokk::hearKicks (a, sr, bpm, nb, captureSource != "the side-chain" ? .25 : .09);
     int target = std::min (16, bars());
     if (bi.kick.hits.size() >= 1)
     {
@@ -816,8 +822,25 @@ void KnokkinProcessor::stopCapture()
         statusText = peak < 0.003f ? "Nothing was heard: play your beat while CAPTURE is on" + (why.isNotEmpty() ? " (" + why + ")" : juce::String()) : "That was too short: capture at least a second";
         return;
     }
+    finishCapture (std::move (a), bpm, nb, peak);
+}
+
+/// What was captured becomes a loop as if it had been LOADed: lined up on its bar line, whole bars, then the kick
+/// is followed and Knokk Finder finds the low end (the test calls this with audio of its own).
+void KnokkinProcessor::finishCapture (std::vector<float> a, double bpm, int nb, float peak)
+{
     nb = std::max (1, nb);
     double spBar = sr * 240.0 / bpm;
+    // the delay the sound came back with (the DAW's buffer and the sound card) is found from the kicks and taken off,
+    // so the captured loop starts exactly on its bar line, as a loaded file does, before Knokk Finder listens to it
+    bool fromComputer = captureSource != "the side-chain";
+    {
+        auto pre = knokk::hearKicks (a, sr, bpm, std::max (1, nb), fromComputer ? .25 : .09);
+        int shift = pre.onsets > 0 ? (int) std::round (pre.offset * sr) : 0;
+        if (shift > 0 && shift < (int) a.size()) a.erase (a.begin(), a.begin() + shift);
+        else if (shift < 0) a.insert (a.begin(), (size_t) -shift, 0.f);
+        capDelayMs = shift * 1000.0 / sr;
+    }
     a.resize ((size_t) std::round (nb * spBar), 0.f);
     float g = 0.9f / peak; for (auto& v : a) v *= g;
     {
@@ -840,7 +863,8 @@ void KnokkinProcessor::stopCapture()
         kicks = juce::String ((int) bi.kick.hits.size()) + " kicks - the 808 follows your kick";
     }
     else kicks = "no clear kick, so the genre's rhythm is used";
-    statusText = "Captured " + juce::String (nb) + (nb == 1 ? " bar" : " bars") + " from " + captureSource + " at " + juce::String ((int) std::round (bpm)) + " BPM: " + kicks + " - finding the chords...";
+    statusText = "Captured " + juce::String (nb) + (nb == 1 ? " bar" : " bars") + " from " + captureSource + " at " + juce::String ((int) std::round (bpm)) + " BPM (lined up "
+               + juce::String ((int) std::round (capDelayMs)) + " ms): " + kicks + " - finding the low end...";
     transcribe();
 }
 
@@ -1268,6 +1292,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("scale", scaleMode, nullptr); state.setProperty ("spelling", spelling, nullptr);
     state.setProperty ("pattern", juce::String (patMode) + "," + juce::String (subStyle) + "," + juce::String (quantIndex) + "," + juce::String (octShift) + ","
                                   + juce::String (rangeLow) + "," + juce::String (rangeHigh) + "," + juce::String (nameStyle), nullptr);
+    state.setProperty ("patlock", patLock, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -1301,7 +1326,8 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto pat = juce::StringArray::fromTokens (state.getProperty ("pattern").toString(), ",", "");
     if (pat.size() == 7) { patMode = pat[0].getIntValue(); subStyle = pat[1].getIntValue(); quantIndex = pat[2].getIntValue(); octShift = pat[3].getIntValue();
                            rangeLow = pat[4].getIntValue(); rangeHigh = pat[5].getIntValue(); nameStyle = pat[6].getIntValue(); }
-    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling", "usersound" }) state.removeProperty (id, nullptr);
+    patLock = (bool) state.getProperty ("patlock", true);
+    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling", "usersound", "patlock" }) state.removeProperty (id, nullptr);
     params.replaceState (state);
 }
 

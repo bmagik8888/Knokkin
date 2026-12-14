@@ -91,7 +91,7 @@ static class Program
                 string path = args[++i];
                 int dg = Array.FindIndex(Gen.Genres, x => x.Name == "Drill");
                 var rows = new List<string>();
-                int notes = 0, slides = 0, offGrid = 0, octave = 0, midiSlides = 0;
+                int notes = 0, slides = 0, offGrid = 0, octave = 0, midiSlides = 0, bounce = 0;
                 for (uint seed = 1; seed <= 200; ++seed)
                 {
                     var l = Gen.Stock(new Key { Pc = 5, Minor = true }, 4, dg, 142);
@@ -99,14 +99,14 @@ static class Program
                     for (int t = 0; t < ln.Ticks; ++t)
                     {
                         if (ln.Notes[t] == 0) continue;
-                        ++notes; if (t % 6 != 0) ++offGrid;
+                        ++notes; if (t % 6 != 0 && t % 8 != 0) ++offGrid; if (t % 8 == 0 && t % 12 != 0) ++bounce;
                         if (ln.Swoop[t] != 0) { ++slides; if (ln.Swoop[t] == 12) ++octave; }
                     }
                     var mid = Gen.Midi(ln, 142);
                     int on = 0; for (int k = 0; k + 2 < mid.Length; ++k) if (mid[k] == 0x90) ++on;
                     midiSlides += on - ln.Notes.Count(n => n > 0);
                 }
-                rows.Add($"drill lines 200, notes {notes}, with a slide note {slides} ({100.0 * slides / Math.Max(1, notes):0.0}%), octave {100.0 * octave / Math.Max(1, slides):0}%, off the 16th grid {offGrid}");
+                rows.Add($"drill lines 200, notes {notes}, with a slide note {slides} ({100.0 * slides / Math.Max(1, notes):0.0}%), octave {100.0 * octave / Math.Max(1, slides):0}%, off the 16th and 1/3-beat grids {offGrid}, on the 1/3-beat bounce {bounce}");
                 rows.Add($"MIDI slide notes {midiSlides} (expected {slides})");
                 // the sound: one long C1 with and without an octave slide note
                 double Hz(bool swoop)
@@ -120,7 +120,7 @@ static class Program
                 }
                 double h0 = Hz(false), h1 = Hz(true);
                 rows.Add($"808 pitch without slide note {h0:0.0} Hz, with an octave slide note {h1:0.0} Hz, ratio {h1 / Math.Max(1, h0):0.00}");
-                bool pass = notes > 0 && offGrid == 0 && slides > notes * .2 && slides < notes * .6 && midiSlides == slides && Math.Abs(h1 / Math.Max(1, h0) - 2) < .12;
+                bool pass = notes > 0 && offGrid == 0 && bounce > 0 && slides > notes * .2 && slides < notes * .75 && midiSlides == slides && Math.Abs(h1 / Math.Max(1, h0) - 2) < .12;
                 rows.Add(pass ? "PASS" : "FAIL");
                 File.WriteAllLines(path, rows);
                 return pass ? 0 : 1;

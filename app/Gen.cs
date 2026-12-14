@@ -162,7 +162,8 @@ public static class Gen
     public static string KeyName(Key k) => NamesFor(k)[k.Pc] + (k.Minor ? " minor" : " major");
     /// <summary>Octave numbering: 0 standard (middle C = C4), +1 FL Studio (C5), -1 Ableton/Logic (C3).</summary>
     public static int NameShift;
-    public static string NoteName(int n, Key k) => NamesFor(k)[n % 12] + (n / 12 - 1 + NameShift);
+    /// <summary>A note's name as it lands in the DAW (the exported octave, MidiShift), as the plug-in names them.</summary>
+    public static string NoteName(int n, Key k) => NamesFor(k)[n % 12] + ((n + MidiShift) / 12 - 1 + NameShift);
 
     public static int BarsOf(double seconds, double bpm) =>
         Math.Min(64, (int)Math.Pow(2, Math.Round(Math.Log2(Math.Max(1, seconds * bpm / 240)))));   // up to 64 bars (round 22)
@@ -630,7 +631,7 @@ public static class Gen
 
     // ---------------------------------------------------------------- the 808 line
 
-    public static Line Write(LoopInfo a, double stops, double slide, double rolls, uint seed, int genre = 0)
+    public static Line Write(LoopInfo a, double stops, double slide, double rolls, uint seed, int genre = 0, int flavour = 0, Rhythm rhythm = null)
     {
         var r = new Rng(seed);
         var gr = Genres[Math.Clamp(genre, 0, Genres.Length - 1)];
@@ -730,13 +731,42 @@ public static class Gen
         }
         var order = new[] { A, B, A, C, A, B, A, Dd };
 
-        // 1. rhythm
+        if (flavour == 1) { slideP = Math.Clamp(slideP * 1.6 + .08, 0, .98); rollP = Math.Clamp(rollP * 1.3, 0, .95); }
+        bool useRhythm = rhythm != null && rhythm.Ticks > 0 && rhythm.Hits.Count > 0;
+        bool onBeat = useRhythm && rhythm.FromBeat;   // a captured beat's kick: the 808 hits there and nowhere else
+        // 1. rhythm: the genre's templates, or a real rhythm (the person's MIDI kits for the genre, or the kick of the
+        // captured beat) so the 808 lands where that genre's 808s land, KNOKK after KNOKK
         var hit = new bool[ticks];
-        for (int b = 0; b < bars; ++b) foreach (int t in order[b % 8].Hits) { int at = b * TPB + t; if (at < ticks) hit[at] = true; }
+        if (useRhythm)
+        {
+            for (int start = 0; start < ticks; start += rhythm.Ticks)
+                foreach (int h in rhythm.Hits) if (h >= 0 && start + h < ticks) hit[start + h] = true;
+            if (!rhythm.FromBeat)
+                for (int t = 0; t < ticks; ++t)
+                    if (hit[t] && t % TPB != 0 && r.Next() < .08 * (1 - stops / 200))
+                    { hit[t] = false; int to = t + (r.Next() < .5 ? 6 : -6); if (to > 0 && to < ticks && to % TPB != 0) hit[to] = true; }
+        }
+        else
+            for (int b = 0; b < bars; ++b) foreach (int t in order[b % 8].Hits) { int at = b * TPB + t; if (at < ticks) hit[at] = true; }
+        // UK drill's bounce on FL's 1/3-beat grid (triplet 8ths, 8 ticks apart), mostly at the end of every second bar
+        if (drill && !onBeat)
+            for (int b = 0; b < bars; ++b)
+            {
+                bool phraseEnd = b % 2 == 1;
+                double u = r.Next(), want = (phraseEnd ? .7 : .28) * (.75 + stops / 200);
+                if (u >= want) continue;
+                int[][] cells = { new[] { 72, 80, 88 }, new[] { 48, 56, 64 }, new[] { 80, 88 }, new[] { 64, 72, 80, 88 } };
+                double v = r.Next(); int c = v < .5 ? 0 : v < .72 ? 2 : v < .9 ? 1 : 3;
+                int from = cells[c][0], to = from + 24 * (c == 3 ? 2 : 1); if (c == 2) to = 96;
+                for (int t = b * TPB + from; t < b * TPB + Math.Min(96, to) && t < ticks; ++t) hit[t] = false;
+                foreach (int x in cells[c]) { int at = b * TPB + x; if (at < ticks) hit[at] = true; }
+            }
         bool Hit(int t) => t >= 0 && t < ticks && hit[t];
         bool InRoll(int t) { for (int d = 1; d <= 4; ++d) if (Hit(t - d) || Hit(t + d)) return true; return false; }
         bool RunTail(int t) { for (int d = 5; d <= 12; ++d) if (Hit(t - d)) return true; return false; }
         int PickupAt(int b) { int p = b - 12; r.Next(); if (p < 0 || Hit(p) || InRoll(p) || RunTail(p)) return -1; hit[p] = true; return p; }
+        var beatHits = (bool[])hit.Clone();
+        bool kitShape = useRhythm && !rhythm.FromBeat && rhythm.Ivs.Count == rhythm.Hits.Count && rhythm.Ivs.Count > 0;
 
         // 2. where each chord change lands
         var chordOf = new int[ticks]; var cut = new List<(int b, int h)>();
@@ -763,20 +793,40 @@ public static class Gen
         }
         if (a.Chords[0].Pc != a.Chords[^1].Pc)
             for (int d = 1; d <= 12; ++d) if (Hit(ticks - d) && !InRoll(ticks - d) && !RunTail(ticks - d)) { for (int t = ticks - d; t < ticks; ++t) chordOf[t] = 0; break; }
+        if (onBeat) hit = beatHits;   // chord changes move to the kicks; no hit is added between them
 
-        // 3. pitches: every stop is its chord's root; a roll keeps its pitch; the phrase end may jump an octave
+        // 3. pitches: every stop is its chord's root; a roll keeps its pitch; the phrase end may jump an octave;
+        // CREATIVE: a melodic 808 (octaves, fifths, sevenths); a kit's own movement when the rhythm came from a kit
         int RootNote(int pc) => (lowPc.Contains(pc) ? 12 : 24) + pc;
         int Octave(int nn) => nn + 12 <= HIGH ? nn + 12 : nn - 12 >= LOW ? nn - 12 : nn;
+        int Fold(int n) { while (n > HIGH + 6) n -= 12; while (n < LOW) n += 12; return n; }
         int creativeFrom = bars >= 4 && r.Next() < .2 ? ticks - 36 : ticks;
         int last = 0, lastAt = -99, lastChord = -1;
         for (int t = 0; t < ticks; ++t)
         {
             if (!hit[t]) continue;
             int ch = chordOf[t], root = RootNote(a.Chords[ch].Pc), note;
+            var cc = a.Chords[ch];
             if (t - lastAt <= 4) note = last;
             else if (ch != lastChord) { note = root; lastChord = ch; }
+            else if (flavour == 1)
+            {
+                double u = r.Next(); bool offBeat = t % BEAT != 0;
+                note = u < (offBeat ? .25 : .45) ? root : u < (offBeat ? .62 : .72) ? (root + 12 <= HIGH + 12 ? root + 12 : root - 12)
+                     : u < .84 ? Fold(root + 7) : u < .94 ? Fold(root + 10) : Fold(root + (cc.Minor ? 3 : 4));
+            }
             else note = t >= creativeFrom ? Octave(root) : root;
-            line.Notes[t] = (byte)note; last = note; lastAt = t;
+            if (kitShape && t - lastAt > 4)
+            {
+                int k = rhythm.At(t);
+                if (k >= 0)
+                {
+                    int iv = rhythm.Ivs[k];
+                    if (flavour == 1) note = Fold(root + iv);
+                    else if (iv >= 12 && root + 12 <= HIGH + 12) note = root + 12;
+                }
+            }
+            line.Notes[t] = (byte)Math.Clamp(note, 1, 127); last = note; lastAt = t;
         }
 
         // 4. slides, then every stop rings to the next
@@ -786,26 +836,48 @@ public static class Gen
             if (line.Notes[t] == 0) continue;
             bool change = prevAt >= 0 && chordOf[t] != chordOf[prevAt];
             if (change && t - prevAt <= 12 && line.Notes[prevAt] != line.Notes[t] && r.Next() < slideP * .7) line.Flags[t] |= 1;
-            else if (change && t - prevAt > 12 && t >= 12 && t - 12 < StartOf(chordOf[t]) && r.Next() < slideP * .5)
+            else if (!onBeat && change && t - prevAt > 12 && t >= 12 && t - 12 < StartOf(chordOf[t]) && r.Next() < slideP * .5)
             { line.Notes[t - 12] = (byte)RootNote(a.Chords[chordOf[prevAt]].Pc); line.Flags[t] |= 1; }
-            else if (!change && t - prevAt <= 24 && t - prevAt > 4 && line.Notes[prevAt] != line.Notes[t] && r.Next() < slideP * .3) line.Flags[t] |= 1;
+            else if (!change && t - prevAt <= 24 && t - prevAt > 4 && line.Notes[prevAt] != line.Notes[t] && r.Next() < slideP * (flavour == 1 ? .55 : .3)) line.Flags[t] |= 1;
             prevAt = t;
         }
-        // 5. drill slide notes: about a third of the notes rise to a slide note, mostly late in the bar, mostly an
-        // octave (else a fifth, a minor third, a minor sixth...), weighted as in the person's Jay Cactus MIDI (608
-        // slide notes in 1562 notes); SLIDE sets how many
+        // 5. drill slide notes (FL Studio's): the 808 keeps hitting the chord's root and each hit glides to a slide note,
+        // and the slide notes make the melody, as in the person's Jay Cactus files. Each run of close hits gets one shape:
+        // an octave on every hit, a fall down the scale from the octave, a climb to the octave, or octaves bouncing.
         if (drill)
         {
-            double ivSum = SwoopWeights.Sum(), sBase = .18 + .42 * slide / 100;
-            for (int t = 0; t < ticks; ++t)
+            int[] steps = a.Key.Minor ? new[] { 0, 2, 3, 5, 7, 8, 10 } : new[] { 0, 2, 4, 5, 7, 9, 11 };
+            bool InKeyPc(int n) => steps.Contains(((n - a.Key.Pc) % 12 + 12) % 12);
+            int ScaleBelow(int n) { int m = n - 1; while (!InKeyPc(m)) --m; return m; }
+            int ScaleAbove(int n) { int m = n + 1; while (!InKeyPc(m)) ++m; return m; }
+            var at = new List<int>(); for (int t = 0; t < ticks; ++t) if (line.Notes[t] != 0) at.Add(t);
+            double share = Math.Clamp(.3 + .6 * slide / 100, 0, .95);
+            int i = 0;
+            while (i < at.Count)
             {
-                if (line.Notes[t] == 0 || (line.Flags[t] & 1) != 0) continue;
-                int eighth = (t % TPB) / 12;
-                if (r.Next() >= Math.Min(.9, sBase * SwoopWhere[Math.Clamp(eighth, 0, 7)])) continue;
-                double x = r.Next() * ivSum; int iv = 12;
-                for (int k = 0; k < SwoopIntervals.Length; ++k) if ((x -= SwoopWeights[k]) < 0) { iv = SwoopIntervals[k]; break; }
-                if (line.Notes[t] + iv <= 127) line.Swoop[t] = (sbyte)iv;
+                int j = i + 1; while (j < at.Count && at[j] - at[j - 1] <= 12) ++j;
+                int len = j - i;
+                bool longOne = len == 1 && (j < at.Count ? at[j] : ticks) - at[i] >= 36;
+                if (r.Next() < (longOne ? share * .35 : share))
+                {
+                    double u = r.Next();
+                    int shape = len == 1 ? (u < .7 ? 0 : 2) : u < .38 ? 0 : u < .68 ? 1 : u < .84 ? 2 : 3;
+                    int top = line.Notes[at[i]] + 12, fall = top;
+                    int[] climb = { 3, 7, 12, 14, 15 };
+                    for (int q = i; q < j; ++q)
+                    {
+                        int n = line.Notes[at[q]], goal = n, k = q - i;
+                        if (shape == 0) goal = n + 12;
+                        else if (shape == 1) { goal = k == 0 ? top : ScaleBelow(fall); if (k > 0) fall = goal; if (goal <= n) goal = n + 12; }
+                        else if (shape == 2) { goal = n + climb[Math.Min(k, 4)]; if (!InKeyPc(goal)) goal = ScaleAbove(goal); }
+                        else goal = n + (k % 2 == 0 ? 24 : 12);
+                        if (goal != n && goal <= 127 && goal - n <= 36) line.Swoop[at[q]] = (sbyte)(goal - n);
+                    }
+                }
+                i = j;
             }
+            for (int q = 0; q + 1 < at.Count; ++q)
+                if (at[q] % 8 == 0 && at[q] % 12 != 0 && at[q + 1] - at[q] == 8) { line.Flags[at[q]] |= 2; line.Holds[at[q]] = 8; }
         }
         foreach (var (b, h) in cut)
             for (int t = b - 1; t >= 0; --t) if (line.Notes[t] != 0)
@@ -814,7 +886,28 @@ public static class Gen
                 if (pc != c.Pc && pc != (c.Pc + (c.Minor ? 3 : 4)) % 12 && pc != (c.Pc + 7) % 12) { line.Flags[t] |= 2; line.Holds[t] = (byte)Math.Min(255, b - t); }
                 break;
             }
+        // the kit's note lengths and its own slide notes
+        if (kitShape)
+            for (int t = 0; t < ticks; ++t)
+            {
+                if (line.Notes[t] == 0) continue;
+                int k = rhythm.At(t); if (k < 0) continue;
+                int nx = t + 1; while (nx < ticks && line.Notes[nx] == 0) ++nx;
+                if (k < rhythm.Swoops.Count && rhythm.Swoops[k] != 0 && line.Notes[t] + rhythm.Swoops[k] <= 127) line.Swoop[t] = (sbyte)rhythm.Swoops[k];
+                if (nx < ticks && (line.Flags[nx] & 1) != 0) continue;
+                int ln = k < rhythm.Lens.Count ? rhythm.Lens[k] : 0;
+                if (ln > 0 && ln < nx - t) { line.Flags[t] |= 2; line.Holds[t] = (byte)Math.Clamp(ln, 1, 255); }
+            }
         return Relink(line);
+    }
+
+    /// <summary>A rhythm to write over (round 51/52, as the plug-in): a captured beat's kick, or one of the person's MIDI
+    /// kits for the genre (its hits, lengths, intervals from home and slide notes).</summary>
+    public sealed class Rhythm
+    {
+        public List<int> Hits = new(), Lens = new(), Ivs = new(), Swoops = new();
+        public int Ticks; public bool FromBeat; public string Name = "";
+        public int At(int t) { if (Ticks <= 0) return -1; int pos = t % Ticks; return Hits.IndexOf(pos); }
     }
 
     /// <summary>Drill's one-bar rhythms from sparse to dense, on the 96-tick bar (8ths are 12 ticks).</summary>
@@ -850,6 +943,9 @@ public static class Gen
         return c;
     }
 
+    /// <summary>MIDI out sits 3 octaves above the 808 register (C1 is MIDI 60, FL Studio's C5), as the plug-in.</summary>
+    public const int MidiShift = 36;
+
     /// <summary>Standard MIDI file, format 0, 96 PPQ (one grid tick = 4 MIDI ticks), channel 1.</summary>
     public static byte[] Midi(Line line, double bpm)
     {
@@ -858,7 +954,7 @@ public static class Gen
         // FL Studio's slide note: short (1/12 of a beat), starting with the note and overlapping it
         void AddSlideNote(int start, int pitch, int swoop, int vel)
         {
-            int sp = pitch + swoop;
+            pitch += MidiShift; int sp = pitch + swoop;
             if (swoop == 0 || sp < 0 || sp > 127) return;
             int sl = Math.Max(2, (int)Math.Round(Line.SwoopBeats * 96));
             ev.Add((start * Q, 2, 0x90, (byte)sp, (byte)Math.Clamp(vel, 1, 127)));
@@ -869,7 +965,7 @@ public static class Gen
             // the piano roll's notes as they are: chords, lengths and velocities; muted notes stay out
             foreach (var p in line.Poly.Where(p => !p.Mute))
             {
-                byte n = (byte)Math.Clamp(p.Pitch, 0, 127);
+                byte n = (byte)Math.Clamp(p.Pitch + MidiShift, 0, 127);
                 AddSlideNote(p.Start, p.Pitch, p.Swoop, p.Vel);
                 ev.Add((p.Start * Q, 1, 0x90, n, (byte)Math.Clamp(p.Vel, 1, 127)));
                 ev.Add((Math.Max(p.Start * Q + 1, p.End * Q - 1), 0, 0x80, n, 0));
@@ -879,10 +975,11 @@ public static class Gen
         for (int t = 0; t < line.Ticks; ++t)
         {
             int n = line.Notes[t]; if (n == 0) continue;
+            n = Math.Clamp(n + MidiShift, 0, 127);
             int end = t + line.Holds[t];
             bool intoSlide = end < line.Ticks && (line.Flags[end] & 1) != 0;
             int off = Math.Min(end * Q + (intoSlide ? 2 : -2), line.Ticks * Q - 1);
-            AddSlideNote(t, n, line.Swoop[t], line.Vel[t]);
+            AddSlideNote(t, line.Notes[t], line.Swoop[t], line.Vel[t]);
             ev.Add((t * Q, 1, 0x90, (byte)n, 100));
             ev.Add((Math.Max(t * Q + 1, off), 0, 0x80, (byte)n, 0));
         }

@@ -1523,6 +1523,44 @@
    "group": "roll",
    "value": "-64..63",
    "source": "plugin Writer.h Line::pans"
+  },
+  {
+   "name": "capture delay search with a first kick",
+   "group": "capture",
+   "value": 0.25,
+   "unit": "s",
+   "source": "plugin Beat.h hearKicks maxDelay"
+  },
+  {
+   "name": "kick detector lag correction",
+   "group": "capture",
+   "value": 0.0075,
+   "unit": "s",
+   "source": "measured in KnokkinTest (82 ms found for 75 ms)"
+  },
+  {
+   "name": "effect level range",
+   "group": "deck",
+   "value": "0..150%",
+   "source": "plugin fx<n>lvl, desktop FxSlot.Level"
+  },
+  {
+   "name": "cabin offset from door (x)",
+   "group": "car",
+   "value": 0.15,
+   "estimated": true
+  },
+  {
+   "name": "cabin offset from door (y)",
+   "group": "car",
+   "value": -0.09,
+   "estimated": true
+  },
+  {
+   "name": "pattern lock default",
+   "group": "front",
+   "value": true,
+   "source": "plugin patLock"
   }
  ]
 }

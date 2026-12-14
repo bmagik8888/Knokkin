@@ -54,7 +54,14 @@ constexpr int kMidiShift = 36;
 
 /// A rhythm to write over instead of the genre's templates: hits (ticks from the start of a cycle) and how long a
 /// cycle is (whole bars). From the person's own MIDI kits for the genre, or from the kick of a captured beat.
-struct Rhythm { std::vector<int> hits; int ticks = 0; std::vector<int> lens; bool fromBeat = false; };
+/// From a kit, also each hit's note: its interval from the kit's home note, its length and its slide note, so COMPLEX
+/// and CREATIVE move, ring and slide the way that genre's real patterns do (round 52).
+struct Rhythm
+{
+    std::vector<int> hits; int ticks = 0; std::vector<int> lens; bool fromBeat = false;
+    std::vector<int> ivs, swoops;
+    int at (int t) const { if (ticks <= 0) return -1; int pos = t % ticks; for (size_t i = 0; i < hits.size(); ++i) if (hits[i] == pos) return (int) i; return -1; }
+};
 
 /// mulberry32, exactly as Gen.Rng
 struct Rng
@@ -332,7 +339,8 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         for (int b = 0; b < bars; ++b) for (int t : order[b % 8]->hits) { int at = b * TPB + t; if (at < ticks) hit[(size_t) at] = 1; }
     // UK drill's bounce: runs on the 1/3-beat grid (FL Studio's "1/3 beat", triplet 8ths, 8 ticks apart), mostly at the
     // end of every second bar leading back into the one, sometimes on beat 3 or a 1/3-beat pickup into the next bar
-    if (isDrill)
+    const bool onBeat = useRhythm && rhythm->fromBeat;   // a captured beat's kick: the 808 hits there and nowhere else
+    if (isDrill && ! onBeat)
         for (int b = 0; b < bars; ++b)
         {
             bool phraseEnd = b % 2 == 1;
@@ -349,6 +357,8 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
     auto runTail = [&] (int t) { for (int d = 5; d <= 12; ++d) if (Hit (t - d)) return true; return false; };
     auto pickupAt = [&] (int b) { int p = b - 12; r.next(); if (p < 0 || Hit (p) || inRoll (p) || runTail (p)) return -1; hit[(size_t) p] = 1; return p; };
 
+    const std::vector<char> beatHits = hit;
+    const bool kitShape = useRhythm && ! rhythm->fromBeat && rhythm->ivs.size() == rhythm->hits.size() && ! rhythm->ivs.empty();
     // 2. where each chord change lands
     std::vector<int> chordOf ((size_t) ticks);
     std::vector<std::pair<int, int>> cut;
@@ -376,6 +386,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
     if (nch > 0 && a.chords.front().pc != a.chords.back().pc)
         for (int d = 1; d <= 12; ++d) if (Hit (ticks - d) && ! inRoll (ticks - d) && ! runTail (ticks - d)) { for (int t = ticks - d; t < ticks; ++t) chordOf[(size_t) t] = 0; break; }
 
+    if (onBeat) hit = beatHits;   // chord changes move to the kicks; no hit is added between them
     // 3. pitches
     auto rootNote = [&] (int pc) { return (lowPc.count (pc) ? 12 : 24) + pc; };
     auto octave = [&] (int n) { return n + 12 <= HIGH ? n + 12 : n - 12 >= LOW ? n - 12 : n; };
@@ -409,6 +420,15 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
                  : u < .84 ? fold (root + 7) : u < .94 ? fold (root + 10) : fold (root + (cc.minor ? 3 : 4));
         }
         else note = t >= creativeFrom ? octave (root) : root;
+        // the kit's own movement on the chord: COMPLEX keeps the root and takes the kit's octave jumps; CREATIVE takes
+        // the kit's melody (its intervals from home) onto each chord's root
+        if (kitShape && t - lastAt > 4)
+            if (int k = rhythm->at (t); k >= 0)
+            {
+                int iv = rhythm->ivs[(size_t) k];
+                if (flavour == 1) note = fold (root + iv);
+                else if (iv >= 12 && root + 12 <= HIGH + 12) note = root + 12;
+            }
         line.notes[(size_t) t] = (uint8_t) std::clamp (note + gr.reg, 1, 127); last = note; lastAt = t;
     }
 
@@ -419,7 +439,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         if (line.notes[(size_t) t] == 0) continue;
         bool change = prevAt >= 0 && chordOf[(size_t) t] != chordOf[(size_t) prevAt];
         if (change && t - prevAt <= 12 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * .7) line.flags[(size_t) t] |= 1;
-        else if (change && t - prevAt > 12 && t >= 12 && t - 12 < startOf (chordOf[(size_t) t]) && r.next() < slideP * .5)
+        else if (! onBeat && change && t - prevAt > 12 && t >= 12 && t - 12 < startOf (chordOf[(size_t) t]) && r.next() < slideP * .5)
         { line.notes[(size_t) t - 12] = (uint8_t) rootNote (a.chords[(size_t) chordOf[(size_t) prevAt]].pc); line.flags[(size_t) t] |= 1; }
         else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * (flavour == 1 ? .55 : .3)) line.flags[(size_t) t] |= 1;
         prevAt = t;
@@ -481,6 +501,19 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
             int nx = t + 1; while (nx < ticks && line.notes[(size_t) nx] == 0) ++nx;
             if (nx < ticks && (line.flags[(size_t) nx] & 1)) continue;   // it slides into the next one
             line.flags[(size_t) t] |= 2; line.holds[(size_t) t] = (uint8_t) std::clamp (std::min (style->gate, (nx < ticks ? nx : ticks) - t), 1, 255);
+        }
+    // the kit's note lengths (a drill 808 that rings, a choppy rage stab) and its own slide notes
+    if (kitShape)
+        for (int t = 0; t < ticks; ++t)
+        {
+            if (! line.notes[(size_t) t]) continue;
+            int k = rhythm->at (t); if (k < 0) continue;
+            int nx = t + 1; while (nx < ticks && line.notes[(size_t) nx] == 0) ++nx;
+            if (k < (int) rhythm->swoops.size() && rhythm->swoops[(size_t) k] != 0 && line.notes[(size_t) t] + rhythm->swoops[(size_t) k] <= 127)
+                line.swoops[(size_t) t] = (int8_t) rhythm->swoops[(size_t) k];
+            if (nx < ticks && (line.flags[(size_t) nx] & 1)) continue;
+            int len = k < (int) rhythm->lens.size() ? rhythm->lens[(size_t) k] : 0;
+            if (len > 0 && len < nx - t) { line.flags[(size_t) t] |= 2; line.holds[(size_t) t] = (uint8_t) std::clamp (len, 1, 255); }
         }
     relink (line);
     return line;
