@@ -193,6 +193,16 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && juce::String (argv[1]) == "--yours") return yoursTest (juce::File (juce::String (argv[2])));
     if (argc > 1 && juce::String (argv[1]) == "--sounds") return soundsTest();
+    if (argc > 1 && juce::String (argv[1]) == "--loopback")
+    {
+        // CAPTURE's ears without a side-chain: listen to the computer for two seconds
+        knokk::Loopback lb; bool ok = lb.start (48000);
+        juce::Thread::sleep (2000);
+        auto a = lb.copy(); float pk = 0; for (float v : a) pk = std::max (pk, std::abs (v));
+        lb.stop();
+        std::cout << "loopback: " << (ok ? "open" : "FAILED " + lb.problem()) << ", " << a.size() << " samples (" << juce::String (a.size() / 48000.0, 2) << " s), peak " << pk << std::endl;
+        return ok && a.size() > 48000 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "--kits")
     {
         auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -413,6 +423,70 @@ int main (int argc, char** argv)
         }
         p.patMode = modeKeep; p.setParam ("slide", 0);
     }
+    // round 51: UK drill's 1/3-beat bounce and melodic slide notes; a beat's kick heard and followed; the KNOKK
+    // history; MIDI out on key in FL's octave; COMPLEX and CREATIVE on the genre's own kit rhythms
+    juce::String r51; bool r51ok = false;
+    {
+        int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == "Drill") gi = i;
+        int trip = 0, notesN = 0, sw = 0, shaped = 0, octs = 0; p.setParam ("slide", 50);
+        for (int k = 0; k < 10; ++k)
+        {
+            p.patMode = 1; p.following = false; p.followBeat = false; p.pickGenre (gi, ""); p.knokk (true);
+            auto l = p.currentLine(); int prevSw = 0, prevT = -99;
+            for (int t = 0; t < l->ticks; ++t)
+            {
+                if (! l->notes[(size_t) t]) continue;
+                ++notesN; if (t % 8 == 0 && t % 12 != 0) ++trip;
+                if (int v = l->swoop (t)) { ++sw; if (v == 12) ++octs; if (prevSw != 0 && t - prevT <= 12 && v != prevSw) ++shaped; prevSw = v; } else prevSw = 0;
+                prevT = t;
+            }
+        }
+        // a beat: 4 bars at 140 with kicks on known steps, snares, hats and a chord pad over it
+        const double bpm = 140, rate = 48000; const int bars = 4;
+        std::vector<int> kicksAt = { 0, 30, 60, 96, 132, 168, 192, 222, 252, 264, 288, 336, 360 };   // ticks (6 = a 16th)
+        double tickS = 60.0 / bpm / knokk::BEAT; std::vector<float> beat ((size_t) (bars * 4 * 60.0 / bpm * rate));
+        juce::Random rr (7);
+        auto add = [&] (double at, std::function<float (double)> f, double len) { int a0 = (int) (at * rate); for (int i = 0; i < (int) (len * rate) && a0 + i < (int) beat.size(); ++i) beat[(size_t) (a0 + i)] += f (i / rate); };
+        for (int t : kicksAt) add (t * tickS + .012, [] (double x) { return (float) (std::sin (2 * 3.14159 * (50 + 90 * std::exp (-x * 40)) * x) * std::exp (-x * 9) * .9); }, .35);
+        for (int b = 0; b < bars; ++b) add ((b * 96 + 48) * tickS + .012, [&] (double x) { return (float) ((rr.nextFloat() * 2 - 1) * std::exp (-x * 25) * .5 + std::sin (2 * 3.14159 * 190 * x) * std::exp (-x * 30) * .3); }, .2);
+        for (int h = 0; h < bars * 16; ++h) add (h * 6 * tickS + .012, [&] (double x) { return (float) ((rr.nextFloat() * 2 - 1) * std::exp (-x * 120) * .25); }, .04);
+        for (size_t i = 0; i < beat.size(); ++i) { double x = i / rate; beat[i] += (float) (.08 * (std::sin (2 * 3.14159 * 349.2 * x) + std::sin (2 * 3.14159 * 415.3 * x) + std::sin (2 * 3.14159 * 523.3 * x))); }
+        auto bi = knokk::hearKicks (beat, rate, bpm, bars);
+        int found = 0; for (int t : kicksAt) if (std::find (bi.kick.hits.begin(), bi.kick.hits.end(), t) != bi.kick.hits.end()) ++found;
+        int extra = (int) bi.kick.hits.size() - found;
+        // followed: every KNOKK lands its 808 on those kicks
+        p.beatRhythm = bi.kick; p.followBeat = true; p.setBars (2);
+        int onKick = 0, stops = 0;
+        for (int k = 0; k < 4; ++k)
+        {
+            p.patMode = k % 2; p.knokk (true); auto l = p.currentLine();
+            for (int t = 0; t < l->ticks; ++t) if (l->notes[(size_t) t] && t % 8 != 0) {}   // (drill bounces may add 1/3-beat hits)
+            for (int t = 0; t < l->ticks; ++t) if (l->notes[(size_t) t]) { ++stops; if (std::find (kicksAt.begin(), kicksAt.end(), t) != kicksAt.end()) ++onKick; }
+        }
+        p.followBeat = false;
+        // the history: five KNOKKs, back three, forward one
+        for (int k = 0; k < 5; ++k) p.knokk (true);
+        auto h = p.history; int pos0 = p.historyPos;
+        p.historyStep (-1); p.historyStep (-1); p.historyStep (-1);
+        bool back3 = p.historyPos == pos0 - 3 && p.currentLine()->notes == h[(size_t) pos0 - 3]->notes;
+        p.historyStep (1); bool fwd1 = p.historyPos == pos0 - 2;
+        // MIDI out: the lowest exported note
+        p.knokk (true); auto bytes = knokk::midiFile (*p.currentLine(), 140);
+        int lo = 127, hi = 0;
+        { juce::MemoryInputStream in (bytes.data(), bytes.size(), false); juce::MidiFile mf; mf.readFrom (in); auto* tr = mf.getTrack (0);
+          for (int i = 0; i < tr->getNumEvents(); ++i) if (tr->getEventPointer (i)->message.isNoteOn()) { int nn = tr->getEventPointer (i)->message.getNoteNumber(); lo = std::min (lo, nn); hi = std::max (hi, nn); } }
+        // COMPLEX on a Trap kit rhythm
+        int tg = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == "Trap") tg = i;
+        p.patMode = 1; p.pickGenre (tg, ""); p.knokk (true); auto kitName = p.lastRhythm;
+        bool kitsThere = knokk::KitLibrary::get().ready() && knokk::KitLibrary::get().count() > 0;
+        r51ok = trip > 0 && sw > notesN / 5 && shaped > 0 && found >= (int) kicksAt.size() - 1 && extra <= 1 && onKick * 10 >= stops * 7 && back3 && fwd1 && lo >= 46 && (! kitsThere || kitName.isNotEmpty());
+        r51 << "drill bounce: " << trip << " notes on the 1/3-beat grid of " << notesN << ", slide notes " << sw << " (" << octs << " octaves, " << shaped << " moving in runs)" << juce::newLine
+            << "kick heard: " << found << "/" << (int) kicksAt.size() << " kicks, " << extra << " extra, delay " << juce::String (bi.offset * 1000, 0) << " ms; 808 on the kick " << onKick << "/" << stops << juce::newLine
+            << "history: back 3 " << (back3 ? "ok" : "NO") << ", forward 1 " << (fwd1 ? "ok" : "NO") << " (" << p.historyLabel() << ")" << juce::newLine
+            << "midi out notes " << lo << "-" << hi << " (60 = FL's C5)" << juce::newLine
+            << "complex trap rhythm from: " << (kitName.isEmpty() ? juce::String ("(no kits)") : kitName) << " " << (r51ok ? "ok" : "NO") << juce::newLine;
+        p.setParam ("slide", 0);
+    }
     // the DAW leads: its PLAY plays the line, its STOP stops KNOKKIN (its own PLAY too)
     juce::String dawReport; bool dawOk = false;
     {
@@ -486,12 +560,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

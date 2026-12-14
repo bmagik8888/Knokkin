@@ -7,6 +7,8 @@
 #include "NeuralNet.h"
 #include "KitLibrary.h"
 #include "UserSounds.h"
+#include "Beat.h"
+#include "Loopback.h"
 #include <array>
 
 /// KNOKKIN' as a plug-in: an 808 instrument for any DAW. It plays MIDI from the DAW through the KNOKK BANK and the
@@ -119,6 +121,19 @@ public:
     void findFromMidi (std::vector<knokk::NeuralNote> notes, double bpm, const juce::String& name);
     void setFollowing (bool on);
     double loopBpm = 0; int loopBars = 0;
+    // ---- the captured beat's kick: while it's followed, every KNOKK (COMPLEX, CREATIVE, KITS) lands on it
+    knokk::Rhythm beatRhythm; bool followBeat = false;
+    juce::String captureSource;          // where CAPTURE heard the beat: the side-chain or the computer's own sound
+    int liveBarsDone = 0;
+    void liveListen();                   // while capturing: each finished bar updates the 808 to the kicks heard so far
+    // ---- the KNOKK history: every pattern KNOKK (or CAPTURE) wrote, to step back to from the front's UNDO / REDO
+    std::vector<std::shared_ptr<const knokk::Line>> history; int historyPos = -1;
+    void remember();
+    bool historyStep (int dir);
+    juce::String historyLabel() const { return history.empty() ? juce::String ("0/0") : juce::String (historyPos + 1) + "/" + juce::String ((int) history.size()); }
+    // ---- MIDI from the DAW: notes from C3 (48) up are the exported octave (kMidiShift), lower ones the 808 register
+    static int midiIn (int n) { return n >= 48 ? n - knokk::kMidiShift : n; }
+    juce::String lastRhythm;             // the kit a COMPLEX or CREATIVE rhythm came from
     std::atomic<bool> loopOn { false };
     bool hasLoop() const { const juce::SpinLock::ScopedLockType l (loopLock); return ! loopAudio.empty(); }
     bool captureWaiting() const { return capArmed.load(); }
@@ -175,7 +190,7 @@ private:
     std::atomic<double> capBpm { 0 };
     std::vector<float> loopAudio; double loopRate = 44100; mutable juce::SpinLock loopLock;
     // the audio thread's working lists, made once so playing never allocates memory
-    struct PEv { int at; int kind; int note; bool slide; int vel; };   // kind 4: a slide note (the 808 glides to its pitch)
+    struct PEv { int at; int kind; int note; bool slide; int vel; int pan = 0; };   // kind 4: a slide note (the 808 glides to its pitch)
     struct PHit { double at; long long k; int idx; };
     std::vector<PEv> evBuf; std::vector<PHit> hitBuf; juce::MidiBuffer outBuf; std::vector<float> monoBuf;
     void setLoopAudio (const std::vector<float>& a, double rate, double bpm, int bars, bool playIt);
@@ -189,6 +204,9 @@ private:
     std::unique_ptr<std::thread> nnThread;
 
     void writeLine();
+    bool kitRhythm (knokk::Rhythm& out);
+    std::vector<float> capturedSoFar (double& bpm, int& bars, bool whole);
+    knokk::Loopback loopback; std::atomic<int> capLoopMark { -1 }; bool loopbackOn = false;
     void writeSimple (const knokk::Loop& a, knokk::Line& l) const;
     void finishLine (knokk::Line& l) const;
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();

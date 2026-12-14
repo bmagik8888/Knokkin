@@ -392,8 +392,9 @@ public:
     void reset() { v1 = {}; v2 = {}; lastX = lastF = 0; s1 = s2 = s3 = s4 = fenv = 0; smoothed = false; }
 
     /// glideSeconds > 0: this glide takes about that long whatever SLIDE says (a drill swoop's dive).
-    void noteOn (int note, bool slideInto, double vel, double glideSeconds = -1)
+    void noteOn (int note, bool slideInto, double vel, double glideSeconds = -1, double pan = 0)
     {
+        notePan = std::clamp (pan, -1.0, 1.0);   // the piano roll's PAN lane
         if (bank == nullptr || bank->empty()) return;
         int s = sound >= kUserSound && user != nullptr && ! user->empty() ? std::min (sound, kUserSound + (int) user->size() - 1) : std::clamp (sound, 0, (int) bank->size() - 1);
         const Sound* sd = at (s);
@@ -464,6 +465,8 @@ public:
             }
             double oL, oR; fx.process (y, oL, oR);
             oL += side * sVol; oR -= side * sVol;
+            sPan += (notePan - sPan) * smooth;
+            if (sPan != 0) { oL *= std::min (1.0, 1 - sPan); oR *= std::min (1.0, 1 + sPan); }
             L[f] += (float) limit (oL); R[f] += (float) limit (oR);
         }
     }
@@ -472,7 +475,7 @@ private:
     struct Voice { bool on = false, holding = false; int snd = 0, note = -1, stage = 0, fade = 0; double pos = 0, semi = 0, target = 0, glide = 0, tail = 1, rel = 1, level = 1, env = 1, vel = 1, fmPhase = 0; double upos[8] {}; };
     Voice v1, v2;
     double lastX = 0, lastF = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, fenv = 0, lastNote = 36, dragonPhase = 0, subPhase = 0, subAt = 1;
-    double sVol = 1, sPre = 1, sMix = 0, sPost = 1, sCut = 1; bool smoothed = false;
+    double sVol = 1, sPre = 1, sMix = 0, sPost = 1, sCut = 1, notePan = 0, sPan = 0; bool smoothed = false;
 
     static double limit (double x)
     {

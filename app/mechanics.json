@@ -1460,6 +1460,69 @@
    "group": "drill",
    "value": 2.0,
    "source": "--drillcheck measurement"
+  },
+  {
+   "name": "drill bounce grid",
+   "group": "drill",
+   "value": 8,
+   "unit": "ticks (1/3 beat)",
+   "source": "person's request ('UK drill rhythm 1/3 beat'); plugin Writer.h write()",
+   "estimated": true
+  },
+  {
+   "name": "drill bounce chance at a 2-bar phrase end",
+   "group": "drill",
+   "value": 0.7,
+   "source": "plugin Writer.h write()",
+   "estimated": true
+  },
+  {
+   "name": "drill slide-note run share base",
+   "group": "drill",
+   "value": 0.3,
+   "source": "person's Jay Cactus MIDI, plugin Writer.h"
+  },
+  {
+   "name": "drill slide-note run share per SLIDE",
+   "group": "drill",
+   "value": 0.6,
+   "source": "plugin Writer.h"
+  },
+  {
+   "name": "MIDI export shift",
+   "group": "midi",
+   "value": 36,
+   "unit": "semitones",
+   "source": "person's drill MIDI register 49-66; FL C5 = 60"
+  },
+  {
+   "name": "kick detector low band",
+   "group": "capture",
+   "value": 150,
+   "unit": "Hz",
+   "source": "plugin Beat.h hearKicks",
+   "estimated": true
+  },
+  {
+   "name": "kick detector threshold",
+   "group": "capture",
+   "value": 0.28,
+   "unit": "x loudest onset",
+   "source": "plugin Beat.h hearKicks",
+   "estimated": true
+  },
+  {
+   "name": "pattern history length",
+   "group": "front",
+   "value": 300,
+   "unit": "patterns",
+   "source": "plugin remember()"
+  },
+  {
+   "name": "pan lane range",
+   "group": "roll",
+   "value": "-64..63",
+   "source": "plugin Writer.h Line::pans"
   }
  ]
 }

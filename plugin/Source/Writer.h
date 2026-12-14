@@ -23,12 +23,14 @@ struct Loop { double bpm = 140; int bars = 8; int keyPc = 5; bool keyMinor = tru
 /// swoops: the drill slide note (FL Studio's slide notes, as Jay Cactus writes drill 808s), semitones from the note.
 /// A short slide note starts with the note; the 808 starts on its note and glides to the slide note's pitch by the
 /// slide note's end, and stays there until the note ends (round 49; round 48 had it gliding the other way). 0 = none.
+/// pans: the piano roll's PAN lane, -64 (left) .. 63 (right), 0 centre.
 struct Line
 {
     int ticks = 0;
     std::vector<uint8_t> notes, flags, holds, vels;   // vels 0 = the default 100
-    std::vector<int8_t> swoops;
-    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t), swoops ((size_t) t) {}
+    std::vector<int8_t> swoops, pans;
+    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t), swoops ((size_t) t), pans ((size_t) t) {}
+    int pan (int t) const { return t >= 0 && t < (int) pans.size() ? pans[(size_t) t] : 0; }
     bool empty() const { for (auto n : notes) if (n) return false; return true; }
     int vel (int t) const { int v = t >= 0 && t < (int) vels.size() ? vels[(size_t) t] : 0; return v > 0 ? v : 100; }
     int swoop (int t) const { return t >= 0 && t < (int) swoops.size() && notes[(size_t) t] != 0 ? swoops[(size_t) t] : 0; }
@@ -38,11 +40,21 @@ struct Line
         notes[(size_t) to] = o.notes[(size_t) from]; flags[(size_t) to] = o.flags[(size_t) from]; holds[(size_t) to] = o.holds[(size_t) from];
         vels[(size_t) to] = from < (int) o.vels.size() ? o.vels[(size_t) from] : 0;
         swoops[(size_t) to] = from < (int) o.swoops.size() ? o.swoops[(size_t) from] : 0;
+        pans[(size_t) to] = from < (int) o.pans.size() ? o.pans[(size_t) from] : 0;
     }
 };
 
 /// How long a slide note lasts, in beats: FL's "1/3 step" (1/12 of a beat), the length his are drawn with.
 constexpr double kSwoopBeats = 1.0 / 12;
+
+/// MIDI out (dragged, saved, sent to the DAW and read back in) sits 3 octaves above the 808 register the line is
+/// written in: the line's C1 (24) is MIDI 60, FL Studio's C5, where 808 samples and FL's own piano roll start, so a
+/// dragged pattern lands on key in the octave the person's own drill MIDI uses (Jay Cactus's 808s sit at 49-66).
+constexpr int kMidiShift = 36;
+
+/// A rhythm to write over instead of the genre's templates: hits (ticks from the start of a cycle) and how long a
+/// cycle is (whole bars). From the person's own MIDI kits for the genre, or from the kick of a captured beat.
+struct Rhythm { std::vector<int> hits; int ticks = 0; std::vector<int> lens; bool fromBeat = false; };
 
 /// mulberry32, exactly as Gen.Rng
 struct Rng
@@ -185,7 +197,7 @@ inline void relink (Line& l)
 
 /// Gen.Write: rhythm from one-bar templates (A B A C A B A D), chord changes placed on hits, roots in the 808
 /// register, rolls, slides and early releases.
-inline Line write (const Loop& a, double stops, double slide, double rolls, uint32_t seed, int genre, int flavour = 0)
+inline Line write (const Loop& a, double stops, double slide, double rolls, uint32_t seed, int genre, int flavour = 0, const Rhythm* rhythm = nullptr)
 {
     Rng r (seed);
     const auto& gr = kGenres[std::clamp (genre, 0, kNumGenres - 1)];
@@ -301,9 +313,37 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
     if (flavour == 1) { slideP = std::clamp (slideP * 1.6 + .08, 0.0, .98); rollP = std::clamp (rollP * 1.3, 0.0, .95); }
     const Template* order[8] = { &A, &B, &A, &C, &A, &B, &A, &D };
 
-    // 1. rhythm
+    const bool isDrill = style != nullptr && std::string (style->name) == "drill";
+    // 1. rhythm: the genre's templates, or a real rhythm (the person's MIDI kits for the genre, or the kick of the
+    // captured beat) so the 808 lands where that genre's 808s land, KNOKK after KNOKK
     std::vector<char> hit ((size_t) ticks);
-    for (int b = 0; b < bars; ++b) for (int t : order[b % 8]->hits) { int at = b * TPB + t; if (at < ticks) hit[(size_t) at] = 1; }
+    const bool useRhythm = rhythm != nullptr && rhythm->ticks > 0 && ! rhythm->hits.empty();
+    if (useRhythm)
+    {
+        for (int start = 0; start < ticks; start += rhythm->ticks)
+            for (int h : rhythm->hits) if (start + h < ticks && h >= 0) hit[(size_t) (start + h)] = 1;
+        // a kit rhythm varies a little each KNOKK (a hit left out or pushed a 16th); a captured beat's kick never moves
+        if (! rhythm->fromBeat)
+            for (int t = 0; t < ticks; ++t)
+                if (hit[(size_t) t] && t % TPB != 0 && r.next() < .08 * (1 - stops / 200))
+                { hit[(size_t) t] = 0; int to = t + (r.next() < .5 ? 6 : -6); if (to > 0 && to < ticks && to % TPB != 0) hit[(size_t) to] = 1; }
+    }
+    else
+        for (int b = 0; b < bars; ++b) for (int t : order[b % 8]->hits) { int at = b * TPB + t; if (at < ticks) hit[(size_t) at] = 1; }
+    // UK drill's bounce: runs on the 1/3-beat grid (FL Studio's "1/3 beat", triplet 8ths, 8 ticks apart), mostly at the
+    // end of every second bar leading back into the one, sometimes on beat 3 or a 1/3-beat pickup into the next bar
+    if (isDrill)
+        for (int b = 0; b < bars; ++b)
+        {
+            bool phraseEnd = b % 2 == 1;
+            double u = r.next(), want = (phraseEnd ? .7 : .28) * (.75 + stops / 200);
+            if (u >= want) continue;
+            static const int cells[4][4] = { { 72, 80, 88, -1 }, { 48, 56, 64, -1 }, { 80, 88, -1, -1 }, { 64, 72, 80, 88 } };
+            double v = r.next(); int c = v < .5 ? 0 : v < .72 ? 2 : v < .9 ? 1 : 3;
+            int from = cells[c][0], to = from + 24 * (c == 3 ? 2 : 1); if (c == 2) to = 96;
+            for (int t = b * TPB + from; t < b * TPB + std::min (96, to) && t < ticks; ++t) hit[(size_t) t] = 0;
+            for (int k = 0; k < 4 && cells[c][k] >= 0; ++k) { int at = b * TPB + cells[c][k]; if (at < ticks) hit[(size_t) at] = 1; }
+        }
     auto Hit = [&] (int t) { return t >= 0 && t < ticks && hit[(size_t) t]; };
     auto inRoll = [&] (int t) { for (int d = 1; d <= 4; ++d) if (Hit (t - d) || Hit (t + d)) return true; return false; };
     auto runTail = [&] (int t) { for (int d = 5; d <= 12; ++d) if (Hit (t - d)) return true; return false; };
@@ -384,25 +424,47 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * (flavour == 1 ? .55 : .3)) line.flags[(size_t) t] |= 1;
         prevAt = t;
     }
-    // drill slide notes: about a third of the notes rise to a slide note, mostly late in the bar, mostly an octave
-    // (else a fifth, a minor third, a minor sixth, an octave and a fifth, two octaves...), weighted as in the person's
-    // Jay Cactus MIDI (608 slide notes in 1562 notes); SLIDE sets how many
-    if (style != nullptr && std::string (style->name) == "drill")
+    // drill slide notes (FL Studio's): the 808 keeps hitting the chord's root and each hit glides to a slide note, and
+    // the slide notes make the melody, as in the person's Jay Cactus files (808.mid of "Active": B3 hits sliding to
+    // F#4, C#5; F#4 D4 C#4 B3 each sliding up an octave; C#4 hits sliding C#5 A4 G#4 F#4 down the scale; B3 hits
+    // sliding B5 B4 B5 B4). Each run of close hits (8ths and 1/3-beat bounces) gets one shape: an octave on every hit,
+    // a fall down the scale from the octave, a climb to the octave, or octaves bouncing; SLIDE sets how many runs do.
+    if (isDrill)
     {
-        static const int ivs[] = { 12, 7, 3, 8, 19, 24, 15, 14, 5, 10 };
-        static const double ivw[] = { 226, 72, 36, 35, 23, 22, 20, 19, 17, 14 };
-        double ivSum = 0; for (double w : ivw) ivSum += w;
-        double base = .18 + .42 * slide / 100;
-        for (int t = 0; t < ticks; ++t)
+        std::vector<int> steps = a.keyMinor ? std::vector<int> { 0, 2, 3, 5, 7, 8, 10 } : std::vector<int> { 0, 2, 4, 5, 7, 9, 11 };
+        auto inKeyPc = [&] (int n) { int d = ((n - a.keyPc) % 12 + 12) % 12; return std::find (steps.begin(), steps.end(), d) != steps.end(); };
+        auto scaleBelow = [&] (int n) { int m = n - 1; while (! inKeyPc (m)) --m; return m; };
+        auto scaleAbove = [&] (int n) { int m = n + 1; while (! inKeyPc (m)) ++m; return m; };
+        std::vector<int> at; for (int t = 0; t < ticks; ++t) if (line.notes[(size_t) t]) at.push_back (t);
+        double share = std::clamp (.3 + .6 * slide / 100, 0.0, .95);
+        size_t i = 0;
+        while (i < at.size())
         {
-            if (line.notes[(size_t) t] == 0 || (line.flags[(size_t) t] & 1)) continue;
-            int beat = (t % TPB) / 12;   // 8ths in the bar
-            static const double where[] = { .35, .25, .7, 1.1, 1.35, 1.6, 1.45, 1.6 };
-            if (r.next() >= std::min (.9, base * where[std::clamp (beat, 0, 7)])) continue;
-            double x = r.next() * ivSum; int iv = 12;
-            for (int k = 0; k < 10; ++k) if ((x -= ivw[k]) < 0) { iv = ivs[k]; break; }
-            if (line.notes[(size_t) t] + iv <= 127) line.swoops[(size_t) t] = (int8_t) iv;
+            size_t j = i + 1; while (j < at.size() && at[j] - at[j - 1] <= 12) ++j;   // a run: hits an 8th or less apart
+            size_t len = j - i;
+            bool longOne = len == 1 && (j < at.size() ? at[j] : ticks) - at[i] >= 36;
+            if (r.next() < (longOne ? share * .35 : share))
+            {
+                double u = r.next();
+                int shape = len == 1 ? (u < .7 ? 0 : 2) : u < .38 ? 0 : u < .68 ? 1 : u < .84 ? 2 : 3;   // 0 octave, 1 fall, 2 climb, 3 bounce
+                int base = line.notes[(size_t) at[i]], top = base + 12;
+                int fall = top;
+                for (size_t q = i; q < j; ++q)
+                {
+                    int n = line.notes[(size_t) at[q]], goal = n;
+                    size_t k = q - i;
+                    if (shape == 0) goal = n + 12;
+                    else if (shape == 1) { goal = k == 0 ? top : scaleBelow (fall); if (k > 0) fall = goal; if (goal <= n) goal = n + 12; }
+                    else if (shape == 2) { static const int climb[] = { 3, 7, 12, 14, 15 }; int c = climb[std::min<size_t> (k, 4)]; goal = n + c; if (! inKeyPc (goal)) goal = scaleAbove (goal); }
+                    else goal = n + (k % 2 == 0 ? 24 : 12);
+                    if (goal != n && goal <= 127 && goal - n <= 36) line.swoops[(size_t) at[q]] = (int8_t) (goal - n);
+                }
+            }
+            i = j;
         }
+        // the 1/3-beat bounce notes ring only to the next one (they're short in drill), the rest ring on
+        for (size_t q = 0; q + 1 < at.size(); ++q)
+            if (at[q] % 8 == 0 && at[q] % 12 != 0 && at[q + 1] - at[q] == 8) { line.flags[(size_t) at[q]] |= 2; line.holds[(size_t) at[q]] = 8; }
     }
     for (auto [b, h] : cut)
         for (int t = b - 1; t >= 0; --t) if (line.notes[(size_t) t] != 0)
@@ -425,7 +487,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
 }
 
 /// Standard MIDI file, format 0, 96 PPQ (one grid tick = 4 MIDI ticks), channel 1 (Gen.Midi).
-inline std::vector<uint8_t> midiFile (const Line& line, double bpm)
+inline std::vector<uint8_t> midiFile (const Line& line, double bpm, int shift = kMidiShift)
 {
     constexpr int Q = 4;
     struct Ev { int t, order; uint8_t st, n, v; };
@@ -433,6 +495,7 @@ inline std::vector<uint8_t> midiFile (const Line& line, double bpm)
     for (int t = 0; t < line.ticks; ++t)
     {
         int n = line.notes[(size_t) t]; if (n == 0 || line.muted (t)) continue;
+        n = std::clamp (n + shift, 0, 127);
         int end = t + line.holds[(size_t) t];
         bool intoSlide = end < line.ticks && (line.flags[(size_t) end] & 1);
         int off = std::min (end * Q + (intoSlide ? 2 : -2), line.ticks * Q - 1);

@@ -6,7 +6,7 @@
 #include <set>
 
 /// One note of the piano roll. The 808 plays one note at a time, so the roll keeps the line monophonic.
-struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; int swoop = 0; };   // swoop: the slide note, semitones from the note (FL Studio slide notes)
+struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; int swoop = 0, pan = 0; };   // pan -64..63   // swoop: the slide note, semitones from the note (FL Studio slide notes)
 
 /// EDIT ROLL: the FL Studio piano roll's way of working, on the 808 line. Tools: draw, paint, select, slice, erase,
 /// mute; snap from none to a bar; a velocity lane; zoom and scroll both ways; copy, cut, paste, duplicate, delete,
@@ -24,7 +24,11 @@ struct LineView : juce::Component
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override { hoverPos = { -100, -100 }; repaint(); }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
+    /// A note's name as it lands in the DAW (the exported octave) in the deck's naming (FL C5, standard C4, Ableton C3).
+    juce::String nameOf (int n) const;
+    int laneMode = 0;                       // the control lane under the notes: 0 VELOCITY, 1 PAN (FL's control target)
 
     // the model: the processor's line as notes, and back
     std::vector<PNote> notes() const;
@@ -55,12 +59,15 @@ struct LineView : juce::Component
     std::function<void()> onHover;          // the editor repaints the info line under the roll
 
 private:
-    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll };
+    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand };
     juce::Rectangle<float> panel() const { return { 0, 0, 712, 320 }; }
     juce::Rectangle<float> grid() const { return { 44, 20, 664, 222 }; }
     juce::Rectangle<float> keysR() const { return { 4, 20, 38, 222 }; }
     juce::Rectangle<float> ruler() const { return { 44, 4, 664, 15 }; }
     juce::Rectangle<float> lane() const { return { 44, 248, 664, 54 }; }
+    juce::Rectangle<float> laneTab() const { return { 4, 248, 38, 54 }; }   // VEL / PAN: click to switch
+    int laneValue (const PNote& n) const { return laneMode == 0 ? n.vel : n.pan + 64; }   // 0..127 shown
+    void setLaneValue (PNote& n, int v) const { if (laneMode == 0) n.vel = juce::jlimit (1, 127, v); else n.pan = juce::jlimit (-64, 63, v - 64); }
     juce::Rectangle<float> scrollR() const { return { 44, 307, 664, 6 }; }
     double vt() const { int t = proc.currentLine()->ticks; return viewLen > 0 ? std::min (viewLen, (double) t) : t; }
     float tx (double t) const { auto g = grid(); return g.getX() + (float) ((t - viewT0) / vt()) * g.getWidth(); }
@@ -80,6 +87,7 @@ private:
     juce::Point<float> down;
     std::vector<PNote> before, clip;
     int downTick = 0, downPitch = 0, anchor = -1, lastPaint = -1, pasteAt = 0;
+    double handT0 = 0; int handTop = 0;
     bool changed = false, muteTo = false, freeSnap = false;
     std::vector<std::shared_ptr<knokk::Line>> undoS, redoS;
 };
