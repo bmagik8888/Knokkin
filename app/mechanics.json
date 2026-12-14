@@ -1404,6 +1404,62 @@
    "group": "plug-in",
    "value": "-40 to +140 ms in 2.5 ms steps",
    "source": "PluginProcessor.cpp followHeard"
+  },
+  {
+   "name": "slide note length",
+   "group": "drill",
+   "value": 0.0833,
+   "unit": "beats",
+   "source": "person's Jay Cactus MIDI (FL 1/3 step); plugin Writer.h kSwoopBeats"
+  },
+  {
+   "name": "drill slide note base chance",
+   "group": "drill",
+   "value": 0.18,
+   "source": "person's Jay Cactus MIDI, 608 slide notes in 1562 notes"
+  },
+  {
+   "name": "drill slide note chance per SLIDE",
+   "group": "drill",
+   "value": 0.42,
+   "source": "person's Jay Cactus MIDI"
+  },
+  {
+   "name": "drill slide note octave weight",
+   "group": "drill",
+   "value": 226,
+   "source": "person's Jay Cactus MIDI interval count"
+  },
+  {
+   "name": "drill slide note fifth weight",
+   "group": "drill",
+   "value": 72,
+   "source": "person's Jay Cactus MIDI interval count"
+  },
+  {
+   "name": "drill slide multiplier",
+   "group": "drill",
+   "value": 1.4,
+   "source": "plugin Writer.h drill style"
+  },
+  {
+   "name": "drill rhythm grid",
+   "group": "drill",
+   "value": 12,
+   "unit": "ticks (8th note)",
+   "source": "person's Jay Cactus and Unison drill MIDI, measured round 49"
+  },
+  {
+   "name": "drill rhythm patterns",
+   "group": "drill",
+   "value": 10,
+   "source": "plugin Writer.h drill style"
+  },
+  {
+   "name": "octave slide note pitch ratio",
+   "group": "drill",
+   "value": 2.0,
+   "source": "--drillcheck measurement"
   }
  ]
 }

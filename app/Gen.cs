@@ -26,18 +26,23 @@ public sealed class LoopInfo
     public float[] Audio;          // mono at Engine.SampleRate, null for the demo
 }
 
-/// <summary>An 808 line on the 96-ticks-per-bar grid: note (0 = none), flags (1 slide, 2 release early), held ticks.</summary>
+/// <summary>An 808 line on the 96-ticks-per-bar grid: note (0 = none), flags (1 slide, 2 release early), held ticks,
+/// and Swoop: FL Studio's slide note, in semitones from the note (0 = none). A short slide note starts with the note;
+/// the 808 starts on its note and glides to the slide note's pitch over 1/12 of a beat, then stays there.</summary>
 public sealed class Line
 {
     public int Ticks;
     public byte[] Notes, Flags, Holds, Vel;
+    public sbyte[] Swoop;
     /// <summary>The piano roll's notes (chords, lengths, velocity, pan, fine pitch, mute, colour). Null for a line the
     /// writer made and nobody edited yet; when set, playback and MIDI use it and the arrays above are its mono view.</summary>
     public List<PNote> Poly;
-    public Line(int ticks) { Ticks = ticks; Notes = new byte[ticks]; Flags = new byte[ticks]; Holds = new byte[ticks]; Vel = new byte[ticks]; Array.Fill(Vel, (byte)100); }
+    public Line(int ticks) { Ticks = ticks; Notes = new byte[ticks]; Flags = new byte[ticks]; Holds = new byte[ticks]; Vel = new byte[ticks]; Swoop = new sbyte[ticks]; Array.Fill(Vel, (byte)100); }
+    /// <summary>How long a slide note lasts, in beats: FL's "1/3 step", 1/12 of a beat.</summary>
+    public const double SwoopBeats = 1.0 / 12;
     public Line Clone()
     {
-        var l = new Line(Ticks); Notes.CopyTo(l.Notes, 0); Flags.CopyTo(l.Flags, 0); Holds.CopyTo(l.Holds, 0); Vel.CopyTo(l.Vel, 0);
+        var l = new Line(Ticks); Notes.CopyTo(l.Notes, 0); Flags.CopyTo(l.Flags, 0); Holds.CopyTo(l.Holds, 0); Vel.CopyTo(l.Vel, 0); Swoop.CopyTo(l.Swoop, 0);
         l.Poly = Poly?.Select(n => n.Copy()).ToList();
         return l;
     }
@@ -50,7 +55,7 @@ public sealed class Line
         {
             if (Notes[t] == 0) continue;
             int len = Holds[t] > 0 ? Holds[t] : 6;
-            list.Add(new PNote { Start = t, Len = Math.Max(1, Math.Min(len, Ticks - t)), Pitch = Notes[t], Vel = Vel[t], Slide = (Flags[t] & 1) != 0 });
+            list.Add(new PNote { Start = t, Len = Math.Max(1, Math.Min(len, Ticks - t)), Pitch = Notes[t], Vel = Vel[t], Slide = (Flags[t] & 1) != 0, Swoop = Swoop[t] });
         }
         return list;
     }
@@ -59,13 +64,14 @@ public sealed class Line
     public void SyncFromPoly()
     {
         if (Poly == null) return;
-        Array.Clear(Notes); Array.Clear(Flags); Array.Clear(Holds); Array.Fill(Vel, (byte)100);
+        Array.Clear(Notes); Array.Clear(Flags); Array.Clear(Holds); Array.Clear(Swoop); Array.Fill(Vel, (byte)100);
         foreach (var n in Poly.Where(n => !n.Mute && n.Start >= 0 && n.Start < Ticks).OrderBy(n => n.Start).ThenByDescending(n => n.Pitch))
         {
             Notes[n.Start] = (byte)Math.Clamp(n.Pitch, 1, 127);
             Flags[n.Start] = (byte)((n.Slide ? 1 : 0) | 2);
             Holds[n.Start] = (byte)Math.Clamp(n.Len, 1, 255);
             Vel[n.Start] = (byte)Math.Clamp(n.Vel, 1, 127);
+            Swoop[n.Start] = (sbyte)Math.Clamp(n.Swoop, -24, 36);
         }
     }
 }
@@ -74,6 +80,8 @@ public sealed class Line
 public sealed class PNote
 {
     public int Start, Len = 6, Pitch = 36, Vel = 100, Pan, Fine, Color;   // Vel 1..127, Pan -100..100, Fine -100..100 cents, Color 0..15
+    /// <summary>The slide note, in semitones from Pitch (0 = none): the 808 glides there over 1/12 of a beat.</summary>
+    public int Swoop;
     public bool Slide, Mute, Sel;
     public int End => Start + Len;
     public PNote Copy() => (PNote)MemberwiseClone();
@@ -694,6 +702,32 @@ public static class Gen
         var C = uC < rollP ? Pick(4, true, 0, null, new[] { 3 }) : uC < rollP + (1 - rollP) * .5 && B.Hits.Length > 0 ? B : Pick(4, false, 0, null, new[] { 3 });
         var Dd = Pick(4, r.Next() < Math.Min(1, rollP * 1.5), 2, null, new[] { 7 });
         if (C.Hits.Length < 2) C = Pick(4, false, 0, t => t.Hits.Length >= 2, new[] { 3 });
+        // Drill: its own 8th-note rhythms (from the person's Jay Cactus and drill 808 MIDI, as the plugin writes
+        // them): a long note on the one, the movement late in the bar, the odd 16th push; DENSITY picks how busy
+        bool drill = gr.Name == "Drill";
+        if (drill)
+        {
+            int np = DrillPats.Length;
+            int bi = Math.Clamp((int)Math.Round(Math.Clamp(stops / 100 * gr.Density, 0, 1) * (np - 1)), 0, np - 1);
+            Template At(int i) => new(1, 1, DrillPats[Math.Clamp(i, 0, np - 1)].ToArray());
+            int Jit2() { double u = r.Next(); return u < .2 ? -2 : u < .4 ? -1 : u < .6 ? 1 : u < .75 ? 2 : 0; }
+            A = At(bi); B = At(bi + Jit2()); C = At(bi + Jit2()); Dd = At(Math.Min(np - 1, bi + 1 + (r.Next() < .4 ? 1 : 0)));
+            void Vary(Template t, bool fill)
+            {
+                var h = t.Hits.ToList();
+                if (h.Count > 1 && r.Next() < .35)
+                {
+                    int k = Math.Min(h.Count - 1, 1 + (int)(r.Next() * (h.Count - 1)));
+                    int to = h[k] + (r.Next() < .5 ? -6 : 6);
+                    if (to > 0 && to < TPB && !h.Contains(to)) h[k] = to;
+                }
+                if (fill && r.Next() < .45) { int pu = r.Next() < .5 ? 90 : 84; if (!h.Contains(pu)) h.Add(pu); }
+                if (h.Count > 2 && r.Next() < .15) h.RemoveAt(1 + (int)(r.Next() * (h.Count - 1)) % (h.Count - 1));
+                h.Sort(); t.Hits = h.ToArray();
+            }
+            Vary(B, false); Vary(C, false); Vary(Dd, true);
+            slideP = Math.Clamp(slideP * 1.4, 0, .98);
+        }
         var order = new[] { A, B, A, C, A, B, A, Dd };
 
         // 1. rhythm
@@ -757,6 +791,22 @@ public static class Gen
             else if (!change && t - prevAt <= 24 && t - prevAt > 4 && line.Notes[prevAt] != line.Notes[t] && r.Next() < slideP * .3) line.Flags[t] |= 1;
             prevAt = t;
         }
+        // 5. drill slide notes: about a third of the notes rise to a slide note, mostly late in the bar, mostly an
+        // octave (else a fifth, a minor third, a minor sixth...), weighted as in the person's Jay Cactus MIDI (608
+        // slide notes in 1562 notes); SLIDE sets how many
+        if (drill)
+        {
+            double ivSum = SwoopWeights.Sum(), sBase = .18 + .42 * slide / 100;
+            for (int t = 0; t < ticks; ++t)
+            {
+                if (line.Notes[t] == 0 || (line.Flags[t] & 1) != 0) continue;
+                int eighth = (t % TPB) / 12;
+                if (r.Next() >= Math.Min(.9, sBase * SwoopWhere[Math.Clamp(eighth, 0, 7)])) continue;
+                double x = r.Next() * ivSum; int iv = 12;
+                for (int k = 0; k < SwoopIntervals.Length; ++k) if ((x -= SwoopWeights[k]) < 0) { iv = SwoopIntervals[k]; break; }
+                if (line.Notes[t] + iv <= 127) line.Swoop[t] = (sbyte)iv;
+            }
+        }
         foreach (var (b, h) in cut)
             for (int t = b - 1; t >= 0; --t) if (line.Notes[t] != 0)
             {
@@ -766,6 +816,18 @@ public static class Gen
             }
         return Relink(line);
     }
+
+    /// <summary>Drill's one-bar rhythms from sparse to dense, on the 96-tick bar (8ths are 12 ticks).</summary>
+    public static readonly int[][] DrillPats =
+    {
+        new[] { 0 }, new[] { 0, 72 }, new[] { 0, 60, 84 }, new[] { 0, 48, 72, 84 }, new[] { 0, 36, 60, 72, 84 }, new[] { 0, 48, 60, 72, 84 },
+        new[] { 0, 36, 48, 60, 72, 84 }, new[] { 0, 36, 48, 60, 66, 72, 84 }, new[] { 0, 24, 48, 60, 72, 84, 90 }, new[] { 0, 12, 36, 48, 60, 72, 84 },
+    };
+    /// <summary>Slide-note intervals in semitones and how often each comes up in the person's drill MIDI.</summary>
+    public static readonly int[] SwoopIntervals = { 12, 7, 3, 8, 19, 24, 15, 14, 5, 10 };
+    public static readonly double[] SwoopWeights = { 226, 72, 36, 35, 23, 22, 20, 19, 17, 14 };
+    /// <summary>How likely a slide note is on each 8th of the bar (scaled by SLIDE): mostly late in the bar.</summary>
+    public static readonly double[] SwoopWhere = { .35, .25, .7, 1.1, 1.35, 1.6, 1.45, 1.6 };
 
     /// <summary>Every stop holds to the next one (wrapping), unless flagged to release early.</summary>
     public static Line Relink(Line l)
@@ -793,12 +855,22 @@ public static class Gen
     {
         const int Q = 4;
         var ev = new List<(int t, int order, byte st, byte n, byte v)>();
+        // FL Studio's slide note: short (1/12 of a beat), starting with the note and overlapping it
+        void AddSlideNote(int start, int pitch, int swoop, int vel)
+        {
+            int sp = pitch + swoop;
+            if (swoop == 0 || sp < 0 || sp > 127) return;
+            int sl = Math.Max(2, (int)Math.Round(Line.SwoopBeats * 96));
+            ev.Add((start * Q, 2, 0x90, (byte)sp, (byte)Math.Clamp(vel, 1, 127)));
+            ev.Add((Math.Min(start * Q + sl, line.Ticks * Q - 1), 0, 0x80, (byte)sp, 0));
+        }
         if (line.Poly != null)
         {
             // the piano roll's notes as they are: chords, lengths and velocities; muted notes stay out
             foreach (var p in line.Poly.Where(p => !p.Mute))
             {
                 byte n = (byte)Math.Clamp(p.Pitch, 0, 127);
+                AddSlideNote(p.Start, p.Pitch, p.Swoop, p.Vel);
                 ev.Add((p.Start * Q, 1, 0x90, n, (byte)Math.Clamp(p.Vel, 1, 127)));
                 ev.Add((Math.Max(p.Start * Q + 1, p.End * Q - 1), 0, 0x80, n, 0));
             }
@@ -810,6 +882,7 @@ public static class Gen
             int end = t + line.Holds[t];
             bool intoSlide = end < line.Ticks && (line.Flags[end] & 1) != 0;
             int off = Math.Min(end * Q + (intoSlide ? 2 : -2), line.Ticks * Q - 1);
+            AddSlideNote(t, n, line.Swoop[t], line.Vel[t]);
             ev.Add((t * Q, 1, 0x90, (byte)n, 100));
             ev.Add((Math.Max(t * Q + 1, off), 0, 0x80, (byte)n, 0));
         }

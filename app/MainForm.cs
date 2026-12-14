@@ -25,6 +25,7 @@ public sealed partial class MainForm : Form
     Key pickKey = new() { Pc = 5, Minor = true };
     View view = View.Main;
     public static int TestTheme = -1;
+    public static string TestGenre;   // --genre <name>: a test picture in that genre (not saved)
     public static string TestView = "";
     public static string TestScene = "";
     public static int TestBody = -1;
@@ -168,6 +169,7 @@ public sealed partial class MainForm : Form
         SyncMinis();
 
         LoadGenre();
+        if (TestGenre != null) { int tg = Array.FindIndex(Gen.Genres, x => x.Name.Equals(TestGenre, StringComparison.OrdinalIgnoreCase)); if (tg >= 0) genreIndex = tg; }
         blank = string.IsNullOrEmpty(TestView) || TestView is "themes" or "genres";
         SetLoop(TestView is "rolldemo" or "scales" or "rollscale" ? Gen.Demo() : Stretch(Gen.Demo(), 8), keepSeed: true, fresh: false);
         if (blank) { bpm = Gen.TempoOf(genreIndex).Typical; loop.Bpm = bpm; PushEngine(); }   // the genre's own tempo
@@ -285,7 +287,7 @@ public sealed partial class MainForm : Form
             for (int b = 0; b < loop.Bars && b < locks.Length; ++b)
                 if (locks[b])
                     for (int t = b * Gen.TPB, e = Math.Min(next.Ticks, (b + 1) * Gen.TPB); t < e; ++t)
-                    { next.Notes[t] = line.Notes[t]; next.Flags[t] = line.Flags[t]; next.Holds[t] = line.Holds[t]; next.Vel[t] = line.Vel[t]; }
+                    { next.Notes[t] = line.Notes[t]; next.Flags[t] = line.Flags[t]; next.Holds[t] = line.Holds[t]; next.Vel[t] = line.Vel[t]; next.Swoop[t] = line.Swoop[t]; }
         // a locked bar that was edited in the piano roll keeps its chords, velocities and colours too
         if (locks != null && sameLength && line.Poly != null && locks.Any(v => v))
         {
@@ -881,7 +883,9 @@ public sealed partial class MainForm : Form
 
     void DrawMap(Graphics g)
     {
-        var notes = line.Notes.Where(n => n > 0).Select(n => (int)n).ToArray();
+        // the pitches drawn: every stop, and where its slide note takes it
+        var notes = Enumerable.Range(0, line.Ticks).Where(t => line.Notes[t] > 0)
+            .SelectMany(t => line.Swoop[t] != 0 ? new[] { (int)line.Notes[t], line.Notes[t] + line.Swoop[t] } : new[] { (int)line.Notes[t] }).ToArray();
         int low = notes.Length > 0 ? notes.Min() - 2 : 22, high = notes.Length > 0 ? notes.Max() + 2 : 34;
         if (high - low < 8) { int extra = 8 - (high - low); low -= extra / 2; high += (extra + 1) / 2; }
         float step = 96f / (high - low);
@@ -933,7 +937,15 @@ public sealed partial class MainForm : Form
             var e = stops[i]; float ys = Y(e.n), xs = Xt(e.t), xe = Xt(Math.Min(line.Ticks, e.t + e.hold));
             bool nextSlide = i + 1 < stops.Count && stops[i + 1].slide;
             float endX = nextSlide ? Xt(stops[i + 1].t) - s16 : xe;
-            rail.StartFigure(); rail.AddLine(xs, ys, Math.Max(xs + 0.1f, endX), ys);
+            rail.StartFigure();
+            int sw = line.Swoop[e.t];
+            if (sw != 0 && endX - xs > s16 * .5f)
+            {
+                // a slide note: the 808 rises (or falls) to its pitch within 1/12 of a beat and stays there
+                float yr = Y(e.n + sw), xr = xs + Math.Min(s16 * .45f, (endX - xs) * .5f);
+                rail.AddLine(xs, ys, xr, yr); rail.AddLine(xr, yr, Math.Max(xr + 0.1f, endX), yr);
+            }
+            else rail.AddLine(xs, ys, Math.Max(xs + 0.1f, endX), ys);
             if (i > 0 && e.slide) { var pv = stops[i - 1]; tunnels.StartFigure(); tunnels.AddLine(Math.Max(Xt(pv.t), xs - s16), Y(pv.n), xs, ys); }
         }
         for (int k = 4; k >= 1; --k) { using var glow = new Pen(A(Accent, .09), 3 + k * 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round }; g.DrawPath(glow, rail); g.DrawPath(glow, tunnels); }

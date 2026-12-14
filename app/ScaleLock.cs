@@ -17,8 +17,21 @@ public sealed partial class MainForm
     void SnapToScale(Line l)
     {
         if (l == null) return;
-        for (int t = 0; t < l.Ticks; ++t) if (l.Notes[t] > 0) l.Notes[t] = (byte)SnapPitch(l.Notes[t]);
-        if (l.Poly != null) foreach (var n in l.Poly) n.Pitch = SnapPitch(n.Pitch);
+        // a slide note lands in the scale too: its pitch is snapped, then kept as an interval from the snapped note
+        for (int t = 0; t < l.Ticks; ++t)
+            if (l.Notes[t] > 0)
+            {
+                int to = l.Swoop[t] != 0 ? SnapPitch(l.Notes[t] + l.Swoop[t]) : 0;
+                l.Notes[t] = (byte)SnapPitch(l.Notes[t]);
+                if (l.Swoop[t] != 0) l.Swoop[t] = (sbyte)Math.Clamp(to - l.Notes[t], -24, 36);
+            }
+        if (l.Poly != null)
+            foreach (var n in l.Poly)
+            {
+                int to = n.Swoop != 0 ? SnapPitch(n.Pitch + n.Swoop) : 0;
+                n.Pitch = SnapPitch(n.Pitch);
+                if (n.Swoop != 0) n.Swoop = Math.Clamp(to - n.Pitch, -24, 36);
+            }
     }
 
     Line Snapped(Line l) { var c = l.Clone(); SnapToScale(c); return c; }

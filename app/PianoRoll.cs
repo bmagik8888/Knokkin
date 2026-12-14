@@ -255,6 +255,26 @@ public sealed partial class MainForm
             if (n == hover && hoverEdge) { using var ep = new Pen(A(Color.White, .9), 1.5f); g.DrawLine(ep, x + w - 2, y + 2, x + w - 2, y + h - 2); }
         }
 
+        // slide notes (FL Studio's): a short mark at the pitch the 808 rises to, with the slide triangle and a thin
+        // line from the note it starts on
+        foreach (var n in Notes)
+        {
+            if (n.Swoop == 0 || n.Mute) continue;
+            int sp = n.Pitch + n.Swoop; if (sp < 0 || sp > 127) continue;
+            float x = Tx(n.Start), y = Py(sp) + .6f, h = rowH - 1.6f;
+            float w = Math.Max(Math.Max(h * .9f + 4, 9), Tx(n.Start + 2) - x);
+            if (x > Grid.Right || x + w < Grid.X || y > Grid.Bottom || y + h < Grid.Y) continue;
+            var col = Mix(NoteColor(n), Color.White, .35);
+            using (var lp = new Pen(A(col, .55), 1f) { DashStyle = DashStyle.Dot }) g.DrawLine(lp, x + 1, Py(n.Pitch) + rowH / 2, x + 1, y + h / 2);
+            using (var p = Round(new RectangleF(x, y, w, h), Math.Min(2f, h / 3)))
+            {
+                using var sb = new SolidBrush(A(col, .92)); g.FillPath(sb, p);
+                using var pp = new Pen(A(Color.Black, .55)); g.DrawPath(pp, p);
+            }
+            using var tb2 = new SolidBrush(A(Color.Black, .8));
+            g.FillPolygon(tb2, new[] { new PointF(x + 2, y + 1.5f), new PointF(x + 2 + h * .55f, y + h / 2), new PointF(x + 2, y + h - 1.5f) });
+        }
+
         // rubber band and slice previews
         if (rdrag == RDrag.Rubber)
         {
@@ -448,7 +468,7 @@ public sealed partial class MainForm
         var hn = NoteAt(mouse, out _);
         int sel = Notes.Count(n => n.Sel);
         string info = hn != null
-            ? $"{Gen.NoteName(hn.Pitch, loop.Key)} · BAR {hn.Start / Gen.TPB + 1}.{hn.Start % Gen.TPB / Gen.BEAT + 1} · LEN {hn.Len} · VEL {hn.Vel} · PAN {hn.Pan:+0;-0;0} · FINE {hn.Fine:+0;-0;0}¢{(hn.Slide ? " · SLIDE" : "")}{(hn.Mute ? " · MUTED" : "")}"
+            ? $"{Gen.NoteName(hn.Pitch, loop.Key)} · BAR {hn.Start / Gen.TPB + 1}.{hn.Start % Gen.TPB / Gen.BEAT + 1} · LEN {hn.Len} · VEL {hn.Vel} · PAN {hn.Pan:+0;-0;0} · FINE {hn.Fine:+0;-0;0}¢{(hn.Slide ? " · SLIDE" : "")}{(hn.Swoop != 0 ? $" · SLIDE NOTE {hn.Swoop:+0;-0}" : "")}{(hn.Mute ? " · MUTED" : "")}"
             : $"{Notes.Count} NOTES{(sel > 0 ? $" · {sel} SELECTED" : "")} · {ToolHint()}";
         using var f = F(6.8f);
         if (SpacedWidth(g, info, f, .03f) > 734 - x) info = hn != null ? info : $"{Notes.Count} NOTES{(sel > 0 ? $" · {sel} SELECTED" : "")} · {ScaleLabel}";
@@ -496,7 +516,7 @@ public sealed partial class MainForm
         using var f2 = F(6.6f, true);
         float W2(string s) => g.MeasureString(s, f2, 1000, StringFormat.GenericTypographic).Width + s.Length * .45f + 10;
         foreach (var (id, label) in new[] { ("quantize", "QUANTIZE"), ("chop", "CHOP"), ("glue", "GLUE"), ("legato", "LEGATO"), ("arp", "ARP"), ("strum", "STRUM"),
-                     ("fliph", "FLIP ↔"), ("flipv", "FLIP ↕"), ("humanize", "HUMANIZE"), ("scale", "TO SCALE"), ("dup", "DUPLICATE"), ("slide", "SLIDE"),
+                     ("fliph", "FLIP ↔"), ("flipv", "FLIP ↕"), ("humanize", "HUMANIZE"), ("scale", "TO SCALE"), ("dup", "DUPLICATE"), ("slide", "SLIDE"), ("swoop", "SLIDE NOTE"),
                      ("half", "½ LEN"), ("double", "2× LEN"), ("selall", "ALL"), ("clear", "CLEAR"), ("newline", "KNOKK") })
         {
             float w = W2(label);
@@ -670,6 +690,17 @@ public sealed partial class MainForm
                 bool to = tg.Any(n => !n.Slide);
                 foreach (var n in tg) n.Slide = to;
                 msg = to ? "Slide on: these notes glide in from the note before" : "Slide off"; break;
+            }
+            case "swoop":
+            {
+                // FL Studio's slide note: each click steps the selected notes' slide note through octave, fifth,
+                // minor third, two octaves, an octave down, then off
+                int[] cycle = { 12, 7, 3, 24, -12, 0 };
+                int cur = tg[0].Swoop, i = Array.IndexOf(cycle, cur);
+                int to = cycle[(i + 1) % cycle.Length];
+                foreach (var n in tg) n.Swoop = n.Pitch + to is >= 0 and <= 127 ? to : 0;
+                msg = to == 0 ? "Slide note off" : $"Slide note {(to > 0 ? "+" : "")}{to}: the 808 glides there over 1/12 of a beat and stays (click again to change)";
+                break;
             }
             case "half": foreach (var n in tg) n.Len = Math.Max(1, n.Len / 2); msg = "Halved the lengths"; break;
             case "double": foreach (var n in tg) n.Len = Math.Min(line.Ticks - n.Start, n.Len * 2); msg = "Doubled the lengths"; break;

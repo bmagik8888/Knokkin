@@ -41,7 +41,7 @@ public sealed partial class MainForm
         for (int t = 0; t < ticks; ++t)
         {
             int s = t % l.Ticks;
-            n.Notes[t] = l.Notes[s]; n.Flags[t] = l.Flags[s]; n.Vel[t] = l.Vel[s];
+            n.Notes[t] = l.Notes[s]; n.Flags[t] = l.Flags[s]; n.Vel[t] = l.Vel[s]; n.Swoop[t] = l.Swoop[s];
             n.Holds[t] = (byte)Math.Min(l.Holds[s], ticks - t);
         }
         return n;

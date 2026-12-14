@@ -21,6 +21,7 @@ static class Program
                 if (times.Count > 0) frameTimes = times.ToArray();
             }
             else if (args[i] == "--edit") edit = true;
+            else if (args[i] == "--genre" && i + 1 < args.Length) MainForm.TestGenre = args[++i];
             else if (args[i] == "--lock") MainForm.TestLock = true;
             else if (args[i] == "--list") MainForm.ShowList = true;
             else if (args[i] == "--add808" && i + 1 < args.Length) MainForm.TestMine = MainForm.TestMine.Append(args[++i]).ToArray();
@@ -82,6 +83,47 @@ static class Program
                 double Peak(List<short> a) => a.Count == 0 ? 0 : a.Max(v => Math.Abs((double)v)) / 32768;
                 File.WriteAllText(Path.ChangeExtension(outPath, ".txt"), $"dry peak {Peak(all):0.000} ({all.Count} samples)\nunison peak {Peak(wide):0.000} ({wide.Count} samples)\n");
                 return 0;
+            }
+            else if (args[i] == "--drillcheck" && i + 1 < args.Length)
+            {
+                // drill lines: 8th-grid rhythm, how many notes carry a slide note, the MIDI's slide notes, and that
+                // the 808 really ends up at the slide note's pitch (an octave slide must double the frequency)
+                string path = args[++i];
+                int dg = Array.FindIndex(Gen.Genres, x => x.Name == "Drill");
+                var rows = new List<string>();
+                int notes = 0, slides = 0, offGrid = 0, octave = 0, midiSlides = 0;
+                for (uint seed = 1; seed <= 200; ++seed)
+                {
+                    var l = Gen.Stock(new Key { Pc = 5, Minor = true }, 4, dg, 142);
+                    var ln = Gen.Write(l, 40 + seed % 50, 50, 30, seed * 7919, dg);
+                    for (int t = 0; t < ln.Ticks; ++t)
+                    {
+                        if (ln.Notes[t] == 0) continue;
+                        ++notes; if (t % 6 != 0) ++offGrid;
+                        if (ln.Swoop[t] != 0) { ++slides; if (ln.Swoop[t] == 12) ++octave; }
+                    }
+                    var mid = Gen.Midi(ln, 142);
+                    int on = 0; for (int k = 0; k + 2 < mid.Length; ++k) if (mid[k] == 0x90) ++on;
+                    midiSlides += on - ln.Notes.Count(n => n > 0);
+                }
+                rows.Add($"drill lines 200, notes {notes}, with a slide note {slides} ({100.0 * slides / Math.Max(1, notes):0.0}%), octave {100.0 * octave / Math.Max(1, slides):0}%, off the 16th grid {offGrid}");
+                rows.Add($"MIDI slide notes {midiSlides} (expected {slides})");
+                // the sound: one long C1 with and without an octave slide note
+                double Hz(bool swoop)
+                {
+                    var e = new Engine { Slide = 0, Tail = 100 };
+                    var ln = new Line(Gen.TPB); ln.Notes[0] = 36; ln.Flags[0] = 2; ln.Holds[0] = 90; if (swoop) ln.Swoop[0] = 12;
+                    e.SetLine(ln, 140, 1, null);
+                    var b = e.Bounce(); int a0 = (int)(0.12 * Engine.SampleRate), a1 = (int)(0.22 * Engine.SampleRate), zc = 0;
+                    for (int k = a0 + 1; k < a1; ++k) if ((b[2 * (k - 1)] < 0) != (b[2 * k] < 0)) ++zc;
+                    return zc / 2.0 / (0.10);
+                }
+                double h0 = Hz(false), h1 = Hz(true);
+                rows.Add($"808 pitch without slide note {h0:0.0} Hz, with an octave slide note {h1:0.0} Hz, ratio {h1 / Math.Max(1, h0):0.00}");
+                bool pass = notes > 0 && offGrid == 0 && slides > notes * .2 && slides < notes * .6 && midiSlides == slides && Math.Abs(h1 / Math.Max(1, h0) - 2) < .12;
+                rows.Add(pass ? "PASS" : "FAIL");
+                File.WriteAllLines(path, rows);
+                return pass ? 0 : 1;
             }
             else if (args[i] == "--gencheck" && i + 1 < args.Length)
             {

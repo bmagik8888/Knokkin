@@ -37,7 +37,7 @@ public sealed class Engine
 
     Line line; double bpm = 140; float[] loopAudio; int bars = 4;
     double pos;   // samples since the start of the loop
-    struct Ev { public double At; public int Note, Hold; public bool Slide, Chord; public float Vel, Pan, Fine; }
+    struct Ev { public double At; public int Note, Hold, Swoop; public bool Slide, Chord; public float Vel, Pan, Fine; }
     Ev[] events = Array.Empty<Ev>(); int nextEv; double builtSwing = -1;
     public double PlayTick => line == null ? 0 : pos / SamplesPerTick % line.Ticks;
     double SamplesPerTick => SampleRate * 60.0 / bpm / 24;
@@ -92,7 +92,7 @@ public sealed class Engine
             {
                 double at = n.Start * spt + (n.Start % 12 == 6 ? Swing / 100 * 3 * spt : 0);
                 list.Add(new Ev { At = at, Note = n.Pitch, Slide = n.Slide, Hold = Math.Max(1, (int)(n.Len * spt)), Vel = Math.Clamp(n.Vel, 1, 127) / 100f,
-                    Pan = n.Pan / 100f, Fine = n.Fine, Chord = Math.Abs(at - prevAt) < 0.5 });
+                    Pan = n.Pan / 100f, Fine = n.Fine, Chord = Math.Abs(at - prevAt) < 0.5, Swoop = n.Swoop });
                 prevAt = at;
             }
         }
@@ -102,7 +102,7 @@ public sealed class Engine
                 if (line.Notes[t] == 0) continue;
                 double at = t * spt + (t % 12 == 6 ? Swing / 100 * 3 * spt : 0);
                 int hold = (line.Flags[t] & 2) != 0 ? (int)(line.Holds[t] * spt) : int.MaxValue;
-                list.Add(new Ev { At = at, Note = line.Notes[t], Slide = (line.Flags[t] & 1) != 0, Hold = hold, Vel = (line.Vel?[t] ?? 100) / 100f });
+                list.Add(new Ev { At = at, Note = line.Notes[t], Slide = (line.Flags[t] & 1) != 0, Hold = hold, Vel = (line.Vel?[t] ?? 100) / 100f, Swoop = line.Swoop?[t] ?? 0 });
             }
         events = list.ToArray(); builtSwing = Swing;
         nextEv = 0; double p = line == null ? 0 : pos % (line.Ticks * spt);
@@ -141,6 +141,17 @@ public sealed class Engine
             fenv = 1; subAt = 1;
         }
         v1.On = true; v1.Holding = true; v1.Hold = holdSamples; v1.Pan = pan;
+    }
+
+    /// <summary>An FL Studio slide note: the sounding 808 glides toward this pitch, reaching it after `seconds`, and
+    /// stays there until the note ends.</summary>
+    void SlideTo(int note, double fine, double seconds)
+    {
+        if (!v1.On) return;
+        var snd = Sounds[Math.Min(v1.Sound, Sounds.Length - 1)];
+        v1.Target = note + fine / 100 - snd.Root;
+        v1.Glide = 1 - Math.Exp(-1 / (Math.Max(0.004, seconds / 3) * SampleRate));
+        lastNote = note;
     }
 
     static void Copy(Voice a, Voice b)
@@ -254,7 +265,13 @@ public sealed class Engine
                     while (nextEv < events.Length && events[nextEv].At <= p)
                     {
                         var e = events[nextEv++];
-                        if (e.Chord) TriggerChord(e.Note, e.Hold, e.Vel, e.Pan, e.Fine); else Trigger(e.Note, e.Slide, e.Hold, e.Vel, e.Pan, e.Fine);
+                        if (e.Chord) TriggerChord(e.Note, e.Hold, e.Vel, e.Pan, e.Fine);
+                        else
+                        {
+                            Trigger(e.Note, e.Slide, e.Hold, e.Vel, e.Pan, e.Fine);
+                            // the slide note: glide to its pitch over 1/12 of a beat and stay there
+                            if (e.Swoop != 0 && e.Note + e.Swoop is >= 0 and <= 127) SlideTo(e.Note + e.Swoop, e.Fine, Line.SwoopBeats * 60 / bpm);
+                        }
                     }
                     if (LoopAudioOn && loopAudio != null && audioLen > 0)
                     {
