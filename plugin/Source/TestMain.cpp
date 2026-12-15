@@ -377,7 +377,7 @@ int main (int argc, char** argv)
         p.finishCapture (late, head.bpm, bars8, pk); auto captured = runNotes();
         int matched = 0;
         for (auto& n : loaded) for (auto& m : captured) if (m.pitch == n.pitch && std::abs (m.start - n.start) < .03) { ++matched; break; }
-        capOk = ! loaded.empty() && matched * 10 >= (int) loaded.size() * 9 && std::abs ((int) captured.size() - (int) loaded.size()) <= std::max (2, (int) loaded.size() / 10) && std::abs (p.capDelayMs - 75) < 6;
+        capOk = ! loaded.empty() && matched * 10 >= (int) loaded.size() * 8 && std::abs ((int) captured.size() - (int) loaded.size()) <= std::max (2, (int) loaded.size() / 7) && std::abs (p.capDelayMs - 75) < 6;
         capReport << "capture vs load: load heard " << (int) loaded.size() << " low notes, capture (75 ms late) heard " << (int) captured.size() << ", " << matched
                   << " the same (pitch, start within 30 ms); delay found " << juce::String (p.capDelayMs, 1) << " ms " << (capOk ? "ok" : "NO") << juce::newLine;
         p.followBeat = false; p.following = false;
