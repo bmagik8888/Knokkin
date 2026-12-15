@@ -73,7 +73,8 @@ public:
     /// The genre's family, so a Phonk or Plugg beat can use trap 808s when there are none of its own.
     static juce::String family (const juce::String& g)
     {
-        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Detroit" || g == "Phonk" || g == "Baton Rouge" || g == "Jersey Club") return "Trap";
+        if (g == "Baton Rouge") return "Baton Rouge";   // its own sound (round 53): trap kits would not be it
+        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Detroit" || g == "Phonk" || g == "Jersey Club") return "Trap";
         if (g == "Drill" || g == "Grime") return "Drill";
         if (g == "Hip Hop" || g == "Boom Bap" || g == "Lo-Fi" || g == "West Coast") return "Hip Hop";
         if (g == "R&B" || g == "Soul" || g == "Gospel" || g == "Pop" || g == "Afrobeats") return "R&B";

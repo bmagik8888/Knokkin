@@ -705,9 +705,11 @@ public static class Gen
         if (C.Hits.Length < 2) C = Pick(4, false, 0, t => t.Hits.Length >= 2, new[] { 3 });
         // Drill: its own 8th-note rhythms (from the person's Jay Cactus and drill 808 MIDI, as the plugin writes
         // them): a long note on the one, the movement late in the bar, the odd 16th push; DENSITY picks how busy
-        bool drill = gr.Name == "Drill";
-        if (drill)
+        bool drill = gr.Name == "Drill", baton = gr.Name == "Baton Rouge";
+        var stylePats = drill ? DrillPats : baton ? BatonPats : null;
+        if (stylePats != null)
         {
+            var DrillPats = stylePats;   // the genre's own one-bar rhythms (drill, or Baton Rouge's bounce)
             int np = DrillPats.Length;
             int bi = Math.Clamp((int)Math.Round(Math.Clamp(stops / 100 * gr.Density, 0, 1) * (np - 1)), 0, np - 1);
             Template At(int i) => new(1, 1, DrillPats[Math.Clamp(i, 0, np - 1)].ToArray());
@@ -727,7 +729,7 @@ public static class Gen
                 h.Sort(); t.Hits = h.ToArray();
             }
             Vary(B, false); Vary(C, false); Vary(Dd, true);
-            slideP = Math.Clamp(slideP * 1.4, 0, .98);
+            slideP = Math.Clamp(slideP * (baton ? 1.9 : 1.4), 0, .98);
         }
         var order = new[] { A, B, A, C, A, B, A, Dd };
 
@@ -809,6 +811,17 @@ public static class Gen
             var cc = a.Chords[ch];
             if (t - lastAt <= 4) note = last;
             else if (ch != lastChord) { note = root; lastChord = ch; }
+            else if (baton)
+            {
+                // Baton Rouge (round 53, as the plug-in): walk the minor scale under the chord - the root (or its octave)
+                // on the beat, a step down, the fifth below or the third off it; lead into the next chord from a step above
+                int nextT = t + 1; while (nextT < ticks && !hit[nextT]) ++nextT;
+                bool beforeChange = nextT < ticks && chordOf[nextT] != ch;
+                double u = r.Next(); bool onBeatT = t % BEAT == 0;
+                if (beforeChange && u < .55) note = Fold(RootNote(a.Chords[chordOf[nextT]].Pc) + 2);
+                else if (onBeatT) note = u < .7 ? root : Fold(root + 12);
+                else note = u < .35 ? Fold(root - 2) : u < .6 ? Fold(root - 5) : u < .78 ? Fold(root + (cc.Minor ? 3 : 4)) : u < .9 ? root : Fold(root + 12);
+            }
             else if (flavour == 1)
             {
                 double u = r.Next(); bool offBeat = t % BEAT != 0;
@@ -840,6 +853,23 @@ public static class Gen
             { line.Notes[t - 12] = (byte)RootNote(a.Chords[chordOf[prevAt]].Pc); line.Flags[t] |= 1; }
             else if (!change && t - prevAt <= 24 && t - prevAt > 4 && line.Notes[prevAt] != line.Notes[t] && r.Next() < slideP * (flavour == 1 ? .55 : .3)) line.Flags[t] |= 1;
             prevAt = t;
+        }
+        // Baton Rouge: long 808s that glide into the next note when it moves, and an octave dip at the end of every
+        // second bar that slides in
+        if (baton)
+        {
+            double glideP = Math.Min(.95, .45 + .5 * slide / 100); int prv = -1;
+            for (int t = 0; t < ticks; ++t)
+            {
+                if (line.Notes[t] == 0) continue;
+                if (prv >= 0 && t - prv <= 24 && line.Notes[t] != line.Notes[prv] && r.Next() < glideP) line.Flags[t] |= 1;
+                prv = t;
+            }
+            for (int b = 1; b < bars; b += 2)
+            {
+                int lastT = -1; for (int t = b * TPB; t < (b + 1) * TPB && t < ticks; ++t) if (line.Notes[t] != 0) lastT = t;
+                if (lastT > b * TPB + 48 && r.Next() < .6 && line.Notes[lastT] - 12 >= LOW) { line.Notes[lastT] -= 12; line.Flags[lastT] |= 1; }
+            }
         }
         // 5. drill slide notes (FL Studio's): the 808 keeps hitting the chord's root and each hit glides to a slide note,
         // and the slide notes make the melody, as in the person's Jay Cactus files. Each run of close hits gets one shape:
@@ -915,6 +945,12 @@ public static class Gen
     {
         new[] { 0 }, new[] { 0, 72 }, new[] { 0, 60, 84 }, new[] { 0, 48, 72, 84 }, new[] { 0, 36, 60, 72, 84 }, new[] { 0, 48, 60, 72, 84 },
         new[] { 0, 36, 48, 60, 72, 84 }, new[] { 0, 36, 48, 60, 66, 72, 84 }, new[] { 0, 24, 48, 60, 72, 84, 90 }, new[] { 0, 12, 36, 48, 60, 72, 84 },
+    };
+    /// <summary>Baton Rouge's one-bar rhythms (the NBA YoungBoy / Fredo Bang bounce): dotted-8th pushes and 16th doubles.</summary>
+    public static readonly int[][] BatonPats =
+    {
+        new[] { 0, 36 }, new[] { 0, 30, 48 }, new[] { 0, 18, 36, 66 }, new[] { 0, 30, 36, 66, 84 }, new[] { 0, 18, 42, 60, 78 },
+        new[] { 0, 18, 30, 48, 66, 84 }, new[] { 0, 12, 36, 54, 72, 90 }, new[] { 0, 18, 36, 48, 66, 78, 90 },
     };
     /// <summary>Slide-note intervals in semitones and how often each comes up in the person's drill MIDI.</summary>
     public static readonly int[] SwoopIntervals = { 12, 7, 3, 8, 19, 24, 15, 14, 5, 10 };

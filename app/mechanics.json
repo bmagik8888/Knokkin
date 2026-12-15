@@ -1561,6 +1561,42 @@
    "group": "front",
    "value": true,
    "source": "plugin patLock"
+  },
+  {
+   "name": "kit patterns read",
+   "group": "kits",
+   "value": 1149,
+   "source": "KnokkinTest --kits, 2026-12-15"
+  },
+  {
+   "name": "baton rouge glide base",
+   "group": "baton rouge",
+   "value": 0.45,
+   "estimated": true
+  },
+  {
+   "name": "baton rouge glide per SLIDE",
+   "group": "baton rouge",
+   "value": 0.5,
+   "estimated": true
+  },
+  {
+   "name": "baton rouge slide multiplier",
+   "group": "baton rouge",
+   "value": 1.9,
+   "estimated": true
+  },
+  {
+   "name": "baton rouge octave dip chance",
+   "group": "baton rouge",
+   "value": 0.6,
+   "estimated": true
+  },
+  {
+   "name": "baton rouge lead-in from a step above",
+   "group": "baton rouge",
+   "value": 0.55,
+   "estimated": true
   }
  ]
 }

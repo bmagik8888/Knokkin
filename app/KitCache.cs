@@ -48,7 +48,8 @@ public static class KitCache
     /// <summary>The genre's family, so a Phonk or Plugg beat can use trap 808s when there are none of its own.</summary>
     public static string Family(string g) => g switch
     {
-        "Trap" or "Rage" or "Plugg" or "Detroit" or "Phonk" or "Baton Rouge" or "Jersey Club" => "Trap",
+        "Baton Rouge" => "Baton Rouge",   // its own sound (round 53), as the plug-in
+        "Trap" or "Rage" or "Plugg" or "Detroit" or "Phonk" or "Jersey Club" => "Trap",
         "Drill" or "Grime" => "Drill",
         "Hip Hop" or "Boom Bap" or "Lo-Fi" or "West Coast" => "Hip Hop",
         "R&B" or "Soul" or "Gospel" or "Pop" or "Afrobeats" => "R&B",

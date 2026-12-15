@@ -418,7 +418,7 @@ int main (int argc, char** argv)
                     for (int j = 0; j < seq.getNumEvents(); ++j)
                     {
                         auto* f = seq.getEventPointer (j);
-                        if (j != i && f->message.isNoteOn() && f->message.getTimeStamp() == e->message.getTimeStamp() && f->message.getNoteNumber() < e->message.getNoteNumber() && len <= 12) { ++midiPairs; break; }
+                        if (j != i && f->message.isNoteOn() && f->message.getTimeStamp() == e->message.getTimeStamp() && f->message.getNoteNumber() != e->message.getNoteNumber() && len <= 12   /* slide notes go up or down */) { ++midiPairs; break; }
                     }
                 }
             }
@@ -522,6 +522,35 @@ int main (int argc, char** argv)
             << "complex trap rhythm from: " << (kitName.isEmpty() ? juce::String ("(no kits)") : kitName) << " " << (r51ok ? "ok" : "NO") << juce::newLine;
         p.setParam ("slide", 0);
     }
+    // round 53: Baton Rouge (the NBA YoungBoy / Fredo Bang sound): the 808 walks off the root, glides, and bounces on
+    // dotted 8ths; its own style, not the trap kits
+    juce::String batonReport; bool batonOk = false;
+    {
+        int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == "Baton Rouge") gi = i;
+        int notesN = 0, offRoot = 0, glides = 0, dotted = 0, octDips = 0;
+        p.followBeat = false; p.following = false; p.setParam ("slide", 40);
+        for (int k = 0; k < 10; ++k)
+        {
+            p.patMode = k % 2; p.pickGenre (gi, ""); p.knokk (true);
+            auto l = p.currentLine(); int key = p.key() % 12, prev = -1;
+            auto lp = knokk::stock (key, p.key() < 12, std::max (1, l->ticks / knokk::TPB), gi, 150);
+            for (int t = 0; t < l->ticks; ++t)
+            {
+                if (! l->notes[(size_t) t]) continue;
+                ++notesN;
+                int chordPc = lp.chords[(size_t) std::min ((int) lp.chords.size() - 1, t / knokk::BEAT)].pc;
+                if (l->notes[(size_t) t] % 12 != chordPc) ++offRoot;
+                if (l->flags[(size_t) t] & 1) ++glides;
+                int pos = t % knokk::TPB; if (pos == 18 || pos == 30 || pos == 66 || pos == 78) ++dotted;
+                if (prev >= 0 && l->notes[(size_t) prev] - l->notes[(size_t) t] == 12) ++octDips;
+                prev = t;
+            }
+        }
+        batonOk = notesN > 0 && offRoot * 5 >= notesN && glides * 5 >= notesN && dotted > 0;
+        batonReport << "baton rouge: " << notesN << " notes, " << offRoot << " off the chord root, " << glides << " glide in, " << dotted << " on dotted-8th pushes, "
+                    << octDips << " octave dips " << (batonOk ? "ok" : "NO") << juce::newLine;
+        p.setParam ("slide", 0);
+    }
     // the DAW leads: its PLAY plays the line, its STOP stops KNOKKIN (its own PLAY too)
     juce::String dawReport; bool dawOk = false;
     {
@@ -599,12 +628,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << capReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << capReport << batonReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk && batonOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

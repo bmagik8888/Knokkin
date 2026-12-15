@@ -11,8 +11,13 @@ namespace Subline;
 /// </summary>
 public sealed partial class MainForm
 {
-    enum RollTool { Draw, Paint, Select, Slice, Erase, Mute }
-    enum RDrag { None, Move, Resize, Paint, Rubber, Slice, Erase, Mute, Lane, Scroll }
+    enum RollTool { Draw, Paint, Select, Slice, Erase, Mute, Zoom, Play }   // FL: P B E C D T Z Y
+    enum RDrag { None, Move, Resize, Paint, Rubber, Slice, Erase, Mute, Lane, Scroll, ZoomBox, Scrub }
+    // FL's note properties box (double-click a note), as the plug-in: velocity, pan, fine, slide note, porta, mute, start, length
+    PNote propsNote; List<PNote> propsBefore;
+    RectangleF PropsBox => propsNote == null ? RectangleF.Empty : new RectangleF(Math.Min(Grid.Right - 222, Math.Max(Grid.X, Tx(propsNote.Start) + 12)), Grid.Y + 6, 222, 150);
+    static readonly string[] PropRows = { "VELOCITY", "PAN", "FINE", "SLIDE NOTE", "PORTA (SLIDE IN)", "MUTE", "START", "LENGTH" };
+    int lastScrubStart = -1;
 
     static readonly (string Name, int Ticks)[] Snaps = { ("NONE", 1), ("1/32", 3), ("1/16 T", 4), ("1/16", 6), ("1/8 T", 8), ("1/8", 12), ("1/4", 24), ("1/2", 48), ("BAR", 96) };
     static readonly (string Name, int[] Iv)[] Stamps =
@@ -296,6 +301,12 @@ public sealed partial class MainForm
         DrawLane(g);
         DrawRollScroll(g);
         DrawRollFooter(g);
+        if (rdrag == RDrag.ZoomBox)
+        {
+            var zr = RectangleF.FromLTRB(Math.Min(rDown.X, mouse.X), Math.Min(rDown.Y, mouse.Y), Math.Max(rDown.X, mouse.X), Math.Max(rDown.Y, mouse.Y));
+            using var zb = new SolidBrush(A(Accent, .12)); g.FillRectangle(zb, zr); using var zp = new Pen(A(Accent, .9)); g.DrawRectangle(zp, zr.X, zr.Y, zr.Width, zr.Height);
+        }
+        DrawPropsBox(g);
         if (scaleOpen) DrawScalePicker(g);
     }
 
@@ -475,8 +486,91 @@ public sealed partial class MainForm
         Spaced(g, info, f, Soft(.85), 734, 441.5f, .03f, -1);
     }
 
+    void DrawPropsBox(Graphics g)
+    {
+        if (propsNote == null) return;
+        if (!Notes.Contains(propsNote)) { propsNote = null; return; }
+        var B = PropsBox; var n = propsNote;
+        using (var sh = Round(new RectangleF(B.X + 2, B.Y + 3, B.Width, B.Height), 6)) { using var sb = new SolidBrush(A(Color.Black, .5)); g.FillPath(sb, sh); }
+        using (var p = Round(B, 6)) { using var bb = new SolidBrush(Mix(Ink, Color.Black, .2)); g.FillPath(bb, p); using var pen = new Pen(A(Accent, .9), 1.2f); g.DrawPath(pen, p); }
+        int nsel = n.Sel ? Notes.Count(x => x.Sel) : 1;
+        using (var f = F(6.8f, true)) Spaced(g, "NOTE PROPERTIES · " + (nsel > 1 ? $"{nsel} NOTES" : Gen.NoteName(n.Pitch, loop.Key)), f, Accent, B.X + 10, B.Y + 6, .1f, 1);
+        string[] vals = { $"{n.Vel}", n.Pan == 0 ? "CENTRE" : n.Pan < 0 ? $"{-n.Pan} L" : $"{n.Pan} R", $"{n.Fine:+0;-0;0}¢", n.Swoop == 0 ? "OFF" : $"{n.Swoop:+0;-0}",
+                          n.Slide ? "ON" : "OFF", n.Mute ? "ON" : "OFF", $"{n.Start / Gen.TPB + 1}:{n.Start % Gen.TPB / 6 + 1}:{n.Start % 6}", $"{n.Len} TICKS" };
+        for (int r = 0; r < PropRows.Length; ++r)
+        {
+            float y = B.Y + 20 + r * 14f;
+            using (var f = F(6, true)) Spaced(g, PropRows[r], f, Soft(.75), B.X + 10, y + 2, .06f, 1);
+            using (var f = F(6.6f, true)) Spaced(g, vals[r], f, TextC, B.X + 130, y + 1.5f, .04f);
+            for (int k = 0; k < 2; ++k)
+            {
+                var b = new RectangleF(B.X + 160 + k * 26, y, 22, 11.5f); bool hv = b.Contains(mouse);
+                using (var bp = Round(b, 3)) { using var fb = new SolidBrush(A(hv ? Accent : Color.White, hv ? .35 : .08)); g.FillPath(fb, bp); using var pp = new Pen(A(Accent, .6), .7f); g.DrawPath(pp, bp); }
+                using var f = F(7.5f, true); Spaced(g, k == 0 ? "−" : "+", f, TextC, b.X + b.Width / 2, b.Y + 1, 0);
+            }
+        }
+        for (int k = 0; k < 2; ++k)
+        {
+            var b = new RectangleF(B.X + 10 + k * 104, B.Bottom - 18, 96, 13); bool hv = b.Contains(mouse);
+            using (var bp = Round(b, 4)) { using var fb = new SolidBrush(A(k == 0 ? Accent : Color.White, hv ? .55 : .2)); g.FillPath(fb, bp); }
+            using var f = F(6.4f, true); Spaced(g, k == 0 ? "ACCEPT" : "RESET", f, TextC, b.X + b.Width / 2, b.Y + 3, .1f);
+        }
+    }
+
+    /// <summary>One field of the note properties box (-1 / +1); the whole selection takes it when the note is in it.</summary>
+    void PropsChange(int field, int dir)
+    {
+        var tg = propsNote.Sel ? Notes.Where(x => x.Sel).ToList() : new List<PNote> { propsNote };
+        int s = Math.Max(1, Snaps[snapIndex].Ticks);
+        int[] swoops = { -12, 0, 3, 5, 7, 12, 19, 24 };
+        Snapshot();
+        foreach (var n in tg)
+            switch (field)
+            {
+                case 0: n.Vel = Math.Clamp(n.Vel + dir * 5, 1, 127); break;
+                case 1: n.Pan = Math.Clamp(n.Pan + dir * 10, -100, 100); break;
+                case 2: n.Fine = Math.Clamp(n.Fine + dir * 5, -100, 100); break;
+                case 3: { int k = Math.Max(0, Array.IndexOf(swoops, n.Swoop)); if (Array.IndexOf(swoops, n.Swoop) < 0) k = 1; n.Swoop = swoops[Math.Clamp(k + dir, 0, swoops.Length - 1)]; break; }
+                case 4: n.Slide = !n.Slide; break;
+                case 5: n.Mute = !n.Mute; break;
+                case 6: n.Start = Math.Clamp(n.Start + dir * s, 0, line.Ticks - 1); break;
+                default: n.Len = Math.Clamp(n.Len + dir * s, 1, line.Ticks - n.Start); break;
+            }
+        Commit("Note properties");
+        if (field == 0 || field == 3) Audition(propsNote.Pitch + (field == 3 ? propsNote.Swoop : 0));
+    }
+
+    /// <summary>The note properties box takes the click when it is open (true: handled).</summary>
+    bool PropsMouseDown(MouseEventArgs e, PNote hit)
+    {
+        if (propsNote != null)
+        {
+            var B = PropsBox;
+            if (B.Contains(mouse))
+            {
+                for (int r = 0; r < PropRows.Length; ++r)
+                    for (int k = 0; k < 2; ++k)
+                        if (new RectangleF(B.X + 160 + k * 26, B.Y + 20 + r * 14f, 22, 11.5f).Contains(mouse)) { PropsChange(r, k == 0 ? -1 : 1); return true; }
+                if (new RectangleF(B.X + 10, B.Bottom - 18, 96, 13).Contains(mouse)) { propsNote = null; status = "Note properties set"; Invalidate(); return true; }
+                if (new RectangleF(B.X + 114, B.Bottom - 18, 96, 13).Contains(mouse)) { Snapshot(); Notes.Clear(); Notes.AddRange(propsBefore.Select(n => n.Copy())); propsNote = null; Commit("Note properties put back"); return true; }
+                return true;
+            }
+            propsNote = null; Invalidate();
+        }
+        if (e.Clicks == 2 && hit != null && e.Button == MouseButtons.Left)
+        {
+            // FL: double-click a note opens its properties
+            if (!hit.Sel) { foreach (var n in Notes) n.Sel = false; hit.Sel = true; }
+            propsNote = hit; propsBefore = Notes.Select(n => n.Copy()).ToList();
+            status = "Note properties: click − and + (ACCEPT closes, RESET puts it back)"; Invalidate(); return true;
+        }
+        return false;
+    }
+
     string ToolHint() => tool switch
     {
+        RollTool.Zoom => "DRAG A BOX TO ZOOM IN · RIGHT-CLICK ZOOMS OUT · PGUP / PGDN",
+        RollTool.Play => "CLICK OR DRAG OVER NOTES TO HEAR THEM",
         RollTool.Draw => "CLICK DRAWS · EDGE RESIZES · RIGHT-CLICK DELETES",
         RollTool.Paint => "DRAG TO PAINT · RIGHT-DRAG DELETES",
         RollTool.Select => "DRAG A BOX · CTRL ADDS",
@@ -490,11 +584,11 @@ public sealed partial class MainForm
         float x = 24;
         using var f = F(7.2f, true);
         float Wd(string s, float pad = 14) => g.MeasureString(s, f, 1000, StringFormat.GenericTypographic).Width + s.Length * .5f + pad;
-        foreach (var (t, label) in new[] { (RollTool.Draw, "DRAW"), (RollTool.Paint, "PAINT"), (RollTool.Select, "SELECT"), (RollTool.Slice, "SLICE"), (RollTool.Erase, "ERASE"), (RollTool.Mute, "MUTE") })
+        foreach (var (t, label) in new[] { (RollTool.Draw, "DRAW"), (RollTool.Paint, "PAINT"), (RollTool.Select, "SELECT"), (RollTool.Slice, "SLICE"), (RollTool.Erase, "ERASE"), (RollTool.Mute, "MUTE"), (RollTool.Zoom, "ZOOM"), (RollTool.Play, "PLAY") })
         {
-            float w = Wd(label); Chip(g, "pr:tool:" + t, new RectangleF(x, 66, w, 20), label, tool == t, font: 7.2f); x += w + 3;
+            float w = Wd(label, 8); Chip(g, "pr:tool:" + t, new RectangleF(x, 66, w, 20), label, tool == t, font: 6.6f); x += w + 2.5f;
         }
-        x += 8;
+        x += 5;
         string sn = "SNAP · " + Snaps[snapIndex].Name; float sw = Wd(sn);
         Chip(g, "pr:snap", new RectangleF(x, 66, sw, 20), sn, false, font: 7.2f); x += sw + 3;
         string sp = "STAMP · " + Stamps[stampIndex].Name; float spw = Wd(sp);
@@ -742,9 +836,23 @@ public sealed partial class MainForm
             }
             rdrag = RDrag.Lane; Capture = true; RollMouseMove(); return;
         }
-        if (!Grid.Contains(m)) return;
+        if (!Grid.Contains(m)) { if (propsNote != null) { propsNote = null; Invalidate(); } return; }
         downTick = TickAt(m.X); downPitch = PitchAt(m.Y);
         var hit = NoteAt(m, out bool edge);
+        if (PropsMouseDown(e, hit)) return;
+        if (tool == RollTool.Zoom)
+        {
+            if (e.Button == MouseButtons.Right) { viewTicks = line.Ticks; scrollT = 0; FocusPitches(); ClampView(); Invalidate(); return; }
+            rdrag = RDrag.ZoomBox; Capture = true; return;
+        }
+        if (tool == RollTool.Play) { rdrag = RDrag.Scrub; lastScrubStart = -1; Capture = true; RollMouseMove(); return; }
+        if (ctrl && hit == null && tool != RollTool.Select && e.Button == MouseButtons.Left)
+        {
+            // FL: Ctrl+drag makes a selection (Ctrl+Shift adds); Ctrl+click on empty space deselects
+            rubberBase = shift ? Notes.Where(n => n.Sel).ToHashSet() : new HashSet<PNote>();
+            if (!shift) foreach (var n in Notes) n.Sel = false;
+            rdrag = RDrag.Rubber; Capture = true; return;
+        }
 
         if (e.Button == MouseButtons.Right) { rdrag = RDrag.Erase; Capture = true; RollMouseMove(); return; }
         switch (tool)
@@ -900,6 +1008,14 @@ public sealed partial class MainForm
                 if (hit != null && hit.Mute != muteTo) { Touch(); hit.Mute = muteTo; line.SyncFromPoly(); PushEngine(); }
                 break;
             }
+            case RDrag.Scrub:
+            {
+                // the play tool: the note under the mouse sounds (FL's playback / scrub)
+                double t = TickAt(m.X);
+                var under = Notes.Where(n => t >= n.Start && t < n.End).OrderBy(n => n.Pitch).FirstOrDefault();
+                if (under != null && under.Start != lastScrubStart) { lastScrubStart = under.Start; lastAuditioned = -1; Audition(under.Pitch + under.Swoop); status = "Playing " + Gen.NoteName(under.Pitch, loop.Key); }
+                break;
+            }
         }
         Invalidate();
     }
@@ -918,6 +1034,14 @@ public sealed partial class MainForm
                 status = $"Sliced {cut.Count} note{(cut.Count > 1 ? "s" : "")}";
             }
         }
+        if (rdrag == RDrag.ZoomBox)
+        {
+            float x0 = Math.Min(rDown.X, mouse.X), x1 = Math.Max(rDown.X, mouse.X);
+            if (x1 - x0 < 4) Zoom(1.6, rDown.X);
+            else { double a = TickAt(x0), b = TickAt(x1); viewTicks = Math.Max(24, b - a); scrollT = a; if (Math.Abs(mouse.Y - rDown.Y) > 8) topPitch = PitchAt(Math.Min(rDown.Y, mouse.Y)) + 1; ClampView(); }
+        }
+        else if (rdrag == RDrag.Rubber && Math.Abs(mouse.X - rDown.X) < 3 && Math.Abs(mouse.Y - rDown.Y) < 3 && (ModifierKeys & Keys.Control) != 0 && rubberBase.Count == 0)
+        { foreach (var n in Notes) n.Sel = false; status = "Nothing selected"; }   // FL: Ctrl+click on empty space deselects
         var was = rdrag;
         rdrag = RDrag.None; Capture = false; dragOrig.Clear();
         if (dragChanged || was == RDrag.Slice) Commit();
@@ -972,6 +1096,11 @@ public sealed partial class MainForm
             case Keys.S when e.Alt: RollOp("strum"); return true;
             case Keys.E when e.Alt: RollOp("newline"); return true;                 // FL's riff machine: a new KNOKK
             case Keys.W when !ctrl: RollOp("swoop"); return true;
+            case Keys.Z when !ctrl: tool = RollTool.Zoom; status = "ZOOM: " + ToolHint(); return true;   // FL: Z zoom tool
+            case Keys.Y when !ctrl: tool = RollTool.Play; status = "PLAY: " + ToolHint(); return true;   // FL: Y playback tool
+            case Keys.N when !ctrl: tool = RollTool.Paint; status = "PAINT (drum mode): " + ToolHint(); return true;
+            case Keys.Escape when propsNote != null: propsNote = null; return true;
+            case Keys.Enter when propsNote != null: propsNote = null; return true;
             case Keys.O when !ctrl:                                                   // FL: O, portamento (slides in)
                 if (sel.Count == 0) return true;
                 Snapshot(); bool po = sel.Any(n => !n.Slide); foreach (var n in sel) n.Slide = po; Commit(po ? "Porta on: glides in from the note before" : "Porta off"); return true;

@@ -1252,7 +1252,7 @@ int KnokkinProcessor::soundForGenre (int g) const
         { "Rock & Metal", "BASS", { "Distorted Saw", "Square Knock" } }, { "Country", "BASS", { "Velvet Finger", "Fretless", "Pulse Pluck" } },
         { "Synthwave", "BASS", { "Analog Saw", "Fat Pulse", "Ladder Saw" } }, { "Rage", "808", { "Magma Core", "Furnace", "Avalanche", "Sinkhole" } },
         { "Plugg", "808", { "Long Haul", "Marble", "Onyx", "Quartz" } }, { "Detroit", "808", { "Flint", "Gravel", "Concrete", "Iron Horn" } },
-        { "Boom Bap", "BASS", { "Round Body", "Deep Sine", "Dub Sub" } }, { "Baton Rouge", "DONK", { "Donk Classic", "Donk Knocker", "Donk Bounce", "Donk Pumper" } },
+        { "Boom Bap", "BASS", { "Round Body", "Deep Sine", "Dub Sub" } }, { "Baton Rouge", "808", { "Avalanche", "Fault Line", "Magma Core", "Iron Horn", "Furnace" } },   // long, distorted 808s that glide (round 53)
     };
     const auto& b = bank();
     std::string name = kGenres[std::clamp (g, 0, kNumGenres - 1)].name;
