@@ -253,20 +253,25 @@ inline std::vector<Sound> buildBank()
 /// Echo, Space, Verb. Mono in, stereo out, at any sample rate.
 struct FxRack
 {
-    static constexpr int kSlots = 9;
-    static const char* const* names() { static const char* n[kSlots] = { "MANGLE", "DESTROY", "BITCRUSH", "PHASE", "CHORUS", "FLANGE", "ECHO", "SPACE", "VERB" }; return n; }
+    // round 54: the QUAKE stage after the nine (Cymatics QUAKE's documented controls, our own designs): SHAPE (tone),
+    // HEAT / METAL / PUSH (its three colour-and-distortion modes), NOISE (analog noise) and WIDTH
+    static constexpr int kSlots = 15, kQuake = 9;
+    static const char* const* names() { static const char* n[kSlots] = { "MANGLE", "DESTROY", "BITCRUSH", "PHASE", "CHORUS", "FLANGE", "ECHO", "SPACE", "VERB",
+                                                                          "SHAPE", "HEAT", "METAL", "PUSH", "NOISE", "WIDTH" }; return n; }
     static const std::vector<std::vector<std::pair<const char*, double>>>& paramDefs()
     {
         static const std::vector<std::vector<std::pair<const char*, double>>> d = {
             { { "AMOUNT", .35 }, { "OUTPUT", .7 } }, { { "FOLD", .3 }, { "MIX", .5 } }, { { "BITS", .4 }, { "RATE", .3 }, { "MIX", .6 } },
             { { "RATE", .25 }, { "DEPTH", .6 }, { "MIX", .5 } }, { { "RATE", .3 }, { "MIX", .4 } }, { { "RATE", .2 }, { "FDBK", .5 }, { "MIX", .4 } },
-            { { "TIME", .5 }, { "FDBK", .35 }, { "MIX", .25 } }, { { "WIDTH", .5 }, { "MIX", .5 } }, { { "SIZE", .5 }, { "COLOR", .5 }, { "MIX", .2 } } };
+            { { "TIME", .5 }, { "FDBK", .35 }, { "MIX", .25 } }, { { "WIDTH", .5 }, { "MIX", .5 } }, { { "SIZE", .5 }, { "COLOR", .5 }, { "MIX", .2 } },
+            { { "TONE", .5 }, { "BITE", .3 } }, { { "DRIVE", .4 }, { "TONE", .6 }, { "MIX", .8 } }, { { "DRIVE", .4 }, { "RING", .3 }, { "MIX", .6 } },
+            { { "DRIVE", .4 }, { "BODY", .5 }, { "MIX", .8 } }, { { "AMOUNT", .25 }, { "COLOR", .5 } }, { { "AMOUNT", .5 }, { "LOW MONO", .6 } } };
         return d;
     }
     bool on[kSlots] {};
     double p[kSlots][3] {};
     /// each effect's LEVEL (round 52): how much of it you hear, 0 (none, as if off) .. 1 (as set) .. 1.5 (pushed)
-    double lvl[kSlots] { 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    double lvl[kSlots] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     double bpm = 140, sr = 44100;
 
     void prepare (double rate)
@@ -281,6 +286,7 @@ struct FxRack
         for (int n : c) { combsL.emplace_back ((int) (n * k)); combsR.emplace_back ((int) ((n + 23) * k)); }
         apL = { AllPass ((int) (556 * k)), AllPass ((int) (441 * k)) }; apR = { AllPass ((int) (579 * k)), AllPass ((int) (464 * k)) };
         crushHold = crushCount = phLfo = phFb = chLfo = flLfo = flFb = 0; for (auto& a : ap) a = 0;
+        shLp = htLp = mtPh = puEnv = puLow = nzLp = nzEnv = wdLp = 0; wdBuf.assign (2048, 0.f); wdPos = 0;
     }
     bool any() const { for (bool b : on) if (b) return true; return false; }
 
@@ -306,6 +312,53 @@ struct FxRack
             double a = (1 - std::tan (kPi * f / sr)) / (1 + std::tan (kPi * f / sr)), y = x + phFb * .5;
             for (int i = 0; i < 4; ++i) { double o = a * y + ap[i]; ap[i] = y - a * o; y = o; }
             phFb = y; x = mix (x, (x + y) * .5, std::min (1.0, p[3][2] * 2)); x = mix (d1, x, lvl[3]);
+        }
+        // the QUAKE stage, mono: SHAPE, HEAT, METAL, PUSH, NOISE
+        if (on[9])
+        {
+            // SHAPE: a tilt around 250 Hz (TONE: dark .. bright) and a little odd-harmonic BITE
+            double d0 = x; shLp += (1 - std::exp (-2 * kPi * 250 / sr)) * (x - shLp);
+            double tilt = (p[9][0] - .5) * 2, lo = shLp, hi = x - shLp;
+            double y = lo * (1 - tilt * .6) + hi * (1 + tilt * 1.4);
+            double bite = p[9][1] * 3; y = y + bite * .15 * (y * y * y) / (1 + std::abs (y * y * y));
+            x = mix (d0, y, lvl[9]);
+        }
+        if (on[10])
+        {
+            // HEAT: warm, uneven tube-style drive, then a tone filter
+            double d0 = x, k = 1 + p[10][0] * 9, bias = .2;
+            double y = (std::tanh (k * (x + bias * .3)) - std::tanh (k * bias * .3)) / std::tanh (k) * .9;
+            htLp += (1 - std::exp (-2 * kPi * (600 + p[10][1] * 9000) / sr)) * (y - htLp);
+            x = mix (d0, mix (x, htLp, p[10][2]), lvl[10]);
+        }
+        if (on[11])
+        {
+            // METAL: hard clip folded back, with a ring of metal (a sine at 40..900 Hz) on it
+            double d0 = x, k = 1 + p[11][0] * 14, y = x * k;
+            for (int i = 0; i < 3 && std::abs (y) > 1; ++i) y = y > 1 ? 2 - y : -2 - y;
+            y = std::clamp (y, -1.0, 1.0) * .8;
+            mtPh += 2 * kPi * (40 + p[11][1] * 860) / sr; if (mtPh > 2 * kPi) mtPh -= 2 * kPi;
+            y = y * (1 - p[11][1] * .5) + y * std::sin (mtPh) * p[11][1] * .5;
+            x = mix (d0, mix (x, y, p[11][2]), lvl[11]);
+        }
+        if (on[12])
+        {
+            // PUSH: louder and denser - a fast compressor into a soft clip, with BODY lifting the lows
+            double d0 = x, a = std::abs (x);
+            puEnv = a > puEnv ? puEnv + (a - puEnv) * .3 : puEnv * (1 - 1 / (sr * .08));
+            double g = (1 + p[12][0] * 6) / (1 + puEnv * p[12][0] * 5);
+            puLow += (1 - std::exp (-2 * kPi * 120 / sr)) * (x - puLow);
+            double y = x * g + puLow * p[12][1] * 1.5; y = y / (1 + std::abs (y) * .6);
+            x = mix (d0, mix (x, y, p[12][2]), lvl[12]);
+        }
+        if (on[13])
+        {
+            // NOISE: analog hiss that rides the 808's level; COLOR from dark to bright
+            double d0 = x, a = std::abs (x);
+            nzEnv = a > nzEnv ? a : nzEnv * (1 - 1 / (sr * .12));
+            nzSeed = nzSeed * 1664525u + 1013904223u; double w = ((nzSeed >> 8) / 8388608.0) - 1;
+            nzLp += (1 - std::exp (-2 * kPi * (300 + p[13][1] * 12000) / sr)) * (w - nzLp);
+            x = mix (d0, x + nzLp * nzEnv * p[13][0] * .35, lvl[13]);
         }
         modBuf[(size_t) modPos] = (float) x;
         L = R = x;
@@ -361,6 +414,19 @@ struct FxRack
             L = mix (L, L * .8 + wl * 3, p[8][2]); R = mix (R, R * .8 + wr * 3, p[8][2]);
             level (8);
         }
+        dL = L; dR = R;
+        if (on[14])
+        {
+            // WIDTH: the highs spread out (a short delay against the other side), the lows stay in the middle
+            double mid = (L + R) * .5;
+            wdLp += (1 - std::exp (-2 * kPi * (60 + p[14][1] * 300) / sr)) * (mid - wdLp);
+            double high = mid - wdLp; int n = (int) wdBuf.size();
+            wdBuf[(size_t) wdPos] = (float) high; double dly = wdBuf[(size_t) ((wdPos - (int) (sr * .012) + n * 4) % n)];
+            if (++wdPos >= n) wdPos = 0;
+            double side = (dly - high * .3) * p[14][0] * 1.2;
+            L += side; R -= side;
+            level (14);
+        }
     }
 
 private:
@@ -369,6 +435,8 @@ private:
     std::vector<float> modBuf, echoL, echoR, haas; int modPos = 0, echoPos = 0, haasPos = 0;
     std::vector<Comb> combsL, combsR; std::vector<AllPass> apL, apR;
     double crushHold = 0, crushCount = 0, ap[4] {}, phLfo = 0, phFb = 0, chLfo = 0, flLfo = 0, flFb = 0;
+    double shLp = 0, htLp = 0, mtPh = 0, puEnv = 0, puLow = 0, nzLp = 0, nzEnv = 0, wdLp = 0; uint32_t nzSeed = 0x1234567u;
+    std::vector<float> wdBuf = std::vector<float> (2048, 0.f); int wdPos = 0;
     float modRead (double d) const
     {
         int n = (int) modBuf.size(); double rp = modPos - d; while (rp < 0) rp += n;

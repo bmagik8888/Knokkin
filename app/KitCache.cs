@@ -49,7 +49,8 @@ public static class KitCache
     public static string Family(string g) => g switch
     {
         "Baton Rouge" => "Baton Rouge",   // its own sound (round 53), as the plug-in
-        "Trap" or "Rage" or "Plugg" or "Detroit" or "Phonk" or "Jersey Club" => "Trap",
+        "Detroit" => "Detroit",           // its own bounce (round 54)
+        "Trap" or "Rage" or "Plugg" or "Phonk" or "Jersey Club" => "Trap",
         "Drill" or "Grime" => "Drill",
         "Hip Hop" or "Boom Bap" or "Lo-Fi" or "West Coast" => "Hip Hop",
         "R&B" or "Soul" or "Gospel" or "Pop" or "Afrobeats" => "R&B",

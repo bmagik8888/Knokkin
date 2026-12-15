@@ -36,9 +36,9 @@ static const GenreDef kGenres[] = {
     { "Synthwave", {0,5,3,4}, {true,false,false,true}, 1.0, 0.9, 0.75, 12, 0, 80, 118, 100, "Eighties driving bass: steady 8th notes pulsing under gated drums." },
     { "Rage", {0,8,10,3}, {true,false,false,false}, 1.3, 1.45, 1.2, 0, 0, 140, 165, 150, "Loud, distorted synths and hard-sliding 808s; fast and chaotic on purpose." },
     { "Plugg", {0,3,8,10}, {true,false,false,false}, 0.75, 0.8, 1.05, 10, 0, 140, 160, 150, "Airy bells and sparse, long 808 notes; the speed hides in the hats." },
-    { "Detroit", {0,10,8,7}, {true,false,false,true}, 1.35, 1.2, 0.7, 4, 0, 95, 110, 100, "Choppy, bouncy piano loops with short 808 stabs and a lot of attitude." },
+    { "Detroit", {0,10,8,7}, {true,false,false,true}, 1.35, 1.2, 0.0, 4, 0, 170, 190, 180, "Written fast (170-190): a 3-3-2 bounce on the dotted quarter, one long 808 a chord, no slides." },
     { "Boom Bap", {0,5,3,7}, {true,true,false,true}, 0.95, 0.35, 0.4, 26, 0, 85, 95, 90, "Dusty sampled drums with a hard snare on 2 and 4; the bass stays simple and steady." },
-    { "Baton Rouge", {0,8,5,7}, {true,false,true,true}, 1.15, 1.35, 1.25, 4, 0, 140, 165, 150, "Louisiana street rap: written fast with a half-time bounce, so the 808s slide hard under sparse keys." },
+    { "Baton Rouge", {0,8,5,7}, {true,false,true,true}, 1.15, 1.35, 0.0, 4, 0, 140, 180, 162, "Louisiana street rap, written fast: long legato 808s in a two-bar call and answer, no slides." },
     { "??? Fusion", {0,6,1,7}, {true,false,false,true}, 1.1, 1.4, 1.3, 10, 0, 80, 170, 128, "Anything goes: genres mixed together, so any tempo can work." },
 };
 static constexpr int kNumGenres = (int)(sizeof(kGenres) / sizeof(kGenres[0]));

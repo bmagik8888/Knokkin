@@ -537,11 +537,11 @@ public static class Gen
         // Boom Bap - straight, swung and steady, hardly any rolls or slides
         new("Rage",            new[] { 0, 8, 10, 3 },  new[] { true, false, false, false }, 1.30, 1.45, 1.20,  0),
         new("Plugg",           new[] { 0, 3, 8, 10 },  new[] { true, false, false, false }, 0.75, 0.80, 1.05, 10),
-        new("Detroit",         new[] { 0, 10, 8, 7 },  new[] { true, false, false, true },  1.35, 1.20, 0.70,  4),
+        new("Detroit",         new[] { 0, 10, 8, 7 },  new[] { true, false, false, true },  1.35, 1.20, 0.00,  4),
         new("Boom Bap",        new[] { 0, 5, 3, 7 },   new[] { true, true, false, true },   0.95, 0.35, 0.40, 26),
         // round 27, the person's request: Baton Rouge - Louisiana street rap; dark minor (i, bVI, iv, v), hard 808s
         // that slide down into the next hit, busy rolls under sparse piano. Our own numbers, no artist's material.
-        new("Baton Rouge",     new[] { 0, 8, 5, 7 },   new[] { true, false, true, true },   1.15, 1.35, 1.25,  4),
+        new("Baton Rouge",     new[] { 0, 8, 5, 7 },   new[] { true, false, true, true },   1.15, 1.35, 0.00,  4),
         new("??? Fusion",      new[] { 0, 6, 1, 7 },   new[] { true, false, false, true },  1.10, 1.40, 1.30, 10),
     };
 
@@ -582,9 +582,9 @@ public static class Gen
         ["Synthwave"]    = (80, 118, 100, "Eighties driving bass: steady 8th notes pulsing under gated drums."),
         ["Rage"]         = (140, 165, 150, "Loud, distorted synths and hard-sliding 808s; fast and chaotic on purpose."),
         ["Plugg"]        = (140, 160, 150, "Airy bells and sparse, long 808 notes; the speed hides in the hats."),
-        ["Detroit"]      = (95, 110, 100, "Choppy, bouncy piano loops with short 808 stabs and a lot of attitude."),
+        ["Detroit"]      = (170, 190, 180, "Written fast (170-190): a 3-3-2 bounce on the dotted quarter, one long 808 a chord, no slides."),
         ["Boom Bap"]     = (85, 95, 90,   "Dusty sampled drums with a hard snare on 2 and 4; the bass stays simple and steady."),
-        ["Baton Rouge"]  = (140, 165, 150, "Louisiana street rap: written fast with a half-time bounce, so the 808s slide hard under sparse keys."),
+        ["Baton Rouge"]  = (140, 180, 162, "Louisiana street rap, written fast: long legato 808s in a two-bar call and answer, no slides."),
         ["??? Fusion"]   = (80, 170, 128, "Anything goes: genres mixed together, so any tempo can work."),
     };
 
@@ -705,8 +705,8 @@ public static class Gen
         if (C.Hits.Length < 2) C = Pick(4, false, 0, t => t.Hits.Length >= 2, new[] { 3 });
         // Drill: its own 8th-note rhythms (from the person's Jay Cactus and drill 808 MIDI, as the plugin writes
         // them): a long note on the one, the movement late in the bar, the odd 16th push; DENSITY picks how busy
-        bool drill = gr.Name == "Drill", baton = gr.Name == "Baton Rouge";
-        var stylePats = drill ? DrillPats : baton ? BatonPats : null;
+        bool drill = gr.Name == "Drill", baton = gr.Name == "Baton Rouge", detroit = gr.Name == "Detroit";
+        var stylePats = drill ? DrillPats : baton ? BatonCalls : detroit ? DetroitCalls : null;
         if (stylePats != null)
         {
             var DrillPats = stylePats;   // the genre's own one-bar rhythms (drill, or Baton Rouge's bounce)
@@ -728,12 +728,22 @@ public static class Gen
                 if (h.Count > 2 && r.Next() < .15) h.RemoveAt(1 + (int)(r.Next() * (h.Count - 1)) % (h.Count - 1));
                 h.Sort(); t.Hits = h.ToArray();
             }
-            Vary(B, false); Vary(C, false); Vary(Dd, true);
-            slideP = Math.Clamp(slideP * (baton ? 1.9 : 1.4), 0, .98);
+            if (baton || detroit)
+            {
+                // call and answer (round 54, as the plug-in, from the person's Warpath MIDI): answers after the calls,
+                // the 8th bar a fill; the density picks how busy each part is
+                var ans = baton ? BatonAnswers : DetroitAnswers; var fil = baton ? BatonFills : DetroitFills;
+                double dens = Math.Clamp(stops / 100 * gr.Density, 0, 1);
+                Template From(int[][] v, int jit) => new(1, 1, v[Math.Clamp((int)Math.Round(dens * (v.Length - 1)) + jit, 0, v.Length - 1)].ToArray());
+                B = From(ans, 0); C = From(ans, r.Next() < .5 ? 1 : -1); Dd = From(fil, r.Next() < .4 ? 1 : 0);
+            }
+            else { Vary(B, false); Vary(C, false); Vary(Dd, true); }
+            slideP = baton || detroit ? 0 : Math.Clamp(slideP * 1.4, 0, .98);
         }
         var order = new[] { A, B, A, C, A, B, A, Dd };
 
         if (flavour == 1) { slideP = Math.Clamp(slideP * 1.6 + .08, 0, .98); rollP = Math.Clamp(rollP * 1.3, 0, .95); }
+        if (baton || detroit) slideP = 0;   // their 808s never glide (the person's MIDI)
         bool useRhythm = rhythm != null && rhythm.Ticks > 0 && rhythm.Hits.Count > 0;
         bool onBeat = useRhythm && rhythm.FromBeat;   // a captured beat's kick: the 808 hits there and nowhere else
         // 1. rhythm: the genre's templates, or a real rhythm (the person's MIDI kits for the genre, or the kick of the
@@ -803,24 +813,28 @@ public static class Gen
         int Octave(int nn) => nn + 12 <= HIGH ? nn + 12 : nn - 12 >= LOW ? nn - 12 : nn;
         int Fold(int n) { while (n > HIGH + 6) n -= 12; while (n < LOW) n += 12; return n; }
         int creativeFrom = bars >= 4 && r.Next() < .2 ? ticks - 36 : ticks;
-        int last = 0, lastAt = -99, lastChord = -1;
+        int last = 0, lastAt = -99, lastChord = -1, inChordB = 0;
         for (int t = 0; t < ticks; ++t)
         {
             if (!hit[t]) continue;
             int ch = chordOf[t], root = RootNote(a.Chords[ch].Pc), note;
             var cc = a.Chords[ch];
             if (t - lastAt <= 4) note = last;
-            else if (ch != lastChord) { note = root; lastChord = ch; }
-            else if (baton)
+            else if (ch != lastChord) { note = root; lastChord = ch; inChordB = 0; }
+            else if (baton || detroit)
             {
-                // Baton Rouge (round 53, as the plug-in): walk the minor scale under the chord - the root (or its octave)
-                // on the beat, a step down, the fifth below or the third off it; lead into the next chord from a step above
-                int nextT = t + 1; while (nextT < ticks && !hit[nextT]) ++nextT;
-                bool beforeChange = nextT < ticks && chordOf[nextT] != ch;
-                double u = r.Next(); bool onBeatT = t % BEAT == 0;
-                if (beforeChange && u < .55) note = Fold(RootNote(a.Chords[chordOf[nextT]].Pc) + 2);
-                else if (onBeatT) note = u < .7 ? root : Fold(root + 12);
-                else note = u < .35 ? Fold(root - 2) : u < .6 ? Fold(root - 5) : u < .78 ? Fold(root + (cc.Minor ? 3 : 4)) : u < .9 ? root : Fold(root + 12);
+                // as the person's MIDI moves: the root rings; Baton Rouge stabs the octave on a short hit at the "and" of 3
+                // and steps off on the answer bar's last hit; Detroit swaps to the fifth on the call's second hit now
+                // and then; the fill bar runs down from the octave
+                int bar = t / TPB, pos = t % TPB, nextT = t + 1; while (nextT < ticks && !hit[nextT]) ++nextT;
+                bool shortHit = nextT - t <= 12, lastInBar = nextT >= (bar + 1) * TPB, fillBar = bar % 8 == 7, answerBar = bar % 2 == 1;
+                double u = r.Next(); ++inChordB;
+                note = root;
+                int[] run = { 12, 10, 7, 5, 3, 0 };
+                if (fillBar && pos >= 48) note = Fold(root + run[Math.Min(5, Math.Max(0, inChordB - 2))]);
+                else if (baton && pos == 60 && shortHit && u < .5) note = root + 12 <= HIGH + 12 ? root + 12 : root;
+                else if (baton && answerBar && lastInBar && u < .45) note = Fold(root + (u < .2 ? (cc.Minor ? 3 : 4) : u < .32 ? 2 : 7));
+                else if (detroit && !answerBar && pos == 36 && u < .3) note = Fold(root + 7);
             }
             else if (flavour == 1)
             {
@@ -853,23 +867,6 @@ public static class Gen
             { line.Notes[t - 12] = (byte)RootNote(a.Chords[chordOf[prevAt]].Pc); line.Flags[t] |= 1; }
             else if (!change && t - prevAt <= 24 && t - prevAt > 4 && line.Notes[prevAt] != line.Notes[t] && r.Next() < slideP * (flavour == 1 ? .55 : .3)) line.Flags[t] |= 1;
             prevAt = t;
-        }
-        // Baton Rouge: long 808s that glide into the next note when it moves, and an octave dip at the end of every
-        // second bar that slides in
-        if (baton)
-        {
-            double glideP = Math.Min(.95, .45 + .5 * slide / 100); int prv = -1;
-            for (int t = 0; t < ticks; ++t)
-            {
-                if (line.Notes[t] == 0) continue;
-                if (prv >= 0 && t - prv <= 24 && line.Notes[t] != line.Notes[prv] && r.Next() < glideP) line.Flags[t] |= 1;
-                prv = t;
-            }
-            for (int b = 1; b < bars; b += 2)
-            {
-                int lastT = -1; for (int t = b * TPB; t < (b + 1) * TPB && t < ticks; ++t) if (line.Notes[t] != 0) lastT = t;
-                if (lastT > b * TPB + 48 && r.Next() < .6 && line.Notes[lastT] - 12 >= LOW) { line.Notes[lastT] -= 12; line.Flags[lastT] |= 1; }
-            }
         }
         // 5. drill slide notes (FL Studio's): the 808 keeps hitting the chord's root and each hit glides to a slide note,
         // and the slide notes make the melody, as in the person's Jay Cactus files. Each run of close hits gets one shape:
@@ -946,12 +943,14 @@ public static class Gen
         new[] { 0 }, new[] { 0, 72 }, new[] { 0, 60, 84 }, new[] { 0, 48, 72, 84 }, new[] { 0, 36, 60, 72, 84 }, new[] { 0, 48, 60, 72, 84 },
         new[] { 0, 36, 48, 60, 72, 84 }, new[] { 0, 36, 48, 60, 66, 72, 84 }, new[] { 0, 24, 48, 60, 72, 84, 90 }, new[] { 0, 12, 36, 48, 60, 72, 84 },
     };
-    /// <summary>Baton Rouge's one-bar rhythms (the NBA YoungBoy / Fredo Bang bounce): dotted-8th pushes and 16th doubles.</summary>
-    public static readonly int[][] BatonPats =
-    {
-        new[] { 0, 36 }, new[] { 0, 30, 48 }, new[] { 0, 18, 36, 66 }, new[] { 0, 30, 36, 66, 84 }, new[] { 0, 18, 42, 60, 78 },
-        new[] { 0, 18, 30, 48, 66, 84 }, new[] { 0, 12, 36, 54, 72, 90 }, new[] { 0, 18, 36, 48, 66, 78, 90 },
-    };
+    /// <summary>Baton Rouge and Detroit (round 54, measured in the person's Warpath 808 MIDI): calls (bars 1, 3, 5, 7),
+    /// answers (2, 4, 6) and fills (8), each from sparse to dense, on the 96-tick bar.</summary>
+    public static readonly int[][] BatonCalls = { new[] { 0, 72 }, new[] { 0, 24 }, new[] { 0, 36 }, new[] { 0, 36, 72 }, new[] { 0, 24, 60, 72 }, new[] { 0, 24, 72, 84 } };
+    public static readonly int[][] BatonAnswers = { new[] { 24 }, new[] { 24, 60 }, new[] { 24, 60, 84 }, new[] { 24, 60, 72 }, new[] { 24, 36, 60, 84 } };
+    public static readonly int[][] BatonFills = { new[] { 24, 60, 84, 90 }, new[] { 24, 60, 72, 76, 84 }, new[] { 24, 36, 60, 72, 78, 84 }, new[] { 24, 48, 60, 72, 84, 90 } };
+    public static readonly int[][] DetroitCalls = { new[] { 0, 36, 72 }, new[] { 0, 36, 72, 84 }, new[] { 0, 24, 48, 72 } };
+    public static readonly int[][] DetroitAnswers = { new[] { 24, 60 }, new[] { 24, 60, 84 }, new[] { 24, 48, 72 } };
+    public static readonly int[][] DetroitFills = { new[] { 48, 60, 72, 84 }, new[] { 24, 48, 60, 72, 84 }, new[] { 24, 60, 72, 78, 84, 90 } };
     /// <summary>Slide-note intervals in semitones and how often each comes up in the person's drill MIDI.</summary>
     public static readonly int[] SwoopIntervals = { 12, 7, 3, 8, 19, 24, 15, 14, 5, 10 };
     public static readonly double[] SwoopWeights = { 226, 72, 36, 35, 23, 22, 20, 19, 17, 14 };

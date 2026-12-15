@@ -28,7 +28,17 @@ public sealed class FxRack
         new("echo",    "ECHO",     false, new[] { "TIME", "FDBK", "MIX" },       new[] { .5, .35, .25 }),
         new("space",   "SPACE",    false, new[] { "WIDTH", "MIX" },              new[] { .5, .5 }),
         new("verb",    "VERB",     false, new[] { "SIZE", "COLOR", "MIX" },      new[] { .5, .5, .2 }),
+        // round 54: the QUAKE stage (Cymatics QUAKE's documented controls, our own designs), as the plug-in
+        new("shape",   "SHAPE",    false, new[] { "TONE", "BITE" },              new[] { .5, .3 }),
+        new("heat",    "HEAT",     false, new[] { "DRIVE", "TONE", "MIX" },      new[] { .4, .6, .8 }),
+        new("metal",   "METAL",    false, new[] { "DRIVE", "RING", "MIX" },      new[] { .4, .3, .6 }),
+        new("push",    "PUSH",     false, new[] { "DRIVE", "BODY", "MIX" },      new[] { .4, .5, .8 }),
+        new("noise",   "NOISE",    false, new[] { "AMOUNT", "COLOR" },           new[] { .25, .5 }),
+        new("width",   "WIDTH",    false, new[] { "AMOUNT", "LOW MONO" },        new[] { .5, .6 }),
     };
+    public const int Quake = 9;   // the first QUAKE slot
+    double shLp, htLp, mtPh, puEnv, puLow, nzLp, nzEnv, wdLp; uint nzSeed = 0x1234567u;
+    readonly float[] wdBuf = new float[2048]; int wdPos;
     public double Bpm = 140;
 
     // state
@@ -89,6 +99,48 @@ public sealed class FxRack
             phFb = y;
             x = Mix(x, (x + y) * .5, s.P[2] * 2 > 1 ? 1 : s.P[2] * 2); x = Mix(d1, x, s.Level);
         }
+        // the QUAKE stage, mono: SHAPE, HEAT, METAL, PUSH, NOISE
+        if ((s = Slots[9]).On)
+        {
+            double d0 = x; shLp += (1 - Math.Exp(-2 * Math.PI * 250 / SR)) * (x - shLp);
+            double tilt = (s.P[0] - .5) * 2, y = shLp * (1 - tilt * .6) + (x - shLp) * (1 + tilt * 1.4);
+            double y3 = y * y * y; y += s.P[1] * 3 * .15 * y3 / (1 + Math.Abs(y3));
+            x = Mix(d0, y, s.Level);
+        }
+        if ((s = Slots[10]).On)
+        {
+            double d0 = x, k = 1 + s.P[0] * 9;
+            double y = (Math.Tanh(k * (x + .06)) - Math.Tanh(k * .06)) / Math.Tanh(k) * .9;
+            htLp += (1 - Math.Exp(-2 * Math.PI * (600 + s.P[1] * 9000) / SR)) * (y - htLp);
+            x = Mix(d0, Mix(x, htLp, s.P[2]), s.Level);
+        }
+        if ((s = Slots[11]).On)
+        {
+            double d0 = x, y = x * (1 + s.P[0] * 14);
+            for (int i = 0; i < 3 && Math.Abs(y) > 1; ++i) y = y > 1 ? 2 - y : -2 - y;
+            y = Math.Clamp(y, -1, 1) * .8;
+            mtPh += 2 * Math.PI * (40 + s.P[1] * 860) / SR; if (mtPh > 2 * Math.PI) mtPh -= 2 * Math.PI;
+            y = y * (1 - s.P[1] * .5) + y * Math.Sin(mtPh) * s.P[1] * .5;
+            x = Mix(d0, Mix(x, y, s.P[2]), s.Level);
+        }
+        if ((s = Slots[12]).On)
+        {
+            double d0 = x, a = Math.Abs(x);
+            puEnv = a > puEnv ? puEnv + (a - puEnv) * .3 : puEnv * (1 - 1.0 / (SR * .08));
+            double g = (1 + s.P[0] * 6) / (1 + puEnv * s.P[0] * 5);
+            puLow += (1 - Math.Exp(-2 * Math.PI * 120 / SR)) * (x - puLow);
+            double y = x * g + puLow * s.P[1] * 1.5; y /= 1 + Math.Abs(y) * .6;
+            x = Mix(d0, Mix(x, y, s.P[2]), s.Level);
+        }
+        if ((s = Slots[13]).On)
+        {
+            double d0 = x, a = Math.Abs(x);
+            nzEnv = a > nzEnv ? a : nzEnv * (1 - 1.0 / (SR * .12));
+            unchecked { nzSeed = nzSeed * 1664525u + 1013904223u; }
+            double w = (nzSeed >> 8) / 8388608.0 - 1;
+            nzLp += (1 - Math.Exp(-2 * Math.PI * (300 + s.P[1] * 12000) / SR)) * (w - nzLp);
+            x = Mix(d0, x + nzLp * nzEnv * s.P[0] * .35, s.Level);
+        }
         modBuf[modPos] = (float)x;
         L = R = x;
         double dL = L, dR = R;
@@ -143,6 +195,19 @@ public sealed class FxRack
             foreach (var a in apL) wl = a.Run(wl);
             foreach (var a in apR) wr = a.Run(wr);
             L = Mix(L, L * .8 + wl * 3, s.P[2]); R = Mix(R, R * .8 + wr * 3, s.P[2]);
+            L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
+        }
+        dL = L; dR = R;
+        if ((s = Slots[14]).On)
+        {
+            // WIDTH: the highs spread (a short delay against the other side), the lows stay in the middle
+            double mid = (L + R) * .5;
+            wdLp += (1 - Math.Exp(-2 * Math.PI * (60 + s.P[1] * 300) / SR)) * (mid - wdLp);
+            double high = mid - wdLp; int n = wdBuf.Length;
+            wdBuf[wdPos] = (float)high; double dly = wdBuf[(wdPos - (int)(SR * .012) + n * 4) % n];
+            if (++wdPos >= n) wdPos = 0;
+            double side = (dly - high * .3) * s.P[0] * 1.2;
+            L += side; R -= side;
             L = Mix(dL, L, s.Level); R = Mix(dR, R, s.Level);
         }
     }

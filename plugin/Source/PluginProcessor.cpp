@@ -147,8 +147,9 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // the DAW leads: when it stops after playing, KNOKKIN stops with it (its own PLAY too)
     if (wasDawPlaying && ! dawPlaying) internalPlay.store (false);
     wasDawPlaying = dawPlaying;
+    if (double pf = playFromPpq.exchange (-1); pf >= 0) { internalPpq = pf; lastTickEnd = -1; }
     if (! playing && internalPlay.load()) { playing = true; ppq = internalPpq; internalPpq += n / sr * bpm / 60.0; }
-    if (! internalPlay.load()) internalPpq = 0;
+    if (! internalPlay.load() && playFromPpq.load() < 0) internalPpq = 0;
     lastBpm.store (bpm); running.store (playing);
 
     // CAPTURE: keep what comes in before the outputs are written over it. While the DAW plays, recording starts on
@@ -1223,7 +1224,7 @@ void KnokkinProcessor::randomDeck()
     const auto& defs = knokk::FxRack::paramDefs();
     for (int i = 0; i < knokk::FxRack::kSlots; ++i)
     {
-        bool fxOn = rnd.nextDouble() < (i >= 6 ? .4 : .22);
+        bool fxOn = rnd.nextDouble() < (i >= knokk::FxRack::kQuake ? .18 : i >= 6 ? .4 : .22);
         setParam ("fx" + juce::String (i), fxOn ? 1.f : 0.f); if (fxOn) ++on;
         for (size_t j = 0; j < defs[(size_t) i].size(); ++j) setParam ("fx" + juce::String (i) + "p" + juce::String ((int) j), std::round (U (.15, .85) * 100) / 100);
     }

@@ -61,6 +61,8 @@ public:
     float meter() const { return meterNow.load(); }
     void audition (int note) { auditionNote.store (note); }
     std::atomic<bool> internalPlay { false };
+    std::atomic<double> playFromPpq { -1 };
+    void playFrom (double ppq) { playFromPpq.store (std::max (0.0, ppq)); internalPlay.store (true); }   // the roll's ruler (standalone)
     juce::String statusText;
     int soundCount() const { return (int) bank().size(); }
 

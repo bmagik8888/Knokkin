@@ -268,7 +268,10 @@ public sealed partial class MainForm
         // genre: [GENRE  TRAP  130-150 BPM ▾][die][lock]
         var lockR = new RectangleF(r.Right - 14 - 24, r.Y + 10, 24, 24);
         var dieR = new RectangleF(lockR.X - 28, r.Y + 10, 24, 24);
-        var gen = new RectangleF(dieR.X - 176, r.Y + 10, 172, 24);
+        // round 54: arrows step through the genres on either side of it
+        var gfwd = new RectangleF(dieR.X - 28, r.Y + 10, 24, 24);
+        var gen = new RectangleF(gfwd.X - 176, r.Y + 10, 172, 24);
+        var gback = new RectangleF(gen.X - 28, r.Y + 10, 24, 24);
         bool gh = gen.Contains(mouse);
         using (var p = Round(gen, 8))
         {
@@ -302,7 +305,7 @@ public sealed partial class MainForm
         DrawPadlock(g, lockR.X + 8, lockR.Y + 7, genreLock);
         buttons["genrelock"] = lockR;
         // the random-theme die: a new theme brings a new car and a new street
-        var fwd = new RectangleF(gen.X - 28, r.Y + 10, 24, 24);
+        var fwd = new RectangleF(gback.X - 30, r.Y + 10, 24, 24);
         var rt = new RectangleF(fwd.X - 68, r.Y + 10, 64, 24);
         bool rh = rt.Contains(mouse);
         using (var p = Round(rt, 8))
@@ -330,6 +333,8 @@ public sealed partial class MainForm
         var back = new RectangleF(rt.X - 28, rt.Y, 24, 24);
         Arrow("themeback", back, -1);
         Arrow("themefwd", fwd, 1);
+        Arrow("fgenreback", gback, -1);
+        Arrow("fgenrefwd", gfwd, 1);
         // the forward arrow sits between the die and the genre: the die moves left to make room
         var reset = new RectangleF(back.X - 58, rt.Y, 54, 24);
         bool zh = reset.Contains(mouse);
@@ -652,8 +657,23 @@ public sealed partial class MainForm
         Chip(g, "hist:back", UndoR, "◀ UNDO", false, historyPos > 0, 5.8f);
         Chip(g, "hist:fwd", RedoR, "REDO ▶", false, historyPos + 1 < history.Count, 5.8f);
         // the deck's PATTERN on the front, with its lock (unlocked, every KNOKK picks CREATIVE, COMPLEX or KITS)
-        var pr = new RectangleF(188, 399, 76, 15); var lk = new RectangleF(267, 399, 15, 15);
-        Chip(g, "frontpat", pr, "PATTERN · " + PatName(patMode), false, pr.Contains(mouse), 5.6f);
+        // arrows step the pattern, the die picks one (and KNOKKs), the lock keeps it (round 54, as the plug-in)
+        var pb = new RectangleF(178, 399, 10, 15); var pr = new RectangleF(189, 399, 50, 15); var pf = new RectangleF(240, 399, 10, 15);
+        var pd = new RectangleF(252, 399, 14, 15); var lk = new RectangleF(268, 399, 15, 15);
+        Chip(g, "frontpat", pr, PatName(patMode), false, pr.Contains(mouse), 5.4f);
+        foreach (var (id, ar, dir) in new[] { ("frontpatback", pb, -1), ("frontpatfwd", pf, 1) })
+        {
+            bool ah = ar.Contains(mouse);
+            using (var p = Round(ar, 4)) { using var br = new SolidBrush(ah ? A(Accent, .35) : A(Color.Black, .5)); g.FillPath(br, p); using var pen = new Pen(A(Accent, ah ? .95 : .45), .8f); g.DrawPath(pen, p); }
+            float cx = ar.X + ar.Width / 2, cy = ar.Y + ar.Height / 2;
+            using var ap = new Pen(ah ? Color.White : Hex("#e6e7ea"), 1.1f);
+            g.DrawLines(ap, new[] { new PointF(cx - dir * 1.6f, cy - 3), new PointF(cx + dir * 1.6f, cy), new PointF(cx - dir * 1.6f, cy + 3) });
+            buttons[id] = ar;
+        }
+        bool pdh = pd.Contains(mouse);
+        using (var p = Round(pd, 4)) { using var br = new SolidBrush(pdh ? A(Accent, .35) : A(Color.Black, .5)); g.FillPath(br, p); }
+        DrawDie(g, RectangleF.Inflate(pd, -2, -2), pdh);
+        buttons["frontpatrnd"] = pd;
         buttons["frontpatlock"] = lk;
         using (var lb = new SolidBrush(A(patLock ? Accent : Color.Black, patLock ? .18 : .35))) g.FillEllipse(lb, lk);
         using (var lp = new Pen(A(patLock ? Accent : Dim, lk.Contains(mouse) ? .95 : .5), .9f)) g.DrawEllipse(lp, lk);

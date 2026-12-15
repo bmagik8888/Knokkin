@@ -549,8 +549,13 @@ void LineView::mouseDown (const juce::MouseEvent& e)
     }
     if (ruler().contains (down))
     {
-        if (e.getNumberOfClicks() > 1 && ! ctrl) { fit(); return; }
-        drag = RulerSel; if (! shift) sel.clear(); repaint(); return;   // FL: drag on the ruler picks a time range (its notes)
+        // FL: Ctrl+drag (or a double-click and drag) on the ruler picks a time range; a plain click moves the play
+        // position (KNOKKIN's own clock in the standalone app; in a DAW its transport sets the position)
+        if (ctrl || e.getNumberOfClicks() > 1) { drag = RulerSel; if (! shift) sel.clear(); repaint(); return; }
+        if (juce::JUCEApplicationBase::isStandaloneApp())
+        { proc.playFrom (snapFloor (tickAtX (down.x), freeSnap) / (double) knokk::BEAT); proc.statusText = "Playing from bar " + juce::String (snapFloor (tickAtX (down.x), freeSnap) / knokk::TPB + 1); }
+        else proc.statusText = "Your DAW sets the play position: click its own timeline";
+        repaint(); return;
     }
     if (! grid().contains (down)) return;
     downTick = (int) tickAtX (down.x); downPitch = pitchAt (down.y); pasteAt = snapFloor (downTick, freeSnap);
@@ -930,7 +935,13 @@ bool LineView::keyPressed (const juce::KeyPress& kp)
     }
     if (m.isShiftDown() && is ('Q')) { op ("qstart"); return true; }                     // FL: Shift+Q quantizes start times only
     if (m.isShiftDown() && is ('I')) { op ("invert"); return true; }                     // FL: Shift+I inverts the selection
-    if (code == juce::KeyPress::spaceKey) { proc.internalPlay.store (! proc.internalPlay.load()); proc.statusText = proc.internalPlay.load() ? "Playing (Space stops)" : "Stopped"; return true; }
+    if (code == juce::KeyPress::spaceKey)
+    {
+        // in a DAW the Space bar is the DAW's: it goes on to FL Studio's play/stop and KNOKKIN follows the transport;
+        // the standalone app has no DAW, so there it plays and stops KNOKKIN
+        if (! juce::JUCEApplicationBase::isStandaloneApp()) return false;
+        proc.internalPlay.store (! proc.internalPlay.load()); proc.statusText = proc.internalPlay.load() ? "Playing (Space stops)" : "Stopped"; return true;
+    }
     if (code == juce::KeyPress::deleteKey) { op ("delete"); return true; }
     if (code == juce::KeyPress::backspaceKey)                                            // FL: Backspace switches snap off and back
     {
@@ -1553,7 +1564,9 @@ void KnokkinEditor::drawFrontPicks (juce::Graphics& g)
     int gi = juce::jlimit (0, kNumGenres - 1, (int) pv ("genre"));
     const auto& gr = kGenres[gi];
     bool genreLock = pv ("genrelock") > .5f;
-    R lockR (r.getRight() - 14 - 24, r.getY() + 10, 24, 24), dieR (lockR.getX() - 28, r.getY() + 10, 24, 24), gen (dieR.getX() - 176, r.getY() + 10, 172, 24);
+    // the genre: arrows step through the genres, the die picks one, the lock keeps it (round 54)
+    R lockR (r.getRight() - 14 - 24, r.getY() + 10, 24, 24), dieR (lockR.getX() - 28, r.getY() + 10, 24, 24), gfwd (dieR.getX() - 28, r.getY() + 10, 24, 24),
+      gen (gfwd.getX() - 176, r.getY() + 10, 172, 24), gback (gen.getX() - 28, r.getY() + 10, 24, 24);
     bool gh = over (gen);
     fillRound (g, gen, 8, gh ? A (T.accent, .30) : A (juce::Colours::black, .58)); strokeRound (g, gen, 8, A (T.accent, gh ? .95 : .55));
     spaced (g, "GENRE", 6, true, A (hex (0xd9dbe0), .7), gen.getX() + 9, gen.getY() + 3.5f, .16f, 1);
@@ -1570,7 +1583,7 @@ void KnokkinEditor::drawFrontPicks (juce::Graphics& g)
     fillRound (g, lockR, 7, genreLock ? A (T.accent, .32) : lh ? A (T.accent, .18) : A (juce::Colours::black, .58)); strokeRound (g, lockR, 7, A (T.accent, genreLock || lh ? .95 : .55));
     padlock (g, T, lockR.getX() + 8, lockR.getY() + 7, genreLock);
     btn ("genrelock", lockR);
-    R fwd (gen.getX() - 28, r.getY() + 10, 24, 24), rt (fwd.getX() - 68, r.getY() + 10, 64, 24);
+    R fwd (gback.getX() - 30, r.getY() + 10, 24, 24), rt (fwd.getX() - 68, r.getY() + 10, 64, 24);
     bool rh = over (rt);
     fillRound (g, rt, 8, rh ? A (T.accent, .35) : A (juce::Colours::black, .58)); strokeRound (g, rt, 8, A (T.accent, rh ? .9 : .55));
     die (g, T, R (rt.getX() + 4, rt.getY() + 4, 16, 16), rh);
@@ -1587,6 +1600,8 @@ void KnokkinEditor::drawFrontPicks (juce::Graphics& g)
     R back (rt.getX() - 28, rt.getY(), 24, 24);
     arrow ("themeback", back, -1);
     arrow ("themefwd", fwd, 1);
+    arrow ("genreback", gback, -1);
+    arrow ("genrefwd", gfwd, 1);
     R reset (back.getX() - 58, rt.getY(), 54, 24);
     bool zh = over (reset);
     fillRound (g, reset, 8, zh ? A (T.accent, .35) : A (juce::Colours::black, .58)); strokeRound (g, reset, 8, A (T.accent, zh ? .95 : .55));
@@ -1682,8 +1697,21 @@ void KnokkinEditor::drawStrip (juce::Graphics& g)
     // the deck's PATTERN, on the front for fast access: click steps CREATIVE > COMPLEX > KITS > SUB (right-click back);
     // its lock keeps it (unlocked, every KNOKK picks CREATIVE, COMPLEX or KITS)
     {
-        R pr (188, 399, 76, 15), lk (267, 399, 15, 15);
-        chip (g, "frontpat", pr, "PATTERN" + DOT() + KnokkinProcessor::patName (proc.patMode), false, over (pr), 5.6f);
+        // arrows step the pattern, the die picks one (and KNOKKs), the lock keeps it
+        R pb (178, 399, 10, 15), pr (189, 399, 50, 15), pf (240, 399, 10, 15), pd (252, 399, 14, 15), lk (268, 399, 15, 15);
+        chip (g, "frontpat", pr, KnokkinProcessor::patName (proc.patMode), false, over (pr), 5.4f);
+        for (auto [id, ar, dir] : { std::tuple { juce::String ("frontpatback"), pb, -1 }, { juce::String ("frontpat"), pf, 1 } })
+        {
+            bool ah = over (ar);
+            fillRound (g, ar, 4, ah ? A (T.accent, .35) : A (juce::Colours::black, .5)); strokeRound (g, ar, 4, A (T.accent, ah ? .95 : .45), .8f);
+            float cx = ar.getCentreX(), cy = ar.getCentreY();
+            polyline (g, { { cx - dir * 1.6f, cy - 3 }, { cx + dir * 1.6f, cy }, { cx - dir * 1.6f, cy + 3 } }, ah ? juce::Colours::white : hex (0xe6e7ea), 1.1f);
+            btn (id + (id == "frontpat" ? "fwd" : ""), ar);
+        }
+        bool pdh = over (pd);
+        fillRound (g, pd, 4, pdh ? A (T.accent, .35) : A (juce::Colours::black, .5)); strokeRound (g, pd, 4, A (T.accent, pdh ? .95 : .45), .8f);
+        die (g, T, pd.reduced (2), pdh);
+        btn ("frontpatrnd", pd);
         btn ("frontpatlock", lk);
         bool lon = proc.patLock, lhv = over (lk);
         g.setColour (A (lon ? T.accent : juce::Colours::black, lon ? .18 : .35)); g.fillEllipse (lk.getX(), lk.getY(), 15, 15);
@@ -2417,25 +2445,27 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
         bool hv = mouse.getDistanceFrom (c) < rr + 6 || dragId == id;
         miniKnob (g, T, c, rr, (v - m.lo) / (m.hi - m.lo), juce::String ((int) std::round (v)) + U (m.unit), m.label, hv);
     }
-    spaced (g, "PRESETS" + DOT() + "9 EFFECTS IN SIGNAL ORDER" + DOT() + "TAP TO SWITCH", 6.5f, true, A (juce::Colours::white, .55), 306, 318, .12f, 1);
+    spaced (g, "PRESETS" + DOT() + "9 EFFECTS + THE QUAKE STAGE" + DOT() + "TAP TO SWITCH" + DOT() + "BARS: LEVEL", 6.5f, true, A (juce::Colours::white, .55), 306, 318, .12f, 1);
     for (int i = 0; i < knokk::FxRack::kSlots; ++i)
     {
         bool fxOn = pv (("fx" + juce::String (i)).toRawUTF8()) > .5f;
-        deckButton (g, "fx" + juce::String (i), R (306 + i * 46.2f, 330, 43, 28), knokk::FxRack::names()[i], fxOn, 6.2f, juce::String (i + 1));
+        // the nine effects on the first row, the QUAKE stage (shape, heat, metal, push, noise, width) on the second
+        int col = i < knokk::FxRack::kQuake ? i : i - knokk::FxRack::kQuake;
+        float bx = 306 + col * 46.2f, by = i < knokk::FxRack::kQuake ? 326.f : 355.f;
+        deckButton (g, "fx" + juce::String (i), R (bx, by, 43, 20), knokk::FxRack::names()[i], fxOn, 6.0f);
         // the effect's LEVEL: drag up or down (or roll the wheel) to turn the effect up or down in the sound
         juce::String lid = "mini:fx" + juce::String (i) + "lvl";
         float lv = pv (("fx" + juce::String (i) + "lvl").toRawUTF8());
-        R bar (306 + i * 46.2f, 360.5f, 43, 6.5f); btn (lid, bar.expanded (0, 2));
+        R bar (bx, by + 22, 43, 5); btn (lid, bar.expanded (0, 2));
         bool lh = over (bar.expanded (0, 2)) || dragId == lid;
         fillRound (g, bar, 3, A (juce::Colours::black, .6)); strokeRound (g, bar, 3, A (juce::Colours::white, lh ? .5 : .18), .7f);
         fillRound (g, R (bar.getX() + 1, bar.getY() + 1, std::max (0.f, (bar.getWidth() - 2) * juce::jlimit (0.f, 1.f, lv / 150.f)), bar.getHeight() - 2), 2.5f, A (T.accent, fxOn ? (lh ? 1 : .85) : .35));
         g.setColour (A (juce::Colours::white, .5)); g.fillRect (bar.getX() + 1 + (bar.getWidth() - 2) * (100.f / 150.f), bar.getY(), .8f, bar.getHeight());   // 100%
         if (lh) spaced (g, juce::String ((int) std::round (lv)) + "%", 5.4f, true, juce::Colours::white, bar.getCentreX(), bar.getY() - 6.5f, .05f);
     }
-    int uni = (int) pv ("unison");
-    spaced (g, juce::String (uni) + " VOICE" + (uni > 1 ? "S" : "") + DOT() + juce::String ((int) pv ("detune")) + U ("\xc2\xa2") + DOT() + "SPREAD " + juce::String ((int) pv ("spread")) + "%"
-               + DOT() + "GROWL " + juce::String ((int) pv ("growl")) + "%" + DOT() + "SUB " + juce::String ((int) pv ("sub")) + "%" + DOT() + "BARS UNDER THE EFFECTS: THEIR LEVEL", 6.6f, false, A (T.accent, .9), 306, 373, .05f, 1);
-    g.setColour (juce::Colour ((juce::uint8) 255, 255, 255, (juce::uint8) 26)); g.fillRect (plate.getX() + 16, 384.f, plate.getWidth() - 32, .7f);
+    spaced (g, U ("\xe2\x97\x80 QUAKE STAGE"), 7, true, A (T.accent, .9), 306 + 6 * 46.2f + 6, 360, .14f, 1);
+    spaced (g, "TONE" + DOT() + "COLOUR" + DOT() + "NOISE" + DOT() + "WIDTH", 5.6f, false, A (juce::Colours::white, .45), 306 + 6 * 46.2f + 6, 371, .08f, 1);
+    g.setColour (juce::Colour ((juce::uint8) 255, 255, 255, (juce::uint8) 26)); g.fillRect (plate.getX() + 16, 386.f, plate.getWidth() - 32, .7f);
     float y = 402;
     spaced (g, "PATTERN", 6.3f, true, A (juce::Colours::white, .55), 40, y - 11, .16f, 1);
     spaced (g, "GRID" + DOT() + "RANGE" + DOT() + "NAMES", 6.3f, true, A (juce::Colours::white, .55), 400, y - 11, .16f, 1);
@@ -2697,6 +2727,11 @@ bool KnokkinEditor::keyPressed (const juce::KeyPress& k)
         else setPage (front);
         return true;
     }
+    if (k.getKeyCode() == juce::KeyPress::spaceKey)
+    {
+        if (! juce::JUCEApplicationBase::isStandaloneApp()) return false;   // the DAW's play/stop (KNOKKIN follows it)
+        togglePlay(); return true;
+    }
     if (page == front && (k.getTextCharacter() == 'n' || k.getTextCharacter() == 'N')) { click ("newline", false); return true; }
     bool ctrl = k.getModifiers().isCommandDown() || k.getModifiers().isCtrlDown();
     if (page != roll && ctrl && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { click (k.getModifiers().isShiftDown() ? "hist:fwd" : "hist:back", false); return true; }
@@ -2785,6 +2820,25 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         int nm = order[(at + (right ? 3 : 1)) % 4];
         patternCommand (nm == 0 ? "pat:creative" : nm == 1 ? "pat:complex" : nm == 3 ? "pat:kits" : "pat:sub", false);
         if (nm != 3) proc.statusText = "Pattern: " + KnokkinProcessor::patName (nm) + " - " + proc.statusText;
+    }
+    else if (id == "frontpatback" || id == "frontpatfwd")
+    {
+        static const int order[] = { 0, 1, 3, 2 };
+        int at = 0; for (int i = 0; i < 4; ++i) if (order[i] == proc.patMode) at = i;
+        int nm = order[(at + (id == "frontpatback" ? 3 : 1)) % 4];
+        patternCommand (nm == 0 ? "pat:creative" : nm == 1 ? "pat:complex" : nm == 3 ? "pat:kits" : "pat:sub", false);
+    }
+    else if (id == "frontpatrnd")
+    {
+        static const int modes[] = { 0, 1, 3 };
+        int nm = modes[juce::Random::getSystemRandom().nextInt (3)];
+        proc.patMode = nm; proc.generated = true; proc.knokk (true);
+        proc.statusText = "Pattern: " + KnokkinProcessor::patName (nm) + " - " + proc.statusText;
+    }
+    else if (id == "genreback" || id == "genrefwd")
+    {
+        int gi = (int) pv ("genre"), n = kNumGenres;
+        proc.pickGenre (((gi + (id == "genreback" ? -1 : 1)) % n + n) % n, "");
     }
     else if (id == "frontpatlock")
     {

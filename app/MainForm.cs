@@ -1847,6 +1847,18 @@ public sealed partial class MainForm : Form
                     PatternCommand(nm switch { PatMode.Creative => "pat:creative", PatMode.Complex => "pat:complex", PatMode.Kits => "pat:kits", _ => "pat:sub" }, false);
                     break;
                 }
+                case "frontpatback": case "frontpatfwd":
+                {
+                    var order = new[] { PatMode.Creative, PatMode.Complex, PatMode.Kits, PatMode.Sub };
+                    var nm = order[(Array.IndexOf(order, patMode) + (id == "frontpatback" ? 3 : 1)) % 4];
+                    PatternCommand(nm switch { PatMode.Creative => "pat:creative", PatMode.Complex => "pat:complex", PatMode.Kits => "pat:kits", _ => "pat:sub" }, false);
+                    break;
+                }
+                case "frontpatrnd": patMode = new[] { PatMode.Creative, PatMode.Complex, PatMode.Kits }[new Random().Next(3)]; NewLine(); status = $"Pattern: {PatName(patMode)} - " + status; break;
+                case "fgenreback": case "fgenrefwd":
+                {
+                    int n = Gen.Genres.Length; PickGenre(((genreIndex + (id == "fgenreback" ? -1 : 1)) % n + n) % n, ""); break;
+                }
                 case "frontpatlock": patLock = !patLock; status = patLock ? $"PATTERN is locked: it stays {PatName(patMode)}" : "PATTERN is unlocked: every KNOKK picks CREATIVE, COMPLEX or KITS for you"; break;
                 case "rnd808": RandomSound(); return;
                 case "rndtheme": RandomTheme(); stageKey = null; Invalidate(); return;

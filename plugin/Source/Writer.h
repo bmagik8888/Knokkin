@@ -101,7 +101,13 @@ inline const std::vector<Template>& templates()
 /// Each genre's own bass style (round 37): one-bar rhythms from sparse to dense, how the notes move (0 roots,
 /// 1 root and fifth, 2 octave jumps, 3 walking, 4 root/octave/fifth funk), whether the 808 rolls, how much it slides,
 /// and how long each note is held (0 = until the next one, else ticks: a house bass is short, a trap 808 rings).
-struct Style { std::vector<std::vector<int>> pats; int pitch = 0; bool rolls = false; double slide = 1; int gate = 0; const char* name = ""; };
+struct Style
+{
+    std::vector<std::vector<int>> pats; int pitch = 0; bool rolls = false; double slide = 1; int gate = 0; const char* name = "";
+    // a call-and-answer genre (round 54, Baton Rouge and Detroit from the person's MIDI): pats are the calls (bars 1, 3,
+    // 5, 7), answers the bars after them (2, 4, 6), fills the 8th bar; each list from sparse to dense
+    std::vector<std::vector<int>> answers, fills;
+};
 
 inline const Style* styleFor (int genre)
 {
@@ -111,11 +117,20 @@ inline const Style* styleFor (int genre)
     // the movement late in the bar (beats 2 to 4: 48, 60, 72, 84), the odd 16th push (66, 90)
     static const Style drill  { { {0}, {0,72}, {0,60,84}, {0,48,72,84}, {0,36,60,72,84}, {0,48,60,72,84}, {0,36,48,60,72,84}, {0,36,48,60,66,72,84},
                                   {0,24,48,60,72,84,90}, {0,12,36,48,60,72,84} }, 0, false, 1.4, 0, "drill" };
-    // Baton Rouge (round 53, the NBA YoungBoy / Fredo Bang sound, from what defines it; we can't listen to their songs
-    // here): a bouncy, syncopated 808 with dotted-8th pushes (18, 30, 66) and quick 16th doubles, long notes that glide
-    // into each other, walking the minor scale down under the sample (pitch mode 6), octave dips at phrase ends
-    static const Style baton  { { {0,36}, {0,30,48}, {0,18,36,66}, {0,30,36,66,84}, {0,18,42,60,78}, {0,18,30,48,66,84}, {0,12,36,54,72,90},
-                                  {0,18,36,48,66,78,90} }, 6, false, 1.9, 0, "baton rouge" };
+    // Baton Rouge (round 54, measured in the person's Warpath 808 MIDI: Back-Off, Can't Believe It, Dr. Slime, High Speed,
+    // Risk It All, Opp Out, Perfect Timin, Street Runna, Take Me On, 140-180 BPM): long legato 808s, no slide notes, no
+    // glides, no 1/3-beat bounce. Two-bar call and answer: the call on 1 and 2 (or 1 and the "and" of 2, a short
+    // octave stab on the "and" of 3, a push on 4), the answer on 2 and the "and" of 3; the 8th bar fills with 16ths or a
+    // 32nd roll on beat 4
+    static const Style baton  { { {0,72}, {0,24}, {0,36}, {0,36,72}, {0,24,60,72}, {0,24,72,84} }, 6, false, 0, 0, "baton rouge",
+                                { {24}, {24,60}, {24,60,84}, {24,60,72}, {24,36,60,84} },
+                                { {24,60,84,90}, {24,60,72,76,84}, {24,36,60,72,78,84}, {24,48,60,72,84,90} } };
+    // Detroit (round 54, measured in ShotCalla x3, Creep Low and Big Chicken P, 174-189 BPM): the 3-3-2 bounce on the
+    // dotted quarter (1, the "and" of 2, 4), answered on 2, the "and" of 3 and the "and" of 4; one long note a chord, the
+    // fifth now and then; 16th pickups into the next phrase; no slides
+    static const Style detroit{ { {0,36,72}, {0,36,72,84}, {0,24,48,72} }, 7, false, 0, 0, "detroit",
+                                { {24,60}, {24,60,84}, {24,48,72} },
+                                { {48,60,72,84}, {24,48,60,72,84}, {24,60,72,78,84,90} } };
     static const Style boombap{ { {0}, {0,60}, {0,36,60}, {0,42,60,90}, {0,18,60,78}, {0,30,48,78}, {0,24,36,60,84}, {0,18,36,48,66,84} }, 0, false, .8, 0, "boom bap" };
     static const Style westc  { { {0,60}, {0,36,60}, {0,42,60,84}, {0,30,48,78}, {0,18,48,66,84}, {0,24,42,60,84} }, 4, false, 1.8, 0, "g-funk" };
     static const Style rnb    { { {0}, {0,60}, {0,36,60}, {0,42,72}, {0,30,48,78}, {0,30,60,78} }, 0, false, 1.4, 0, "r&b" };
@@ -142,7 +157,8 @@ inline const Style* styleFor (int genre)
     static const Style pop    { { {0,48}, {0,24,48,72}, {0,24,36,48,72}, {0,12,24,36,48,60,72,84} }, 0, false, .5, 0, "pop" };
     const std::string n = kGenres[std::clamp (genre, 0, kNumGenres - 1)].name;
     if (n == "Baton Rouge") return &baton;
-    if (n == "Trap" || n == "Rage" || n == "Plugg" || n == "Detroit" || n == "Phonk") return &trap;
+    if (n == "Detroit") return &detroit;
+    if (n == "Trap" || n == "Rage" || n == "Plugg" || n == "Phonk") return &trap;
     if (n == "Drill") return &drill;
     if (n == "Hip Hop" || n == "Boom Bap") return &boombap;
     if (n == "West Coast") return &westc;
@@ -298,6 +314,13 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         auto jitter = [&] { double u = r.next(); return u < .25 ? -1 : u < .5 ? 1 : 0; };
         auto jit2 = [&] { double u = r.next(); return u < .2 ? -2 : u < .4 ? -1 : u < .6 ? 1 : u < .75 ? 2 : 0; };
         A = at (base); B = at (base + jit2()); C = at (base + jit2()); D = at (std::min (np - 1, base + 1 + (r.next() < .4 ? 1 : 0)));
+        if (! style->answers.empty())
+        {
+            // call and answer: the density picks how busy each part is, the same across the parts
+            double dens = std::clamp (stops / 100 * gr.density, 0.0, 1.0);
+            auto from = [&] (const std::vector<std::vector<int>>& v, int jit) { int n = (int) v.size(); int i = std::clamp ((int) std::round (dens * (n - 1)) + jit, 0, n - 1); return Template { 1, 1, v[(size_t) i] }; };
+            B = from (style->answers, 0); C = from (style->answers, r.next() < .5 ? 1 : -1); D = from (style->fills, r.next() < .4 ? 1 : 0);
+        }
         // each idea varies inside the style: a hit pushed a 16th, a pickup into the next bar, a hit left out
         auto vary = [&] (Template& t, bool fill)
         {
@@ -312,7 +335,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
             if (h.size() > 2 && r.next() < .15) h.erase (h.begin() + 1 + (std::ptrdiff_t) (r.next() * (double) (h.size() - 1)) % (std::ptrdiff_t) (h.size() - 1));
             std::sort (h.begin(), h.end());
         };
-        vary (B, false); vary (C, false); vary (D, true);
+        if (style->answers.empty()) { vary (B, false); vary (C, false); vary (D, true); }
         // trap-family 808 rolls: the last beat of a bar turns into 32nds or a triplet run
         auto roll = [&] (Template& t)
         {
@@ -324,6 +347,7 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         slideP = std::clamp (slideP * style->slide, 0.0, .98);
     }
     if (flavour == 1) { slideP = std::clamp (slideP * 1.6 + .08, 0.0, .98); rollP = std::clamp (rollP * 1.3, 0.0, .95); }
+    if (style != nullptr && style->slide <= 0) slideP = 0;   // Baton Rouge and Detroit 808s never glide (the person's MIDI)
     const Template* order[8] = { &A, &B, &A, &C, &A, &B, &A, &D };
 
     const bool isDrill = style != nullptr && std::string (style->name) == "drill";
@@ -425,19 +449,19 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
             note = u < (offBeat ? .25 : .45) ? root : u < (offBeat ? .62 : .72) ? (root + 12 <= HIGH + 12 ? root + 12 : root - 12)
                  : u < .84 ? fold (root + 7) : u < .94 ? fold (root + 10) : fold (root + (cc.minor ? 3 : 4));
         }
-        else if (pmode == 6)
+        else if (pmode == 6 || pmode == 7)
         {
-            // Baton Rouge: the 808 walks the key's minor scale under the chord - on the beat the root (or its octave),
-            // off the beat a step down (b7), the fifth below or the minor third; the last hit before a chord change
-            // leads into the next root from a step above, and it glides in
-            ++inChord;
-            int nextT = t + 1; while (nextT < ticks && ! hit[(size_t) nextT]) ++nextT;
-            bool beforeChange = nextT < ticks && chordOf[(size_t) nextT] != ch;
-            double u = r.next(); bool onBeatT = t % BEAT == 0;
-            int b7 = root - 2, fifthDown = root - 5, third = root + (cc.minor ? 3 : 4);
-            if (beforeChange && u < .55) note = fold (rootNote (a.chords[(size_t) chordOf[(size_t) nextT]].pc) + 2);
-            else if (onBeatT) note = u < .7 ? root : fold (root + 12);
-            else note = u < .35 ? fold (b7) : u < .6 ? fold (fifthDown) : u < .78 ? fold (third) : u < .9 ? root : fold (root + 12);
+            // Baton Rouge (6) and Detroit (7), as the person's MIDI moves: the root rings; Baton Rouge stabs the octave on
+            // a short hit at the "and" of 3, and the answer bar's last hit steps off (minor third, second or fifth);
+            // Detroit swaps to the fifth on the call's second hit now and then; the fill bar runs down from the octave
+            int bar = t / TPB, pos = t % TPB, nextT = t + 1; while (nextT < ticks && ! hit[(size_t) nextT]) ++nextT;
+            bool shortHit = nextT - t <= 12, lastInBar = nextT >= (bar + 1) * TPB, fillBar = bar % 8 == 7, answerBar = bar % 2 == 1;
+            double u = r.next(); ++inChord;
+            note = root;
+            if (fillBar && pos >= 48) { static const int run[] = { 12, 10, 7, 5, 3, 0 }; note = fold (root + run[std::min (5, std::max (0, inChord - 2))]); }
+            else if (pmode == 6 && pos == 60 && shortHit && u < .5) note = root + 12 <= HIGH + 12 ? root + 12 : root;
+            else if (pmode == 6 && answerBar && lastInBar && u < .45) note = fold (root + (u < .2 ? (cc.minor ? 3 : 4) : u < .32 ? 2 : 7));
+            else if (pmode == 7 && ! answerBar && pos == 36 && u < .3) note = fold (root + 7);
         }
         else note = t >= creativeFrom ? octave (root) : root;
         // the kit's own movement on the chord: COMPLEX keeps the root and takes the kit's octave jumps; CREATIVE takes
@@ -463,24 +487,6 @@ inline Line write (const Loop& a, double stops, double slide, double rolls, uint
         { line.notes[(size_t) t - 12] = (uint8_t) rootNote (a.chords[(size_t) chordOf[(size_t) prevAt]].pc); line.flags[(size_t) t] |= 1; }
         else if (! change && t - prevAt <= 24 && t - prevAt > 4 && line.notes[(size_t) prevAt] != line.notes[(size_t) t] && r.next() < slideP * (flavour == 1 ? .55 : .3)) line.flags[(size_t) t] |= 1;
         prevAt = t;
-    }
-    // Baton Rouge: long 808s that glide into the next note when it moves (portamento), and an octave dip that slides
-    // back up at the end of every second bar
-    if (style != nullptr && std::string (style->name) == "baton rouge")
-    {
-        double glideP = std::min (.95, .45 + .5 * slide / 100);
-        int prev = -1;
-        for (int t = 0; t < ticks; ++t)
-        {
-            if (! line.notes[(size_t) t]) continue;
-            if (prev >= 0 && t - prev <= 24 && line.notes[(size_t) t] != line.notes[(size_t) prev] && r.next() < glideP) line.flags[(size_t) t] |= 1;
-            prev = t;
-        }
-        for (int b = 1; b < bars; b += 2)
-        {
-            int last = -1; for (int t = b * TPB; t < (b + 1) * TPB && t < ticks; ++t) if (line.notes[(size_t) t]) last = t;
-            if (last > b * TPB + 48 && r.next() < .6 && line.notes[(size_t) last] - 12 >= LOW) { line.notes[(size_t) last] = (uint8_t) (line.notes[(size_t) last] - 12); line.flags[(size_t) last] |= 1; }
-        }
     }
     // drill slide notes (FL Studio's): the 808 keeps hitting the chord's root and each hit glides to a slide note, and
     // the slide notes make the melody, as in the person's Jay Cactus files (808.mid of "Active": B3 hits sliding to

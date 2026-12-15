@@ -108,14 +108,16 @@ public sealed partial class MainForm
         foreach (var m in minis) DrawMiniKnob(g, m);
 
         // the nine effects as the deck's preset buttons
-        using (var f = F(6.5f, true)) Spaced(g, "PRESETS · 9 EFFECTS IN SIGNAL ORDER · TAP TO SWITCH", f, A(Color.White, .55), 306, 318, .12f, 1);
+        using (var f = F(6.5f, true)) Spaced(g, "PRESETS · 9 EFFECTS + THE QUAKE STAGE · TAP TO SWITCH · BARS: LEVEL", f, A(Color.White, .55), 306, 318, .12f, 1);
         for (int i = 0; i < engine.Fx.Slots.Length; ++i)
         {
             var s = engine.Fx.Slots[i];
-            var r = new RectangleF(306 + i * 46.2f, 330, 43, 28);
-            DeckButton(g, "fx" + i, r, s.Name, s.On, 6.2f, (i + 1).ToString());
+            // the nine effects on the first row, the QUAKE stage on the second (round 54, as the plug-in)
+            int col = i < FxRack.Quake ? i : i - FxRack.Quake;
+            var r = new RectangleF(306 + col * 46.2f, i < FxRack.Quake ? 326 : 355, 43, 20);
+            DeckButton(g, "fx" + i, r, s.Name, s.On, 6.0f);
             // the effect's LEVEL: click or drag along the bar (or roll the wheel) to turn the effect up or down
-            var bar = new RectangleF(r.X, 360.5f, 43, 6.5f);
+            var bar = new RectangleF(r.X, r.Y + 22, 43, 5);
             buttons["fxl" + i] = RectangleF.Inflate(bar, 0, 2);
             bool lh = RectangleF.Inflate(bar, 0, 2).Contains(mouse) || fxlDrag == i;
             using (var bp = Round(bar, 3)) { using var bb = new SolidBrush(A(Color.Black, .6)); g.FillPath(bb, bp); using var pen = new Pen(A(Color.White, lh ? .5 : .18), .7f); g.DrawPath(pen, bp); }
@@ -124,11 +126,11 @@ public sealed partial class MainForm
             using (var mk = new SolidBrush(A(Color.White, .5))) g.FillRectangle(mk, bar.X + 1 + (bar.Width - 2) / 1.5f, bar.Y, .8f, bar.Height);
             if (lh) using (var f = F(5.4f, true)) Spaced(g, $"{s.Level * 100:0}%", f, Color.White, bar.X + bar.Width / 2, bar.Y - 6.5f, .05f);
         }
-        using (var f = F(6.6f))
-            Spaced(g, $"{engine.Unison} VOICE{(engine.Unison > 1 ? "S" : "")} · {engine.Detune:0}¢ · SPREAD {engine.Spread:0}% · GROWL {engine.Dragon:0}% · SUB {engine.SubLevel:0}% · BARS UNDER THE EFFECTS: THEIR LEVEL", f, A(Accent, .9), 306, 373, .05f, 1);
+        using (var f = F(7, true)) Spaced(g, "◀ QUAKE STAGE", f, A(Accent, .9), 306 + 6 * 46.2f + 6, 360, .14f, 1);
+        using (var f = F(5.6f)) Spaced(g, "TONE · COLOUR · NOISE · WIDTH", f, A(Color.White, .45), 306 + 6 * 46.2f + 6, 371, .08f, 1);
 
         // the bottom lip: how lines are written (pattern) and where they land (grid, range, names)
-        using (var pen = new Pen(Color.FromArgb(26, 255, 255, 255), .7f)) g.DrawLine(pen, plate.X + 16, 384, plate.Right - 16, 384);
+        using (var pen = new Pen(Color.FromArgb(26, 255, 255, 255), .7f)) g.DrawLine(pen, plate.X + 16, 386, plate.Right - 16, 386);
         DrawPatternRows(g, 402);
         using (var f = F(6, true)) Spaced(g, "PATTERN WRITES THE LINE · GRID, RANGE AND SCALE APPLY TO WHAT YOU HEAR, SAVE AND IMPORT", f, A(Color.White, .34), 56, 430, .06f, 1);
     }
@@ -244,7 +246,7 @@ public sealed partial class MainForm
         for (int i = 0; i < engine.Fx.Slots.Length; ++i)
         {
             var sl = engine.Fx.Slots[i];
-            sl.On = r.NextDouble() < (i >= 6 ? .4 : .22); if (sl.On) on++;
+            sl.On = r.NextDouble() < (i >= FxRack.Quake ? .18 : i >= 6 ? .4 : .22); if (sl.On) on++;
             for (int j = 0; j < sl.P.Length; ++j) sl.P[j] = Math.Round(U(.15, .85), 2);
         }
         SyncMinis();

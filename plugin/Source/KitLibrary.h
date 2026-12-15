@@ -74,7 +74,8 @@ public:
     static juce::String family (const juce::String& g)
     {
         if (g == "Baton Rouge") return "Baton Rouge";   // its own sound (round 53): trap kits would not be it
-        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Detroit" || g == "Phonk" || g == "Jersey Club") return "Trap";
+        if (g == "Detroit") return "Detroit";           // its own bounce (round 54)
+        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Phonk" || g == "Jersey Club") return "Trap";
         if (g == "Drill" || g == "Grime") return "Drill";
         if (g == "Hip Hop" || g == "Boom Bap" || g == "Lo-Fi" || g == "West Coast") return "Hip Hop";
         if (g == "R&B" || g == "Soul" || g == "Gospel" || g == "Pop" || g == "Afrobeats") return "R&B";
@@ -155,8 +156,27 @@ public:
         return "808";
     }
 
+    /// The person's own labels (round 54): knokkin-kit-genres.txt beside the folder list, one "Genre|part of a file
+    /// name" a line; a file whose name holds that part belongs to that genre whatever its folder says.
+    static const juce::StringPairArray& labels()
+    {
+        static juce::StringPairArray l = []
+        {
+            juce::StringPairArray a;
+            juce::StringArray lines; lines.addLines (settingsDir().getChildFile ("knokkin-kit-genres.txt").loadFileAsString());
+            for (auto& ln : lines) { int bar = ln.indexOfChar ('|'); if (bar > 0) a.set (ln.substring (bar + 1).trim().toLowerCase(), ln.substring (0, bar).trim()); }
+            return a;
+        }();
+        return l;
+    }
+
     static juce::String guessGenre (const juce::String& path, double bpm, const juce::String& type)
     {
+        {
+            auto file = juce::File (path).getFileNameWithoutExtension().toLowerCase();
+            auto& l = labels();
+            for (int i = 0; i < l.size(); ++i) if (file.contains (l.getAllKeys()[i])) return l.getAllValues()[i];
+        }
         auto p = path.toLowerCase().replace ("/", "\\");
         auto has = [&] (const char* w) { return p.contains (w); };
         if (has ("drill") || has ("cactus") || has ("\\uk")) return "Drill";

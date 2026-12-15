@@ -522,34 +522,61 @@ int main (int argc, char** argv)
             << "complex trap rhythm from: " << (kitName.isEmpty() ? juce::String ("(no kits)") : kitName) << " " << (r51ok ? "ok" : "NO") << juce::newLine;
         p.setParam ("slide", 0);
     }
-    // round 53: Baton Rouge (the NBA YoungBoy / Fredo Bang sound): the 808 walks off the root, glides, and bounces on
-    // dotted 8ths; its own style, not the trap kits
-    juce::String batonReport; bool batonOk = false;
+    // round 54: Baton Rouge and Detroit as the person's Warpath MIDI has them: no slide notes, no glides, (almost) no
+    // 1/3-beat hits, the call on the one; KITS has their own files; CREATIVE, COMPLEX and KITS all keep to that
+    juce::String batonReport; bool batonOk = true;
+    for (auto gname : { "Baton Rouge", "Detroit" })
     {
-        int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == "Baton Rouge") gi = i;
-        int notesN = 0, offRoot = 0, glides = 0, dotted = 0, octDips = 0;
-        p.followBeat = false; p.following = false; p.setParam ("slide", 40);
-        for (int k = 0; k < 10; ++k)
+        int gi = 0; for (int i = 0; i < kNumGenres; ++i) if (juce::String (kGenres[i].name) == gname) gi = i;
+        int notesN = 0, glides = 0, swoops = 0, third = 0, bars = 0, onOne = 0, offRoot = 0; juce::String kitName;
+        p.followBeat = false; p.following = false; p.setParam ("slide", 60);
+        for (int k = 0; k < 12; ++k)
         {
-            p.patMode = k % 2; p.pickGenre (gi, ""); p.knokk (true);
-            auto l = p.currentLine(); int key = p.key() % 12, prev = -1;
-            auto lp = knokk::stock (key, p.key() < 12, std::max (1, l->ticks / knokk::TPB), gi, 150);
+            static const int modes[] = { 0, 1, 3 };
+            p.patMode = modes[k % 3]; p.pickGenre (gi, ""); p.knokk (true);
+            if (p.patMode == 3 && p.lastKit.isNotEmpty()) kitName = p.lastKit;
+            auto l = p.currentLine(); int key = p.key() % 12;
+            auto lp = knokk::stock (key, p.key() < 12, std::max (1, l->ticks / knokk::TPB), gi, 160);
+            for (int b = 0; b < l->ticks / knokk::TPB; b += 2) { ++bars; if (l->notes[(size_t) (b * knokk::TPB)]) ++onOne; }
             for (int t = 0; t < l->ticks; ++t)
             {
                 if (! l->notes[(size_t) t]) continue;
                 ++notesN;
+                if (l->flags[(size_t) t] & 1) ++glides;
+                if (l->swoop (t)) ++swoops;
+                if (t % 8 == 0 && t % 12 != 0) ++third;
                 int chordPc = lp.chords[(size_t) std::min ((int) lp.chords.size() - 1, t / knokk::BEAT)].pc;
                 if (l->notes[(size_t) t] % 12 != chordPc) ++offRoot;
-                if (l->flags[(size_t) t] & 1) ++glides;
-                int pos = t % knokk::TPB; if (pos == 18 || pos == 30 || pos == 66 || pos == 78) ++dotted;
-                if (prev >= 0 && l->notes[(size_t) prev] - l->notes[(size_t) t] == 12) ++octDips;
-                prev = t;
             }
         }
-        batonOk = notesN > 0 && offRoot * 5 >= notesN && glides * 5 >= notesN && dotted > 0;
-        batonReport << "baton rouge: " << notesN << " notes, " << offRoot << " off the chord root, " << glides << " glide in, " << dotted << " on dotted-8th pushes, "
-                    << octDips << " octave dips " << (batonOk ? "ok" : "NO") << juce::newLine;
+        bool ok = notesN > 0 && glides == 0 && swoops == 0 && third * 100 <= notesN * 3 && onOne * 10 >= bars * 7 && kitName.isNotEmpty();
+        batonOk = batonOk && ok;
+        batonReport << gname << ": " << notesN << " notes, slide notes " << swoops << ", glides " << glides << ", on 1/3 beats " << third << ", calls on the one " << onOne << "/" << bars
+                    << ", off the root " << offRoot << ", KITS " << kitName << " " << (ok ? "ok" : "NO") << juce::newLine;
         p.setParam ("slide", 0);
+    }
+    // round 54: the QUAKE stage - each effect changes the sound, stays finite and never runs away
+    juce::String quakeReport; bool quakeOk = true;
+    {
+        auto run = [&] (int slot)
+        {
+            knokk::Engine e; e.bank = &KnokkinProcessor::bank(); e.sound = 0; e.prepare (48000);
+            if (slot >= 0) { e.fx.on[slot] = true; for (size_t j = 0; j < knokk::FxRack::paramDefs()[(size_t) slot].size(); ++j) e.fx.p[slot][j] = .7; }
+            std::vector<float> L (24000), R (24000); e.noteOn (36, false, 1); e.render (L.data(), R.data(), 24000);
+            double diff = 0, pk = 0; bool finite = true;
+            for (size_t i = 0; i < L.size(); ++i) { finite = finite && std::isfinite (L[i]) && std::isfinite (R[i]); pk = std::max (pk, (double) std::abs (L[i])); diff += std::abs (L[i] - R[i]); }
+            return std::tuple { L, finite, pk, diff };
+        };
+        auto [dry, f0, p0, d0] = run (-1);
+        for (int sl = knokk::FxRack::kQuake; sl < knokk::FxRack::kSlots; ++sl)
+        {
+            auto [wet, f1, p1, d1] = run (sl);
+            double ch = 0; for (size_t i = 0; i < wet.size(); ++i) ch += std::abs (wet[i] - dry[i]);
+            bool ok = f1 && p1 < 1.01 && (ch > 1 || d1 > 1);
+            quakeOk = quakeOk && ok;
+            quakeReport << knokk::FxRack::names()[sl] << (ok ? " ok " : " NO ");
+        }
+        quakeReport = "quake stage: " + quakeReport + juce::newLine;
     }
     // the DAW leads: its PLAY plays the line, its STOP stops KNOKKIN (its own PLAY too)
     juce::String dawReport; bool dawOk = false;
@@ -628,12 +655,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << capReport << batonReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << capReport << quakeReport << batonReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk && batonOk;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk && batonOk && quakeOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }
