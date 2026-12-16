@@ -8,6 +8,9 @@
 #include "KitLibrary.h"
 #include "UserSounds.h"
 #include "Beat.h"
+#include "Types808.h"
+#include "Favorites.h"
+#include "Knobs.h"
 #include "Loopback.h"
 #include <array>
 
@@ -89,6 +92,8 @@ public:
     /// The front's PATTERN lock: locked (the default), the pattern mode stays as chosen; unlocked, every KNOKK picks
     /// CREATIVE, COMPLEX or KITS for you (like an unlocked knob rolls).
     bool patLock = true;
+    int type808 = 0;
+    knokk::KnobReport lastKnobs;   // what ROLLS, SLIDE and DENSITY did to the last line (Knobs.h)   // the deck's 808 TYPE (Types808.h): 0 the genre's own, else one of WavGrind's patterns or Splice's types
     static juce::String patName (int m) { return m == 0 ? "CREATIVE" : m == 1 ? "COMPLEX" : m == 2 ? "SUB" : "KITS"; }
     // ---- the key's scale and how notes are spelled (# or b)
     int scaleMode = 0;   // 0 the key's own (natural minor or major), then the modes, pentatonics and blues

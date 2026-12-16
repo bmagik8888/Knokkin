@@ -391,6 +391,7 @@ void KnokkinProcessor::writeLine()
         loop.keyPc = heardLoop.keyPc; loop.keyMinor = heardLoop.keyMinor;
     }
     knokk::Line l (nb * knokk::TPB);
+    bool usedKit = false;
     // the rhythm: a captured beat's kick when it's followed (every mode but SUB lands on it); else, for COMPLEX and
     // CREATIVE, a real rhythm from the person's MIDI kits for the genre (so it is the genre's own), else its style
     knokk::Rhythm kitR; const knokk::Rhythm* rh = nullptr;
@@ -398,11 +399,27 @@ void KnokkinProcessor::writeLine()
     lastRhythm = {};
     if (onBeat) rh = &beatRhythm;
     else if ((patMode == 0 || patMode == 1) && kitRhythm (kitR)) rh = &kitR;
-    if (patMode == 3 && ! onBeat && writeKit (l)) {}
+    if ((patMode == 0 || patMode == 1) && ! onBeat && type808 > 0)
+    {
+        // an 808 TYPE chosen on the deck writes the line its way over the same chords
+        l = knokk::writeType (loop, type808, seed, params.getRawParameterValue ("slide")->load());
+        lastRhythm = juce::String ("808 TYPE ") + knokk::typeNames()[type808];
+    }
+    else if (patMode == 3 && ! onBeat && writeKit (l)) usedKit = true;
     else if (patMode == 0 || patMode == 1 || patMode == 3)   // COMPLEX: the genre's style; CREATIVE: the same rhythms with a melodic, sliding 808
         l = knokk::write (loop, params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("slide")->load(),
                           params.getRawParameterValue ("rolls")->load(), seed, g, patMode == 0 ? 1 : 0, rh);
     else writeSimple (loop, l);
+    // ROLLS, SLIDE and DENSITY work on every line the way they work in the original (Knobs.h): the kits, the kit
+    // rhythms and the 808 TYPES too (the genre templates already use the original's rules inside write())
+    if (! onBeat && patMode != 2 && (usedKit || rh == &kitR || ((patMode == 0 || patMode == 1) && type808 > 0)))
+    {
+        const auto& gd = kGenres[std::clamp (g, 0, kNumGenres - 1)];
+        const auto* st = knokk::styleFor (g);
+        lastKnobs = knokk::applyKnobs (l, loop, params.getRawParameterValue ("density")->load(), params.getRawParameterValue ("rolls")->load(),
+                                       params.getRawParameterValue ("slide")->load(), seed, gd.roll, gd.slide, st == nullptr || st->slide > 0);
+    }
+    else lastKnobs = {};
     if (patMode != 3) lastKit = {};
     finishLine (l);
     // locked bars keep exactly what they had
@@ -1294,6 +1311,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("pattern", juce::String (patMode) + "," + juce::String (subStyle) + "," + juce::String (quantIndex) + "," + juce::String (octShift) + ","
                                   + juce::String (rangeLow) + "," + juce::String (rangeHigh) + "," + juce::String (nameStyle), nullptr);
     state.setProperty ("patlock", patLock, nullptr);
+    state.setProperty ("type808", type808, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -1328,7 +1346,8 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (pat.size() == 7) { patMode = pat[0].getIntValue(); subStyle = pat[1].getIntValue(); quantIndex = pat[2].getIntValue(); octShift = pat[3].getIntValue();
                            rangeLow = pat[4].getIntValue(); rangeHigh = pat[5].getIntValue(); nameStyle = pat[6].getIntValue(); }
     patLock = (bool) state.getProperty ("patlock", true);
-    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling", "usersound", "patlock" }) state.removeProperty (id, nullptr);
+    type808 = juce::jlimit (0, knokk::kNumTypes - 1, (int) state.getProperty ("type808", 0));
+    for (auto id : { "line", "ticks", "seed", "knoblock", "barlock", "body", "paint", "generated", "bpm", "pattern", "decklock", "scale", "spelling", "usersound", "patlock", "type808" }) state.removeProperty (id, nullptr);
     params.replaceState (state);
 }
 

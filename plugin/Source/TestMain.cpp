@@ -578,6 +578,48 @@ int main (int argc, char** argv)
         }
         quakeReport = "quake stage: " + quakeReport + juce::newLine;
     }
+    // round 55: the 808 TYPES (WavGrind's patterns, Splice's types) and FAVS
+    juce::String typeReport; bool typeOk = true;
+    {
+        auto loop = knokk::stock (5, true, 8, 0, 140);
+        for (int ty = 1; ty < knokk::kNumTypes; ++ty)
+        {
+            auto l = knokk::writeType (loop, ty, 1234u + (uint32_t) ty, 50);
+            int n = 0, slides = 0, sw = 0, ghosts = 0; bool one = l.notes[0] != 0;
+            for (int t = 0; t < l.ticks; ++t) if (l.notes[(size_t) t]) { ++n; if (l.flags[(size_t) t] & 1) ++slides; if (l.swoop (t)) ++sw; if (l.vel (t) < 60) ++ghosts; }
+            bool ok = n > 0 && (one || ty == 13) && (slides == 0 || ty == 9 || ty == 15 || ty == 17) && (sw == 0 || ty == 16) && (ty != 14 || ghosts > 0) && (ty != 16 || sw > 0) && (ty != 9 || slides > 0);
+            typeOk = typeOk && ok;
+            typeReport << knokk::typeNames()[ty] << " " << n << (ok ? "" : " NO") << ", ";
+        }
+        // FAVS: a favourite comes back, and goes again
+        auto& f = knokk::Favorites::get(); juce::String probe = "KNOKKIN test sound";
+        bool added = f.toggle ("sound", probe), listed = f.list ("sound").contains (probe), removed = ! f.toggle ("sound", probe), gone = ! f.has ("sound", probe);
+        bool favOk = added && listed && removed && gone; typeOk = typeOk && favOk;
+        typeReport = "808 types: " + typeReport + "favs " + (favOk ? "ok" : "NO") + juce::newLine;
+        p.type808 = 0;
+    }
+    // round 56: ROLLS, SLIDE and DENSITY work on every line, the original's way (Knobs.h)
+    {
+        auto loop = knokk::stock (5, true, 8, 0, 140);
+        auto base = knokk::writeType (loop, 1, 77u, 0);   // a plain kick-locked line, like a kit
+        auto count = [] (const knokk::Line& l, int& rollsN, int& slidesN) { int n = 0; rollsN = slidesN = 0; int prev = -99;
+            for (int t = 0; t < l.ticks; ++t) if (l.notes[(size_t) t]) { ++n; if (t - prev <= 4) ++rollsN; if (l.flags[(size_t) t] & 1) ++slidesN; prev = t; } return n; };
+        int r0, s0; int n0 = count (base, r0, s0);
+        auto at = [&] (double d, double ro, double sl, bool slides = true) { auto l = base; knokk::applyKnobs (l, loop, d, ro, sl, 5u, 1, 1, slides); return l; };
+        int rr, ss;
+        int nDef = count (at (40, 30, 0), rr, ss); bool same = nDef == n0 && rr == r0 && ss == s0;
+        int nLow = count (at (0, 30, 0), rr, ss), nHigh = count (at (100, 30, 0), rr, ss);
+        count (at (40, 100, 0), rr, ss); int rollsHi = rr;
+        auto rolled = at (40, 100, 0); int rollsN2, s2; count (rolled, rollsN2, s2);
+        auto unrolled = rolled; knokk::applyKnobs (unrolled, loop, 40, 0, 0, 6u); int rollsGone, s3; count (unrolled, rollsGone, s3);
+        count (at (40, 30, 100), rr, ss); int slidesHi = ss;
+        count (at (40, 30, 100, false), rr, ss); int slidesBaton = ss;
+        bool ok = same && nLow < n0 && nHigh > n0 && rollsHi > 0 && rollsGone == 0 && slidesHi > 0 && slidesBaton == 0;
+        typeOk = typeOk && ok;
+        typeReport << "knobs: default keeps the line " << (same ? "yes" : "NO") << ", density 0/40/100 = " << nLow << "/" << n0 << "/" << nHigh
+                   << " stops, rolls 100 = " << rollsHi << " roll hits, rolls 0 leaves " << rollsGone << ", slide 100 = " << slidesHi
+                   << " slides, Baton Rouge " << slidesBaton << (ok ? " ok" : " NO") << juce::newLine;
+    }
     // the DAW leads: its PLAY plays the line, its STOP stops KNOKKIN (its own PLAY too)
     juce::String dawReport; bool dawOk = false;
     {
@@ -635,6 +677,15 @@ int main (int argc, char** argv)
             juce::PNGImageFormat png;
             if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
         }
+        if (ke != nullptr)
+        {
+            // the bank's FAVS tab
+            ke->setPage (KnokkinEditor::bank); ke->setBankTab (6);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto f = outDir.getChildFile ("knokkin-favs.png"); f.deleteFile();
+            juce::PNGImageFormat png; if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+            ke->setBankTab (0);
+        }
         if (ke != nullptr) ke->setPage (KnokkinEditor::front);
         // how long a frame takes to draw while the line plays (the car knocks, the weather moves)
         juce::Image frame (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
@@ -655,12 +706,12 @@ int main (int argc, char** argv)
            << "wav file: " << wavOut.getFileName() << " (" << (int) wavOut.getSize() << " bytes), sound: " << sndOut.getFileName() << " (" << (int) sndOut.getSize() << " bytes)\n"
            << "knob lock kept: " << (knobLockOk ? "yes" : "NO") << ", bar lock kept: " << (barLockOk ? "yes" : "NO") << "\n"
            << "frame while playing: " << juce::String (frameMs, 1) << " ms at 1140 x 705\n"
-           << capReport << quakeReport << batonReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
+           << capReport << typeReport << quakeReport << batonReport << r51 << rollReport << followReport << styleReport << drillReport << dawReport << "deck random rolled: " << (deckRolled ? "yes" : "NO") << ", deck lock kept: " << (deckKept ? "yes" : "NO") << "\n"
            << "neural note: " << (nnAvail ? juce::String (nnAll) + " notes, " + juce::String (nnBass) + " in the bass voice, " + juce::String (nnMs, 0) + " ms" : "OFF - " + knokk::Neural::get().problem()) << "\n";
     outDir.getChildFile ("knokkin-test.txt").replaceWithText (report);
     std::cout << report;
     bool ok = KnokkinProcessor::bank().size() >= 275 && stops > 0 && peak > 0.05f && midiOn > 0 && midiPeak > 0.05f && stops2 == stops
-              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk && batonOk && quakeOk;
+              && wavOut.getSize() > 10000 && sndOut.getSize() > 1000 && nnAvail && nnBass > 0 && knobLockOk && barLockOk && deckRolled && deckKept && rollOk && drillOk && dawOk && r51ok && capOk && batonOk && quakeOk && typeOk;
     std::cout << (ok ? "PASS" : "FAIL") << std::endl;
     return ok ? 0 : 1;
 }

@@ -99,8 +99,10 @@ public sealed partial class MainForm
         DeckButton(g, "det:split", new RectangleF(138, 332, 50, 22), $"SPLIT {detect.SplitSens:0}", detect.SplitSens >= 50, 5.8f);
         DeckButton(g, "det:min", new RectangleF(190, 332, 50, 22), $"MIN {detect.MinNoteMs:0}", false, 5.8f);
         DeckButton(g, "det:bend", new RectangleF(242, 332, 48, 22), detect.Bends ? "BENDS" : "NO BEND", detect.Bends, 5.8f);
-        using (var f = F(6.3f))
-            Spaced(g, $"NOTES LOCK TO {ScaleLabel.ToUpperInvariant()} · RIGHT-CLICK STEPS BACK", f, A(Color.White, .42), 40, 360, .05f, 1);
+        // 808 TYPE (round 55): the website lessons - WavGrind's 9 patterns and Splice's 8 types - for CREATIVE and COMPLEX
+        DeckButton(g, "pat:typeback", new RectangleF(38, 358, 16, 20), "◀", false, 6.0f);
+        DeckButton(g, "pat:type", new RectangleF(56, 358, 216, 20), "808 TYPE · " + Types808.Names[Math.Clamp(type808, 0, Types808.Names.Length - 1)], type808 > 0, 5.8f);
+        DeckButton(g, "pat:typefwd", new RectangleF(274, 358, 16, 20), "▶", false, 6.0f);
 
         // the tone section
         using (var f = F(7.5f, true)) Spaced(g, "TONE · STACK · GROWL · SUB · FM · FILTER · ADSR", f, A(Color.White, .82), 306, 104, .12f, 1);

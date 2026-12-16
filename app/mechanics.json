@@ -361,7 +361,7 @@
    "name": "humanize velocity range",
    "group": "piano roll",
    "value": 16,
-   "unit": "Â±",
+   "unit": "Ã‚Â±",
    "estimated": true,
    "source": "our own setting"
   },
@@ -845,7 +845,7 @@
   {
    "group": "genres",
    "name": "Rage / Plugg / Detroit / Boom Bap",
-   "value": "1.30/1.45/1.20 · 0.75/0.80/1.05 · 1.35/1.20/0.70 · 0.95/0.35/0.40 (density/rolls/slide)",
+   "value": "1.30/1.45/1.20 Â· 0.75/0.80/1.05 Â· 1.35/1.20/0.70 Â· 0.95/0.35/0.40 (density/rolls/slide)",
    "source": "808 Finder 2 genre list (person's pictures); our own numbers",
    "estimated": true
   },
@@ -1596,6 +1596,128 @@
    "name": "baton rouge lead-in from a step above",
    "group": "baton rouge",
    "value": 0.55,
+   "estimated": true
+  },
+  {
+   "name": "stops per bar at DENSITY d",
+   "group": "knobs",
+   "value": "1 + 8 (d/100)^2 + 0.9 (1 - fast)",
+   "source": "the original page script write(): target"
+  },
+  {
+   "name": "fast lane",
+   "group": "knobs",
+   "value": "clamp((bpm - 100) / 24, 0, 1)",
+   "source": "the original page script write()"
+  },
+  {
+   "name": "bar 4 roll chance",
+   "group": "knobs",
+   "value": "rolls / 100",
+   "source": "the original page script write(): uC < rollP"
+  },
+  {
+   "name": "bar 8 roll chance",
+   "group": "knobs",
+   "value": "min(1, 1.5 x rolls / 100)",
+   "source": "the original page script write(): D"
+  },
+  {
+   "name": "slide chance",
+   "group": "knobs",
+   "value": "(slide / 100)^2.6, x0.5 under 120 BPM",
+   "source": "the original page script write(): slideP"
+  },
+  {
+   "name": "slide into a change within an 8th",
+   "group": "knobs",
+   "value": 0.7,
+   "source": "the original page script write()"
+  },
+  {
+   "name": "slide pickup an 8th before a change",
+   "group": "knobs",
+   "value": 0.5,
+   "source": "the original page script write()"
+  },
+  {
+   "name": "slide between close stops",
+   "group": "knobs",
+   "value": 0.3,
+   "source": "the original page script write()"
+  },
+  {
+   "name": "glide tau",
+   "group": "knobs",
+   "value": "(slide x 0.25 / 100 + 0.03) / 3 s",
+   "source": "voice 0x180531670 (Dsp.h noteOn)"
+  },
+  {
+   "name": "drive shaper",
+   "group": "knobs",
+   "value": "pre 1 + 5d, post 0.4/pre + 0.6, mix min(10d, 1), ADAA tanh via log cosh",
+   "source": "shaper 0x1805319c0"
+  },
+  {
+   "name": "knob stage neutral DENSITY",
+   "group": "knobs",
+   "value": 40,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "knob stage neutral ROLLS",
+   "group": "knobs",
+   "value": 30,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "knob stage density top",
+   "group": "knobs",
+   "value": "ceil(stops per bar) + 1",
+   "estimated": true
+  },
+  {
+   "name": "knob stage roll above 30",
+   "group": "knobs",
+   "value": "(rolls - 30) / 70 x genre roll",
+   "estimated": true
+  },
+  {
+   "name": "knob stage roll bar 2 above 60",
+   "group": "knobs",
+   "value": "(rolls - 60) / 40 x 0.5",
+   "estimated": true
+  },
+  {
+   "name": "knob stage roll spacing",
+   "group": "knobs",
+   "value": "3 ticks 50%, 4 ticks 40%, 2 ticks 10%; no-glide genres 3 ticks 60%, 6 ticks 40%",
+   "estimated": true
+  },
+  {
+   "name": "knob stage roll climbs an octave",
+   "group": "knobs",
+   "value": 0.22,
+   "estimated": true
+  },
+  {
+   "name": "808 types",
+   "group": "808 type",
+   "value": 18,
+   "estimated": true
+  },
+  {
+   "name": "808 type ghost velocity",
+   "group": "808 type",
+   "value": 42,
+   "estimated": true
+  },
+  {
+   "name": "favourites file",
+   "group": "favs",
+   "value": "%APPDATA%\\EightFoldAudio\\knokkin-favorites.txt, kind|name",
    "estimated": true
   }
  ]

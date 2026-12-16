@@ -1,6 +1,6 @@
 #pragma once
-// The theme bank in the plug-in: the desktop app's 160 skins, each with its own street, car and colours, and the
-// eight cars. Resources/stage is exported by the desktop app (Subline --pluginstage): themes.txt, bodies.txt, every
+// The theme bank in the plug-in: the desktop app's 160 skins plus 44 new themes, each with its own street, car and colours, and the
+// 14 cars. Resources/stage is exported by the desktop app (Subline --pluginstage): themes.txt, bodies.txt, every
 // theme's street (b000.jpg ...) and every car cut out unpainted (car0.png ...) with its window mask (win0.png ...).
 #include <juce_core/juce_core.h>
 #include <juce_graphics/juce_graphics.h>

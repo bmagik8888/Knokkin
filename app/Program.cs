@@ -120,7 +120,17 @@ static class Program
                 }
                 double h0 = Hz(false), h1 = Hz(true);
                 rows.Add($"808 pitch without slide note {h0:0.0} Hz, with an octave slide note {h1:0.0} Hz, ratio {h1 / Math.Max(1, h0):0.00}");
-                bool pass = notes > 0 && offGrid == 0 && bounce > 0 && slides > notes * .2 && slides < notes * .75 && midiSlides == slides && Math.Abs(h1 / Math.Max(1, h0) - 2) < .12;
+                // round 56: ROLLS, SLIDE and DENSITY on a kit-style line (Knobs.cs), as the plug-in's test
+                var kl = Gen.Stock(new Key { Pc = 5, Minor = true }, 8, 0, 140);
+                var kbase = Types808.Write(kl, 1, 77u, 0);
+                (int n, int rolls, int slides) Count(Line l) { int n = 0, ro = 0, sl = 0, prev = -99; for (int t = 0; t < l.Ticks; ++t) if (l.Notes[t] != 0) { ++n; if (t - prev <= 4) ++ro; if ((l.Flags[t] & 1) != 0) ++sl; prev = t; } return (n, ro, sl); }
+                Line At(double d, double ro, double sl, bool ok = true) { var l = kbase.Clone(); Knobs.Apply(l, kl, d, ro, sl, 5u, 1, 1, ok); return l; }
+                var c0 = Count(kbase); var cDef = Count(At(40, 30, 0));
+                var rolled = At(40, 100, 0); var unrolled = rolled.Clone(); Knobs.Apply(unrolled, kl, 40, 0, 0, 6u);
+                int nLow = Count(At(0, 30, 0)).n, nHigh = Count(At(100, 30, 0)).n, rHi = Count(rolled).rolls, rGone = Count(unrolled).rolls, sHi = Count(At(40, 30, 100)).slides, sBaton = Count(At(40, 30, 100, false)).slides;
+                bool knobsOk = cDef == c0 && nLow < c0.n && nHigh > c0.n && rHi > 0 && rGone == 0 && sHi > 0 && sBaton == 0;
+                rows.Add($"knobs: default keeps the line {(cDef == c0 ? "yes" : "NO")}, density 0/40/100 = {nLow}/{c0.n}/{nHigh} stops, rolls 100 = {rHi} roll hits, rolls 0 leaves {rGone}, slide 100 = {sHi} slides, Baton Rouge {sBaton}{(knobsOk ? " ok" : " NO")}");
+                bool pass = notes > 0 && offGrid == 0 && bounce > 0 && slides > notes * .2 && slides < notes * .75 && midiSlides == slides && Math.Abs(h1 / Math.Max(1, h0) - 2) < .12 && knobsOk;
                 rows.Add(pass ? "PASS" : "FAIL");
                 File.WriteAllLines(path, rows);
                 return pass ? 0 : 1;

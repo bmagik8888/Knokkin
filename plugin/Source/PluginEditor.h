@@ -121,6 +121,7 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
     enum Page { front, deck, roll, neural, themes, genres, keys, bank };
     void setPage (Page p);
+    void setBankTab (int t) { bankTab = t; }   // the test's pictures
 
 private:
     using R = face::R; using P = face::P;
@@ -142,7 +143,9 @@ private:
     void drawScope (juce::Graphics&, R r, const knokk::Sound& s);
     void drawMini (juce::Graphics&, const juce::String& id, const juce::String& text, float x, float y, int align);
     void drawBank (juce::Graphics&);
-    void drawYours (juce::Graphics&, R tr);   // the bank's YOURS tab: your own packs, their artwork and sounds
+    void drawYours (juce::Graphics&, R tr);
+    void drawFavs (juce::Graphics&, R tr);     // the bank's FAVS tab: go-to sounds, themes and cars (round 55)
+    void favCommand (const juce::String& id, bool right);   // the bank's YOURS tab: your own packs, their artwork and sounds
     void drawBackdrop (juce::Graphics&);
     void drawPanel (juce::Graphics&, R r);
     void chip (juce::Graphics&, const juce::String& id, R r, const juce::String& label, bool on, bool hot = false, float font = 8.5f);

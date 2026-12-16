@@ -15,6 +15,8 @@ public sealed partial class MainForm
 {
     enum PatMode { Creative, Complex, Sub, Kits }
     PatMode patMode = PatMode.Kits;                 // as the plug-in: the person's own MIDI kits first
+    Knobs.Report lastKnobs;                         // what ROLLS, SLIDE and DENSITY did to the last line
+    int type808;                                  // 808 TYPE (round 55): 0 AUTO = the genre's own pattern
     bool patLock = true;                            // the front's PATTERN lock (unlocked: KNOKK picks the mode)
     string lastKit = "";
     static string PatName(PatMode m) => m switch { PatMode.Creative => "CREATIVE", PatMode.Complex => "COMPLEX", PatMode.Sub => "SUB", _ => "KITS" };
@@ -127,6 +129,15 @@ public sealed partial class MainForm
                 if (heard == null) { status = "FOLLOW BASS LINE needs a CAPTURE or a loop first: the detector hears the bass in it"; followBass = false; Invalidate(); return; }
                 followBass = !followBass; if (!followBass) followBeat = false; break;
             case "pat:spin": NewLine(); return;
+            case "pat:type": case "pat:typeback": case "pat:typefwd":
+                {
+                    int n = Types808.Names.Length, d = id == "pat:typeback" || (id == "pat:type" && back) ? -1 : 1;
+                    type808 = (type808 + d + n) % n; followBass = false;
+                    if (type808 > 0 && patMode is not (PatMode.Creative or PatMode.Complex)) patMode = PatMode.Complex;
+                    undo.Push(line.Clone()); Rewrite(); Remember();
+                    status = $"808 TYPE · {Types808.Names[type808]}: {Types808.Lessons[type808]}";
+                    Invalidate(); return;
+                }
             case "grid:quant": quantIndex = (quantIndex + dir + QuantNames.Length) % QuantNames.Length; break;
             case "grid:octdown": octShift = Math.Max(-2, octShift - 1); break;
             case "grid:octup": octShift = Math.Min(2, octShift + 1); break;

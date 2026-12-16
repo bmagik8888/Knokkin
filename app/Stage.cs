@@ -38,6 +38,8 @@ public static partial class Stage
     // trunk rectangles and door pods read off each photograph (x, y, width, height as fractions)
     public static readonly Body[] Bodies =
     {
+    // NOTE 2026-12-16: 6 new car bodies (index 8-13) are already in the plug-in stage (plugin/Resources/stage/bodies.txt).
+    // Add them after the 8 old bodies, in the same order. Steps: NEW-THEMES-AND-CARS.md in the project root.
         new("BOX SEDAN",   "doors.jpg",    178, "1989 teal box sedan · wire rims · trunk sub wall", .10f, .09f, .30f, .54f, .77f, .52f) { Wheels = new[] { (830,488,96,108), (448,492,82,58), (1290,445,68,86) },
                                                                                                                          Keep = new[] { new PointF[] { new(900,455), new(1240,445), new(1240,470), new(1230,473), new(1080,497), new(930,509), new(900,509) } } },
         new("BOAT TAIL",   "cars/boat.jpg",  16, "burnt-orange 71 boat-tail coupe",                   .09f, .09f, .32f, .62f, .80f, .55f) { Wheels = new[] { (802,485,104,113), (465,482,80,53), (1268,445,74,68) } },

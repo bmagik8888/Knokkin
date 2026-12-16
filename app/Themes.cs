@@ -17,6 +17,8 @@ public sealed class Theme
 
 public static class ThemeBank
 {
+    // NOTE 2026-12-16: 44 new themes are already in the plug-in stage (plugin/Resources/stage/themes.txt rows 161-204).
+    // Add them to All below with the rest of the themes. Steps: NEW-THEMES-AND-CARS.md in the project root.
     public const int MNone = 0, MSnow = 1, MHeart = 2, MEgg = 3, MFirework = 4, MPumpkin = 5, MTree = 6,
         MStar = 7, MBall = 8, MWave = 9, MBolt = 10, MLeaf = 11, MFlower = 12, MSun = 13, MVinyl = 14,
         MSpray = 15, MBubble = 16, MGrid = 17, MConfetti = 18, MMoon = 19, MFlame = 20, MClover = 21,

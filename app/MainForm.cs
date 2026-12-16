@@ -182,6 +182,8 @@ public sealed partial class MainForm : Form
             if (ShowList) trainsOpen = true;
         }
         if (TestLock) ToggleLock(1);
+        if (TestView == "favs") { trainsOpen = true; soundTab = "FAVS"; }
+        if (TestView == "type808") { patMode = PatMode.Complex; type808 = 9; view = View.Dragon; Rewrite(); }
         if (TestView == "rolldemo") { editing = true; RollDemo(); }
         else if (TestView == "scales") { editing = true; RollDemo(); scaleIndex = 3; scaleRoot = loop.Key.Pc; scaleLock = true; scaleOpen = true; }
         else if (TestView == "rollscale") { editing = true; RollDemo(); scaleIndex = 6; scaleRoot = loop.Key.Pc; scaleLock = true; }
@@ -286,9 +288,18 @@ public sealed partial class MainForm : Form
         bool onBeat = followBeat && beatRhythm != null && patMode != PatMode.Sub;
         Gen.Rhythm rh = onBeat ? beatRhythm : patMode is PatMode.Complex or PatMode.Creative ? KitCache.RhythmFor(gname, seed) : null;
         Line next = null; lastKit = "";
+        if (patMode is PatMode.Creative or PatMode.Complex && !onBeat && type808 > 0) next = Types808.Write(loop, type808, seed, K("slide").Val);
         if (patMode == PatMode.Kits && !onBeat) next = KitCache.WriteKit(loop, gname, seed, out lastKit);
         if (next == null && patMode != PatMode.Sub)
             next = Gen.Write(loop, K("stops").Val, K("slide").Val, K("rolls").Val, seed, genreIndex, patMode == PatMode.Creative ? 1 : 0, rh);
+        // ROLLS, SLIDE and DENSITY work on every line, the original's way (Knobs.cs): kits, kit rhythms and 808 TYPES too
+        bool typed = patMode is PatMode.Creative or PatMode.Complex && type808 > 0;
+        if (next != null && !onBeat && patMode != PatMode.Sub && (lastKit.Length > 0 || typed || (rh != null && !rh.FromBeat)))
+        {
+            var gd = Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)];
+            lastKnobs = Knobs.Apply(next, loop, K("stops").Val, K("rolls").Val, K("slide").Val, seed, gd.Roll, gd.Slide, gd.Slide > 0);
+        }
+        else lastKnobs = null;
         next ??= WriteSimple(loop);
         // a locked bar keeps what it has while the other bars are written again
         bool sameLength = line != null && line.Ticks == next.Ticks;
@@ -1197,8 +1208,103 @@ public sealed partial class MainForm : Form
 
     // ------------------------------------------------------------------ the sound list: 808s, bass sounds and your own, kept apart
 
-    static readonly string[] SoundTabs = { "808", "BASS", "DONK", "REESE", "SUB", "MINE" };
-    static readonly string[] SoundTabNames = { "808s", "BASS", "DONK", "REESE", "SUBS", "YOURS" };
+    static readonly string[] SoundTabs = { "808", "BASS", "DONK", "REESE", "SUB", "MINE", "FAVS" };
+    static readonly string[] SoundTabNames = { "808s", "BASS", "DONK", "REESE", "SUBS", "YOURS", "FAVS" };
+    static readonly string[] FavKinds = { "sound", "theme", "car" };
+    static int FavTotal => FavKinds.Sum(k => Favorites.List(k).Count);
+    string[] FavNow => new[] { engine.Sounds[Math.Clamp(engine.Train, 0, engine.Sounds.Length - 1)].Name, T.Name, CurrentBody.Name };
+
+    /// <summary>A five-point star: gold when it's a favourite, an outline otherwise.</summary>
+    static void DrawStar(Graphics g, float cx, float cy, float rad, bool on, bool hot = false)
+    {
+        var pts = new PointF[10];
+        for (int i = 0; i < 10; ++i)
+        {
+            double a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 == 0 ? rad : rad * .45;
+            pts[i] = new PointF(cx + (float)(Math.Cos(a) * rr), cy + (float)(Math.Sin(a) * rr));
+        }
+        if (on) { using var br = new SolidBrush(Color.FromArgb(255, 214, 92)); g.FillPolygon(br, pts); }
+        using var pen = new Pen(on ? Color.FromArgb(255, 236, 160) : Color.FromArgb(hot ? 220 : 110, 255, 255, 255), 1f);
+        g.DrawPolygon(pen, pts);
+    }
+
+    RectangleF FavItem(int c, int j) => new(TrainsR.X + 12 + c * 158, TrainsR.Y + 58 + j * 17, 154, 16);
+    RectangleF FavAdd(int c) => new(TrainsR.X + 12 + c * 158, TrainsR.Y + 324, 154, 20);
+
+    /// <summary>FAVS (round 55, as the plug-in): your go-to sounds, themes and cars in three columns. Click one to use it,
+    /// right-click to take it away; the chips at the bottom add what you have on now.</summary>
+    void DrawFavs(Graphics g)
+    {
+        var tr = TrainsR; string[] heads = { "SOUNDS", "THEMES", "CARS" }; var now = FavNow;
+        using var f = F(9f);
+        using var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        for (int c = 0; c < 3; ++c)
+        {
+            var list = Favorites.List(FavKinds[c]);
+            using (var hf = F(7.5f, true)) Spaced(g, $"{heads[c]} · {list.Count}", hf, A(Accent, .9), tr.X + 18 + c * 158, tr.Y + 40, .14f, 1);
+            int rows = Math.Min(list.Count, 15);
+            for (int j = 0; j < rows; ++j)
+            {
+                var r = FavItem(c, j); buttons[$"fav:{c}:{j}"] = r;
+                bool on = list[j] == now[c], hv = r.Contains(mouse);
+                if (hv || on) { using var hb = new SolidBrush(A(Accent, on ? .2 : .1)); using var hp = Round(r, 3); g.FillPath(hb, hp); }
+                DrawStar(g, r.X + 9, r.Y + 8, 4.5f, true);
+                using var br = new SolidBrush(on ? Hex("#ffffff") : hv ? Hex("#dbdcde") : Hex("#b3b4bd"));
+                g.DrawString(list[j], f, br, new RectangleF(r.X + 18, r.Y + 2, r.Width - 20, 14), fmt);
+            }
+            if (list.Count == 0)
+            {
+                using var eb = new SolidBrush(Hex("#6c6d76")); using var ef = F(7.5f);
+                g.DrawString(c == 0 ? "Tap the star by any sound" : c == 1 ? "Right-click a skin in THEMES" : "Add the car you're driving", ef, eb, new RectangleF(tr.X + 14 + c * 158, tr.Y + 60, 150, 30));
+            }
+            bool has = Favorites.Has(FavKinds[c], now[c]);
+            string what = c == 0 ? "SOUND" : c == 1 ? "THEME" : "CAR";
+            Chip(g, "fav+:" + c, FavAdd(c), (has ? "− TAKE AWAY THIS " : "+ ADD THIS ") + what, !has, font: 6.6f);
+        }
+        using var hf2 = F(7.5f); using var hb2 = new SolidBrush(Hex("#7c7d86"));
+        g.DrawString("Your go-to sounds, themes and cars · click one to use it · right-click to take it away · shared with the plug-in", hf2, hb2, tr.X + 14, tr.Bottom - 18);
+    }
+
+    /// <summary>A click in FAVS: use the favourite, take it away (right-click), or add what you have on now.</summary>
+    bool FavClick(bool right)
+    {
+        var now = FavNow;
+        for (int c = 0; c < 3; ++c)
+        {
+            if (FavAdd(c).Contains(mouse))
+            {
+                status = Favorites.Toggle(FavKinds[c], now[c]) ? $"{now[c]} is in your FAVS" : $"{now[c]} left your FAVS";
+                Invalidate(); return true;
+            }
+            var list = Favorites.List(FavKinds[c]);
+            for (int j = 0; j < Math.Min(list.Count, 15); ++j)
+            {
+                if (!FavItem(c, j).Contains(mouse)) continue;
+                string name = list[j];
+                if (right) { Favorites.Toggle(FavKinds[c], name); status = $"{name} left your FAVS"; Invalidate(); return true; }
+                if (c == 0)
+                {
+                    int i = Array.FindIndex(engine.Sounds, s => s.Name == name);
+                    if (i < 0) { status = $"{name} isn't in this KNOKKIN's bank (right-click to take it away)"; Invalidate(); return true; }
+                    SelectTrain(i); status = $"Wearing {name} from your FAVS";
+                }
+                else if (c == 1)
+                {
+                    int ti = ThemeBank.IndexOf(name);
+                    if (ti < 0) { status = $"{name} isn't a theme here"; Invalidate(); return true; }
+                    ApplyTheme(ti); status = $"Theme {name} from your FAVS";
+                }
+                else
+                {
+                    int bi = Array.FindIndex(Stage.Bodies, b => b.Name == name);
+                    if (bi < 0) { status = $"{name} isn't a car here"; Invalidate(); return true; }
+                    photoBody = bi; stageKey = null; status = $"Car: {name} from your FAVS";
+                }
+                Invalidate(); return true;
+            }
+        }
+        return false;
+    }
     string soundTab = "808";
     string CatOf(int i) => engine.Sounds[i].Mine ? "MINE" : engine.Sounds[i].Category;
     List<int> TabItems(string cat) => Enumerable.Range(0, engine.Sounds.Length).Where(i => CatOf(i) == cat).ToList();
@@ -1225,13 +1331,14 @@ public sealed partial class MainForm : Form
                 using var pen = new Pen(on ? Accent : A(Color.White, .16)); g.DrawPath(pen, p);
             }
             using var tf = F(7.5f, true);
-            Spaced(g, $"{SoundTabNames[k]} · {TabItems(SoundTabs[k]).Count}", tf, on ? Accent : hv ? Hex("#dbdcde") : Hex("#94959f"), r.X + r.Width / 2, r.Y + 4.5f, .08f);
+            Spaced(g, $"{SoundTabNames[k]} · {(SoundTabs[k] == "FAVS" ? FavTotal : TabItems(SoundTabs[k]).Count)}", tf, on ? Accent : hv ? Hex("#dbdcde") : Hex("#94959f"), r.X + r.Width / 2, r.Y + 4.5f, .08f);
         }
         Chip(g, "bankclose", new RectangleF(tr.Right - 50, tr.Y + 8, 40, 18), "ESC", false, font: 7);
         using var f = F(9.5f);
         using var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
         var sounds = engine.Sounds; var items = TabItems(soundTab);
-        for (int j = 0; j <= items.Count; ++j)
+        if (soundTab == "FAVS") DrawFavs(g);
+        for (int j = 0; j <= items.Count && soundTab != "FAVS"; ++j)
         {
             var r = TrainItem(j); bool hv = r.Contains(mouse), on = j < items.Count && items[j] == engine.Train;
             if (hv || on) { using var hb = new SolidBrush(A(Accent, on ? .2 : .1)); using var hp = Round(r, 3); g.FillPath(hb, hp); }
@@ -1243,7 +1350,9 @@ public sealed partial class MainForm : Form
                 continue;
             }
             using var br = new SolidBrush(on ? Hex("#ffffff") : hv ? Hex("#dbdcde") : Hex("#b3b4bd"));
-            g.DrawString(sounds[items[j]].Name, f, br, new RectangleF(r.X + 8, r.Y + 3, r.Width - 10, 15), fmt);
+            g.DrawString(sounds[items[j]].Name, f, br, new RectangleF(r.X + 8, r.Y + 3, r.Width - 26, 15), fmt);
+            bool fav = Favorites.Has("sound", sounds[items[j]].Name);
+            if (fav || hv) DrawStar(g, r.Right - 10, r.Y + r.Height / 2, 4.5f, fav, StarR(r).Contains(mouse));
         }
         // the card: the car, the sound's name and kind, its scope, WEAR IT
         var card = CardRect;
@@ -1295,11 +1404,13 @@ public sealed partial class MainForm : Form
         using var hb2 = new SolidBrush(Hex("#7c7d86"));
         string foot = soundTab switch
         {
-            "808" => "808s tuned to C1 with a pitch drop · click one to hear it · arrows step through this list",
+            "808" => "808s tuned to C1 with a pitch drop · click one to hear it · the star keeps it in FAVS",
             "BASS" => "Bass synths, plucks and subs tuned to C2 · click one to hear it",
-            _ => items.Count > 0 ? "Your own sounds · right-click one to remove it" : "Drop WAVs onto the sound box, or add them here",
+            "FAVS" => "",
+            "MINE" => items.Count > 0 ? "Your own sounds · right-click one to remove it · the star keeps it in FAVS" : "Drop WAVs onto the sound box, or add them here",
+            _ => "Click one to hear it · the star (or a right-click) keeps it in FAVS",
         };
-        g.DrawString(foot, hf2, hb2, tr.X + 14, tr.Bottom - 18);
+        if (foot.Length > 0) g.DrawString(foot, hf2, hb2, tr.X + 14, tr.Bottom - 18);
     }
 
     // the page: tabs on top, three columns of the open tab's sounds, the card on the right
@@ -1308,7 +1419,8 @@ public sealed partial class MainForm : Form
     int TrainRows => Math.Max(16, (TrainCount + TrainCols - 1) / TrainCols);
     RectangleF TrainsR => new(24, 66, 712, 390);
     RectangleF CardRect => new(TrainsR.Right - 222, TrainsR.Y + 36, 212, 326);
-    RectangleF TabRect(int k) => new(TrainsR.X + 150 + k * 84, TrainsR.Y + 10, 78, 18);
+    RectangleF TabRect(int k) => new(TrainsR.X + 150 + k * 72, TrainsR.Y + 10, 68, 18);
+    static RectangleF StarR(RectangleF item) => new(item.Right - 20, item.Y, 20, item.Height);
     RectangleF TrainItem(int j) => new(TrainsR.X + 12 + (j / TrainRows) * 158, TrainsR.Y + 38 + (j % TrainRows) * (312f / TrainRows), 154, 312f / TrainRows);
 
     /// <summary>The arrows and the wheel step through the sounds of the same kind only.</summary>
@@ -1439,7 +1551,7 @@ public sealed partial class MainForm : Form
         var area = new RectangleF(24, 66, 712, 388);
         DrawPanel(g, area);
         using (var f = F(17, true)) Spaced(g, "THEME BANK", f, TextC, 46, 76, .12f, 1);
-        using (var f = F(7.5f)) Spaced(g, "CLICK A SKIN TO WEAR IT · RANDOM (R) PICKS ANY · ESC BACK", f, Soft(.8), 714, 84, .08f, -1);
+        using (var f = F(7.5f)) Spaced(g, "CLICK A SKIN TO WEAR IT · RIGHT-CLICK: FAVOURITE · RANDOM (R) · ESC BACK", f, Soft(.8), 714, 84, .08f, -1);
 
         float x = 46;
         for (int i = 0; i < ThemeBank.Families.Length; ++i)
@@ -1482,6 +1594,7 @@ public sealed partial class MainForm : Form
             }
             g.Restore(cs);
             if (on) { using var br = new SolidBrush(th.Accent); g.FillEllipse(br, r.Right - 11, r.Y + 5, 6, 6); }
+            if (Favorites.Has("theme", th.Name)) DrawStar(g, r.X + 9, r.Y + 9, 5.5f, true);
             using (var f = F(8.5f, true))
             using (var br = new SolidBrush(th.Text))
             using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
@@ -1747,6 +1860,12 @@ public sealed partial class MainForm : Form
                     SelectTrain(engine.Train); status = $"Wearing {engine.Sounds[Math.Clamp(engine.Train, 0, engine.Sounds.Length - 1)].Name}"; Invalidate(); return;
                 }
                 if (buttons.TryGetValue("bankclose", out var cr) && cr.Contains(mouse)) { trainsOpen = false; Invalidate(); return; }
+                if (soundTab == "FAVS")
+                {
+                    if (FavClick(e.Button == MouseButtons.Right)) return;
+                    if (TrainsR.Contains(mouse)) return;
+                    if (mouse.Y > 60) return;
+                }
                 var items = TabItems(soundTab);
                 int n = items.Count;
                 if (TrainsR.Contains(mouse) && !Enumerable.Range(0, n + 1).Any(j => TrainItem(j).Contains(mouse))) return;   // a click on the panel itself keeps it open
@@ -1755,6 +1874,12 @@ public sealed partial class MainForm : Form
                     if (!TrainItem(j).Contains(mouse)) continue;
                     if (j == n) { PickMine(); return; }
                     int i = items[j];
+                    if (StarR(TrainItem(j)).Contains(mouse) || (e.Button == MouseButtons.Right && !engine.Sounds[i].Mine))
+                    {
+                        string fn = engine.Sounds[i].Name;
+                        status = Favorites.Toggle("sound", fn) ? $"{fn} is in your FAVS" : $"{fn} left your FAVS";
+                        Invalidate(); return;
+                    }
                     if (e.Button == MouseButtons.Right)
                     {
                         if (engine.Sounds[i].Mine)
@@ -1790,7 +1915,16 @@ public sealed partial class MainForm : Form
             if (id.StartsWith("det:", StringComparison.Ordinal)) { DetectCommand(id, e.Button == MouseButtons.Right); return; }
             if (id.StartsWith("pat:", StringComparison.Ordinal) || id.StartsWith("grid:", StringComparison.Ordinal)) { PatternCommand(id, e.Button == MouseButtons.Right); return; }
             if (id.StartsWith("fam", StringComparison.Ordinal)) { themeFamily = int.Parse(id[3..]); themePage = 0; Invalidate(); return; }
-            if (id.StartsWith("th", StringComparison.Ordinal) && int.TryParse(id[2..], out int thSlot)) { PickTheme(thSlot); return; }
+            if (id.StartsWith("th", StringComparison.Ordinal) && int.TryParse(id[2..], out int thSlot))
+            {
+                if (e.Button == MouseButtons.Right)
+                {
+                    var tl = ThemeList; int at = Math.Max(0, themePage) * 24 + thSlot;
+                    if (at < tl.Count) status = Favorites.Toggle("theme", tl[at].Name) ? $"{tl[at].Name} is in your FAVS" : $"{tl[at].Name} left your FAVS";
+                    Invalidate(); return;
+                }
+                PickTheme(thSlot); return;
+            }
             if (id.StartsWith("genre", StringComparison.Ordinal) && int.TryParse(id[5..], out int gsel)) { PickGenre(gsel, ""); return; }   // stay on the page to read its lesson
             if (id.StartsWith("nn:", StringComparison.Ordinal)) { NeuralCommand(id[3..], e.Button == MouseButtons.Right); return; }
             if (id.StartsWith("fx", StringComparison.Ordinal)) { int fi = int.Parse(id[2..]); engine.Fx.Slots[fi].On = !engine.Fx.Slots[fi].On; Invalidate(); return; }

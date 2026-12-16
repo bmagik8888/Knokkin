@@ -29,6 +29,19 @@ const MiniDef kMinis[] = { { "unison", "UNISON", 1, 8, "" }, { "detune", "DETUNE
                            { "cutoff", "CUTOFF", 0, 100, "%" }, { "reso", "RESO", 0, 100, "%" }, { "attack", "ATTACK", 0, 200, " ms" }, { "decay", "DECAY", 1, 2000, " ms" },
                            { "sustain", "SUSTAIN", 0, 100, "%" }, { "release", "RELEASE", 1, 400, " ms" } };
 bool isBlack (int n) { int m = ((n % 12) + 12) % 12; return m == 1 || m == 3 || m == 6 || m == 8 || m == 10; }
+/// A five-pointed star (the favourites' mark), filled or as an outline.
+void star (juce::Graphics& g, float cx, float cy, float r, juce::Colour c, bool filled)
+{
+    juce::Path p;
+    for (int i = 0; i < 10; ++i)
+    {
+        float a = juce::MathConstants<float>::pi * (-.5f + i * .2f), rr = i % 2 == 0 ? r : r * .45f;
+        if (i == 0) p.startNewSubPath (cx + rr * std::cos (a), cy + rr * std::sin (a)); else p.lineTo (cx + rr * std::cos (a), cy + rr * std::sin (a));
+    }
+    p.closeSubPath();
+    g.setColour (c);
+    if (filled) g.fillPath (p); else g.strokePath (p, juce::PathStrokeType (.9f));
+}
 double frames() { return juce::Time::getMillisecondCounterHiRes() / 1000.0 * 60.0; }
 }
 
@@ -1902,6 +1915,69 @@ void KnokkinEditor::chip (juce::Graphics& g, const juce::String& id, R r, const 
     spaced (g, label, font, true, on ? T.strong() : hv ? T.text : T.soft (.9), r.getCentreX(), r.getY() + (r.getHeight() - font) / 2 - .5f, .06f);
 }
 
+/// The bank's FAVS tab: three columns - go-to SOUNDS, THEMES and CARS. Click one to wear it; right-click takes it
+/// off the list; "+ THIS ..." adds what's on now. The same list in every KNOKKIN and in the desktop app.
+void KnokkinEditor::drawFavs (juce::Graphics& g, R tr)
+{
+    auto& favs = knokk::Favorites::get();
+    const char* kinds[] = { "sound", "theme", "car" };
+    const char* heads[] = { "SOUNDS", "THEMES", "CARS" };
+    juce::String now[] = { proc.currentSoundName(), pluginThemes()[(size_t) proc.theme()].name, carBodies()[(size_t) bodyIndex()].name };
+    for (int c = 0; c < 3; ++c)
+    {
+        float x = tr.getX() + 14 + c * 232;
+        auto names = favs.list (kinds[c]);
+        star (g, x + 6, tr.getY() + 47, 5, T.accent, true);
+        spaced (g, juce::String (heads[c]) + DOT() + juce::String (names.size()), 8, true, hex (0xf2f3f5), x + 16, tr.getY() + 42, .12f, 1);
+        for (int j = 0; j < names.size() && j < 17; ++j)
+        {
+            R r (x, tr.getY() + 58 + j * 16.f, 222, 15);
+            bool on = names[j] == now[c], hv = over (r);
+            if (hv || on) fillRound (g, r, 3, A (T.accent, on ? .22 : .1));
+            if (on) { g.setColour (T.accent); g.fillRect (r.getX(), r.getY() + 3, 2.f, r.getHeight() - 6); }
+            spaced (g, fit (names[j].toUpperCase(), 8, true, r.getWidth() - 14), 8, true, on ? juce::Colours::white : hv ? hex (0xdbdcde) : hex (0xb3b4bd), r.getX() + 8, r.getY() + 3.5f, .04f, 1);
+            btn ("fav:" + juce::String (c) + ":" + juce::String (j), r);
+        }
+        if (names.isEmpty()) spaced (g, c == 0 ? "STAR A SOUND IN ITS TAB" : c == 1 ? "RIGHT-CLICK A THEME" : "ADD THE CAR YOU'RE IN", 6.5f, false, T.soft (.6), x + 8, tr.getY() + 62, .06f, 1);
+        bool in = favs.has (kinds[c], now[c]);
+        R add (x, tr.getBottom() - 30, 222, 20);
+        chip (g, "fav+:" + juce::String (c), add, (in ? "- TAKE AWAY " : "+ ADD ") + juce::String (c == 0 ? "THIS SOUND" : c == 1 ? "THIS THEME" : "THIS CAR") + DOT() + fit (now[c].toUpperCase(), 6.6f, true, 110), in, over (add), 6.6f);
+    }
+    spaced (g, "CLICK TO WEAR" + DOT() + "RIGHT-CLICK TO TAKE OFF THE LIST" + DOT() + "SHARED WITH THE DESKTOP APP", 6.2f, false, T.soft (.6), tr.getCentreX(), tr.getBottom() - 44, .06f);
+}
+
+void KnokkinEditor::favCommand (const juce::String& id, bool right)
+{
+    auto& favs = knokk::Favorites::get();
+    const char* kinds[] = { "sound", "theme", "car" };
+    if (id.startsWith ("fav+:"))
+    {
+        int c = id.getLastCharacters (1).getIntValue();
+        juce::String name = c == 0 ? proc.currentSoundName() : c == 1 ? pluginThemes()[(size_t) proc.theme()].name : carBodies()[(size_t) bodyIndex()].name;
+        bool now = favs.toggle (kinds[c], name);
+        proc.statusText = name + (now ? " is a favourite now" : " is off the favourites");
+        return;
+    }
+    auto parts = juce::StringArray::fromTokens (id, ":", "");
+    if (parts.size() < 3) return;
+    int c = parts[1].getIntValue(), j = parts[2].getIntValue();
+    auto names = favs.list (kinds[c]);
+    if (j < 0 || j >= names.size()) return;
+    if (right) { favs.toggle (kinds[c], names[j]); proc.statusText = names[j] + " is off the favourites"; return; }
+    if (c == 0)
+    {
+        const auto& b = KnokkinProcessor::bank();
+        for (int i = 0; i < (int) b.size(); ++i) if (juce::String (b[(size_t) i].name) == names[j]) { selectSound (i); proc.statusText = "Wearing " + names[j]; return; }
+        proc.statusText = names[j] + " isn't in the bank";
+    }
+    else if (c == 1)
+    {
+        for (int i = 0; i < (int) pluginThemes().size(); ++i) if (pluginThemes()[(size_t) i].name == names[j]) { setTheme (i); proc.statusText = "Wearing " + names[j]; return; }
+    }
+    else
+        for (int i = 0; i < (int) carBodies().size(); ++i) if (carBodies()[(size_t) i].name == names[j]) { proc.body = i; heroKey = {}; carKey = {}; compKey = {}; proc.statusText = "In the " + names[j]; return; }
+}
+
 /// MainForm.DrawTrains: the KNOKK BANK: tabs, three columns of the open section's sounds, and the card with WEAR IT.
 void KnokkinEditor::drawBank (juce::Graphics& g)
 {
@@ -1909,18 +1985,21 @@ void KnokkinEditor::drawBank (juce::Graphics& g)
     drawBackdrop (g);
     fillRound (g, tr, 8, A (hex (0x08090b), .86)); strokeRound (g, tr, 8, A (T.accent, .4));
     spaced (g, "KNOKK BANK", 15, true, hex (0xf2f3f5), tr.getX() + 16, tr.getY() + 9, .16f, 1);
-    for (int k = 0; k < 6; ++k)
+    for (int k = 0; k < 7; ++k)
     {
-        R r (tr.getX() + 150 + k * 84, tr.getY() + 10, 78, 18); bool on = bankTab == k, hv = over (r);
+        R r (tr.getX() + 150 + k * 72, tr.getY() + 10, 68, 18); bool on = bankTab == k, hv = over (r);
         Colour hue = k == 5 ? T.accent2 : T.accent;
         fillRound (g, r, 9, on ? A (hue, .2) : hv ? A (hue, .08) : A (juce::Colours::white, .03));
         strokeRound (g, r, 9, on ? hue : A (k == 5 ? hue : juce::Colours::white, k == 5 ? .45 : .16));
-        juce::String label = k == 5 ? "YOURS" + DOT() + juce::String (knokk::UserSounds::get().count()) : juce::String (kTabNames[k]) + DOT() + juce::String ((int) sectionItems (k).size());
+        auto& favs = knokk::Favorites::get();
+        juce::String label = k == 6 ? "FAVS" + DOT() + juce::String (favs.list ("sound").size() + favs.list ("theme").size() + favs.list ("car").size())
+                           : k == 5 ? "YOURS" + DOT() + juce::String (knokk::UserSounds::get().count()) : juce::String (kTabNames[k]) + DOT() + juce::String ((int) sectionItems (k).size());
         spaced (g, label, 7.5f, true, on ? hue : hv ? hex (0xdbdcde) : hex (0x94959f), r.getCentreX(), r.getY() + 4.5f, .08f);
         btn ("tab" + juce::String (k), r);
     }
     chip (g, "bankclose", R (tr.getRight() - 50, tr.getY() + 8, 40, 18), "ESC", false, false, 7);
     if (bankTab == 5) { drawYours (g, tr); return; }
+    if (bankTab == 6) { drawFavs (g, tr); return; }
     auto items = sectionItems (bankTab);
     int n = (int) items.size(), rows = std::max (16, (n + 2) / 3);
     float rowH = 312.f / rows;
@@ -1932,7 +2011,12 @@ void KnokkinEditor::drawBank (juce::Graphics& g)
         if (on) { g.setColour (T.accent); g.fillRect (r.getX(), r.getY() + 3, 2.f, r.getHeight() - 6); }
         spaced (g, fit (KnokkinProcessor::bank()[(size_t) items[(size_t) j]].name, 9.5f, false, r.getWidth() - 10), 9.5f, false,
                 on ? juce::Colours::white : hv ? hex (0xdbdcde) : hex (0xb3b4bd), r.getX() + 8, r.getY() + (rowH - 12) / 2, 0, 1);
+        // the star: a favourite (click it, or right-click the sound, to add or take away)
+        bool fav = knokk::Favorites::get().has ("sound", KnokkinProcessor::bank()[(size_t) items[(size_t) j]].name);
+        R sr (r.getRight() - 16, r.getY(), 14, r.getHeight());
+        star (g, sr.getCentreX(), sr.getCentreY(), std::min (5.f, rowH * .32f), fav ? T.accent : A (juce::Colours::white, over (sr) ? .6 : (hv ? .3 : .1)), fav);
         btn ("item" + juce::String (j), r);
+        btn ("favstar" + juce::String (j), sr);
     }
     R card (tr.getRight() - 222, tr.getY() + 36, 212, 326);
     fillRound (g, card, 8, A (hex (0x111317), .92)); strokeRound (g, card, 8, A (T.text, .14));
@@ -2215,10 +2299,12 @@ void KnokkinEditor::drawThemeBank (juce::Graphics& g)
             g.setOpacity (1.0f); g.drawImage (stage::scene (gi, juce::jlimit (0, (int) carBodies().size() - 1, th.body), 0, (int) (pic.getWidth() * sc), (int) (pic.getHeight() * sc)), pic);
         }
         if (on) { g.setColour (th.accent); g.fillEllipse (r.getRight() - 11, r.getY() + 5, 6, 6); }
+        if (knokk::Favorites::get().has ("theme", th.name)) star (g, r.getX() + 9, r.getY() + 9, 5, th.accent, true);   // right-click a theme: favourite
         spaced (g, fit (th.name, 8.5f, true, r.getWidth() - 10), 8.5f, true, tp.text, r.getX() + 6, r.getY() + 33, 0, 1);
         spaced (g, th.family.toUpperCase(), 5.8f, false, tp.dim, r.getX() + 6, r.getY() + 44, 0, 1);
         g.setColour (th.accent2); g.fillRect (r.getX() + 1, r.getBottom() - 3, r.getWidth() - 2, 2.f);
     }
+    spaced (g, "RIGHT-CLICK A THEME: FAVOURITE", 6, false, T.soft (.6), 690, 404, .08f, -1);
     spaced (g, juce::String ((int) list.size()) + " THEMES" + DOT() + "PAGE " + juce::String (themePage + 1) + "/" + juce::String (pages) + DOT() + "NOW WEARING "
                + pluginThemes()[(size_t) proc.theme()].name.toUpperCase(), 8, false, T.soft (.85), 46, 404, .08f, 1);
     R rr (384, 400, 106, 22);
@@ -2431,7 +2517,10 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     deckButton (g, "det:split", R (138, 332, 50, 22), "SPLIT " + juce::String ((int) nn.splitSens), nn.splitSens >= 50, 5.8f);
     deckButton (g, "det:min", R (190, 332, 50, 22), "MIN " + juce::String ((int) nn.minNoteMs), false, 5.8f);
     deckButton (g, "det:keep", R (242, 332, 48, 22), nnBassOnly ? "BASS" : "ALL", nnBassOnly, 5.8f);
-    spaced (g, "NOTES LOCK TO " + keyName (proc.key()).toUpperCase() + DOT() + "RIGHT-CLICK STEPS BACK", 6.3f, false, A (juce::Colours::white, .42), 40, 360, .05f, 1);
+    // 808 TYPE (round 55): WavGrind's nine 808 patterns and Splice's eight types of 808, for CREATIVE and COMPLEX
+    deckButton (g, "type808back", R (38, 352, 16, 20), U ("\xe2\x97\x80"), false, 6.5f);
+    deckButton (g, "type808", R (56, 352, 216, 20), "808 TYPE" + DOT() + knokk::typeNames()[juce::jlimit (0, knokk::kNumTypes - 1, proc.type808)], proc.type808 > 0, 6.2f);
+    deckButton (g, "type808fwd", R (274, 352, 16, 20), U ("\xe2\x96\xb6"), false, 6.5f);
     spaced (g, "TONE" + DOT() + "STACK" + DOT() + "GROWL" + DOT() + "SUB" + DOT() + "FM" + DOT() + "FILTER" + DOT() + "ADSR", 7.5f, true, A (juce::Colours::white, .82), 306, 104, .12f, 1);
     g.setColour (juce::Colour ((juce::uint8) 255, 255, 255, (juce::uint8) 30)); g.fillRect (306.f, 117.f, 412.f, .7f);
     for (int i = 0; i < 14; ++i)
@@ -2638,6 +2727,13 @@ void KnokkinEditor::mouseDown (const juce::MouseEvent& e)
         // the bank stays open: only its tabs, its sounds, WEAR IT, ESC and the top bar answer
         if (id.startsWith ("tab")) { bankTab = id.substring (3).getIntValue(); removeArmed = false; repaint(); return; }
         if (id.startsWith ("yours")) { yoursCommand (id); repaint(); return; }
+        if (id.startsWith ("fav:") || id.startsWith ("fav+:")) { favCommand (id, right); repaint(); return; }
+        if (id.startsWith ("favstar") || (id.startsWith ("item") && right))
+        {
+            auto items = sectionItems (bankTab); int j = id.fromLastOccurrenceOf (id.startsWith ("item") ? "item" : "favstar", false, false).getIntValue();
+            if (j < (int) items.size()) { juce::String nm (KnokkinProcessor::bank()[(size_t) items[(size_t) j]].name); bool now = knokk::Favorites::get().toggle ("sound", nm); proc.statusText = nm + (now ? " is a favourite now (FAVS tab)" : " is off the favourites"); }
+            repaint(); return;
+        }
         if (id.startsWith ("item")) { auto items = sectionItems (bankTab); int j = id.substring (4).getIntValue(); if (j < (int) items.size()) selectSound (items[(size_t) j]); repaint(); return; }
         if (id == "wearit") { if (usingYours()) selectUserSound (proc.userSound.load()); else selectSound (sound()); proc.statusText = "Wearing " + proc.currentSoundName(); repaint(); return; }
         if (id == "bankclose") { setPage (front); return; }
@@ -2754,7 +2850,20 @@ void KnokkinEditor::click (const juce::String& id, bool right)
     }
     else if (id.startsWith ("barlock:")) proc.toggleBarLock (id.substring (8).getIntValue());
     else if (id.startsWith ("fam")) { themeFamily = id.substring (3).getIntValue(); themePage = 0; }
-    else if (id.startsWith ("th") && id.substring (2).containsOnly ("0123456789")) setTheme (id.substring (2).getIntValue());
+    else if (id.startsWith ("th") && id.substring (2).containsOnly ("0123456789"))
+    {
+        int ti = id.substring (2).getIntValue();
+        if (right) { auto nm = pluginThemes()[(size_t) ti].name; bool now = knokk::Favorites::get().toggle ("theme", nm); proc.statusText = nm + (now ? " is a favourite now (KNOKK BANK, FAVS)" : " is off the favourites"); }
+        else setTheme (ti);
+    }
+    else if (id == "type808" || id == "type808back" || id == "type808fwd")
+    {
+        int d = id == "type808back" || (id == "type808" && right) ? -1 : 1;
+        proc.type808 = (proc.type808 + d + knokk::kNumTypes) % knokk::kNumTypes;
+        if (proc.patMode != 0 && proc.patMode != 1 && proc.type808 > 0) proc.patMode = 1;   // the types write COMPLEX (or CREATIVE) lines
+        proc.generated = true; proc.knokk (false);
+        proc.statusText = juce::String ("808 TYPE ") + knokk::typeNames()[proc.type808] + ": " + knokk::typeLesson (proc.type808);
+    }
     else if (id.startsWith ("genre") && id.substring (5).containsOnly ("0123456789") && id.length() > 5) proc.pickGenre (id.substring (5).getIntValue(), "");
     else if (id.startsWith ("spell") && id.length() == 6) { proc.spelling = id.getLastCharacters (1).getIntValue(); proc.statusText = "Notes spelled " + juce::String (proc.spelling == 1 ? "with sharps (#)" : proc.spelling == 2 ? "with flats (b)" : "as the key is written"); }
     else if (id.startsWith ("scale") && id.substring (5).containsOnly ("0123456789"))
