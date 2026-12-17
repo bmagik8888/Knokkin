@@ -1553,13 +1553,22 @@ public sealed partial class MainForm : Form
         using (var f = F(17, true)) Spaced(g, "THEME BANK", f, TextC, 46, 76, .12f, 1);
         using (var f = F(7.5f)) Spaced(g, "CLICK A SKIN TO WEAR IT · RIGHT-CLICK: FAVOURITE · RANDOM (R) · ESC BACK", f, Soft(.8), 714, 84, .08f, -1);
 
-        float x = 46;
+        // the family chips shrink together to fit one row (18 families since round 57)
+        float x = 46, fs = 7.5f;
+        for (int pass = 0; pass < 6; ++pass)
+        {
+            float total = 0;
+            using (var f = F(fs, true))
+                foreach (var fam in ThemeBank.Families) { string lb = fam.ToUpperInvariant(); total += g.MeasureString(lb, f, 1000, StringFormat.GenericTypographic).Width + lb.Length * .45f * fs / 7.5f + 9 * fs / 7.5f + 2.5f; }
+            if (total <= 714 - 46 || fs <= 5.6f) break;
+            fs = Math.Max(5.6f, fs * (714 - 46) / total - .05f);
+        }
         for (int i = 0; i < ThemeBank.Families.Length; ++i)
         {
-            using var f = F(7.5f, true);
+            using var f = F(fs, true);
             string label = ThemeBank.Families[i].ToUpperInvariant();
-            float w = g.MeasureString(label, f, 1000, StringFormat.GenericTypographic).Width + label.Length * .45f + 9;
-            Chip(g, "fam" + i, new RectangleF(x, 106, w, 20), label, themeFamily == i, font: 7.5f);
+            float w = g.MeasureString(label, f, 1000, StringFormat.GenericTypographic).Width + label.Length * .45f * fs / 7.5f + 9 * fs / 7.5f;
+            Chip(g, "fam" + i, new RectangleF(x, 106, w, 20), label, themeFamily == i, font: fs);
             x += w + 2.5f;
         }
 

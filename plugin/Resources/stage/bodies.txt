@@ -6,3 +6,9 @@ WIDEBODY|yellow widebody restomod|52|0.1|0.1|0.27|0.61|0.79|0.5|0
 DONK|magenta box sedan, lifted, four 15s|316|0.13|0.1|0.27|0.58|0.79|0.5|0
 WAGON|copper 70s estate, sub wall under the tailgate|34|0.11|0.08|0.26|0.66|0.8|0.52|0
 TRUCK|turquoise El Camino-style, four 15s in the bed|190|0.66|0.33|0.27|0.38|0.18|0.5|1
+CROWN VIC|blue crown vic · open trunk · subs · open door|220|0.12|0.06|0.3|0.56|0.82|0.47|0
+INTERCEPTOR|black-and-white interceptor · light bar · open trunk|120|0.11|0.13|0.28|0.53|0.72|0.46|0
+SHARK CAMO|olive camo crown vic · shark teeth · push bar|65|0.67|0.2|0.24|0.55|0.55|0.52|0
+PURPLE SLAB|purple slab · open trunk · subs · open door|279|0.12|0.09|0.3|0.58|0.81|0.47|0
+BLACK SUV|black SUV · tailgate subs · open door|120|0.13|0.1|0.24|0.56|0.79|0.46|0
+SUBURBAN|red suburban · tailgate subs · open door|353|0.1|0.08|0.27|0.62|0.8|0.46|0

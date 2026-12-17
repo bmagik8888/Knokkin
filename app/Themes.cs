@@ -13,12 +13,12 @@ public sealed class Theme
     public Color Bg, Ink, Panel, Panel2, Edge, Track, Outline, Text, Dim, Accent, Accent2, Pale, Deep, KnobHi, KnobLo, DieTop, DieSide;
     public int Motif;
     public bool Light;
+    /// <summary>The car this skin drives (an index into Stage.Bodies), or -1: Stage.ForTheme picks one by colour.</summary>
+    public int Car = -1;
 }
 
 public static class ThemeBank
 {
-    // NOTE 2026-12-16: 44 new themes are already in the plug-in stage (plugin/Resources/stage/themes.txt rows 161-204).
-    // Add them to All below with the rest of the themes. Steps: NEW-THEMES-AND-CARS.md in the project root.
     public const int MNone = 0, MSnow = 1, MHeart = 2, MEgg = 3, MFirework = 4, MPumpkin = 5, MTree = 6,
         MStar = 7, MBall = 8, MWave = 9, MBolt = 10, MLeaf = 11, MFlower = 12, MSun = 13, MVinyl = 14,
         MSpray = 15, MBubble = 16, MGrid = 17, MConfetti = 18, MMoon = 19, MFlame = 20, MClover = 21,
@@ -26,7 +26,7 @@ public static class ThemeBank
         MRain = 29, MAurora = 30, MIce = 31, MDot = 32, MFlag = 33, MCandle = 34, MController = 35, MHeadphones = 36, MBars = 37;
 
     public static readonly List<Theme> All = new();
-    public static readonly string[] Families = { "All", "Holidays", "Cartoon", "Sports", "Nature", "Space", "Retro", "Urban", "Food", "Elements", "Studio", "Music", "Gaming", "Hood Cars" };
+    public static readonly string[] Families = { "All", "Holidays", "Cartoon", "Sports", "Nature", "Space", "Retro", "Urban", "Food", "Elements", "Studio", "Music", "Gaming", "Hood Cars", "Police", "SUVs", "Donks", "Classics" };
     public const string Signature = "8FA Signature";
     public const string Default = "Redline";   // the first-run skin: charcoal, red and brass
 
@@ -38,7 +38,7 @@ public static class ThemeBank
     static double Lum(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
     static int Hash(int x) { unchecked { x = (x ^ 61) ^ (x >> 16); x *= 9; x ^= x >> 4; x *= 0x27d4eb2d; x ^= x >> 15; return x & 0x7fffffff; } }
 
-    static void T(string name, string family, string bg, string accent, string accent2, int motif)
+    static void T(string name, string family, string bg, string accent, string accent2, int motif, int car = -1)
     {
         var b = H(bg); var a = H(accent); var a2 = H(accent2); bool light = Lum(b) > .55;
         var text = light ? Mix(H("#15161a"), a, .10) : Mix(H("#f4f5f7"), a, .08);
@@ -56,7 +56,7 @@ public static class ThemeBank
             KnobLo = light ? Mix(panel, text, .12) : Mix(panel, Color.Black, .42),
             DieTop = light ? Mix(panel, a2, .16) : Mix(panel, text, .18),
             DieSide = light ? Mix(panel, text, .08) : Mix(panel, Color.Black, .25),
-            Motif = motif, Light = light
+            Motif = motif, Light = light, Car = car
         });
     }
 
@@ -251,6 +251,52 @@ public static class ThemeBank
         T("Chrome Lips", "Hood Cars", "#101114", "#e8eaef", "#e3101e", MRing);
         // The house skin: charcoal and red like the original's own face, warmed with a brass highlight.
         T(Default, "Hood Cars", "#050506", "#ff3030", "#e8c48a", MRing);
+        // round 57: 44 new skins with the 6 new cars (CROWN VIC, INTERCEPTOR, SHARK CAMO, PURPLE SLAB, BLACK SUV, SUBURBAN),
+        // the same rows as the plug-in's stage (themes.txt rows 161-204): name, family, background, accent, accent 2, car
+        T("Blue Vic", "Hood Cars", "#0a1226", "#2f6bff", "#d9dde6", MRing, car: 8);
+        T("Electric", "Hood Cars", "#06121f", "#20b6ff", "#ffffff", MRing, car: 8);
+        T("Crown Blue", "Hood Cars", "#0b0f1a", "#3d7bff", "#c9d4e6", MRing, car: 8);
+        T("Shark Teeth", "Hood Cars", "#0f120a", "#9ecb3b", "#efe9d2", MRing, car: 10);
+        T("Olive Camo", "Hood Cars", "#101308", "#8fae4a", "#e8e4cf", MRing, car: 10);
+        T("Open Doors", "Hood Cars", "#140d08", "#ff8a00", "#ffe0a3", MRing, car: 0);
+        T("Candy Wrap", "Hood Cars", "#160408", "#ff2b46", "#ffd1d8", MRing, car: 3);
+        T("Boat Tail", "Hood Cars", "#081018", "#31c6c9", "#d8fbfd", MRing, car: 1);
+        T("Fastback", "Hood Cars", "#100a14", "#b06bff", "#e9e1ff", MRing, car: 2);
+        T("Wagon Roll", "Hood Cars", "#0a0f0c", "#4ed08a", "#e6f2ee", MRing, car: 6);
+        T("Interceptor", "Police", "#0a0c10", "#3b6fff", "#e8ecf5", MStripe, car: 9);
+        T("Pursuit", "Police", "#05080f", "#ff2b3d", "#ffd8dc", MStripe, car: 9);
+        T("Night Shift", "Police", "#060a10", "#2f8fff", "#dbe9ff", MStripe, car: 9);
+        T("K9 Unit", "Police", "#0c0a06", "#ffb020", "#f0e2c8", MStripe, car: 9);
+        T("Undercover", "Police", "#08090b", "#b8bfcc", "#e8eaef", MStripe, car: 9);
+        T("Block Party Patrol", "Police", "#0b0610", "#ff2fb3", "#00e5ff", MStripe, car: 9);
+        T("Siren Chase", "Police", "#0a0506", "#ff3b30", "#4d8bff", MStripe, car: 9);
+        T("Black Tahoe", "SUVs", "#08090b", "#c0c6d0", "#ff3b30", MRing, car: 12);
+        T("Eight Subs", "SUVs", "#0a0a0c", "#ff3b30", "#ffe0a3", MRing, car: 12);
+        T("Trunk Bang", "SUVs", "#0b0712", "#ff2fb3", "#00e5ff", MRing, car: 12);
+        T("Suburban", "SUVs", "#12080a", "#e3101e", "#f5f7ff", MRing, car: 13);
+        T("Two Tone", "SUVs", "#0c0d10", "#e8eaef", "#e3101e", MRing, car: 13);
+        T("Red Rock", "SUVs", "#170a06", "#ff6a2b", "#ffd9a8", MRing, car: 13);
+        T("Cargo Slam", "SUVs", "#0a0f12", "#37d0c8", "#e6fbf9", MRing, car: 12);
+        T("Family Truck", "SUVs", "#10110c", "#b7c94a", "#eef2d9", MRing, car: 13);
+        T("Purple Reign", "Donks", "#12061a", "#b13bff", "#ffe0ff", MDiamond, car: 11);
+        T("Grape Slab", "Donks", "#0f0716", "#9b5de5", "#e9e1ff", MDiamond, car: 11);
+        T("Violet Haze", "Donks", "#0b0610", "#7a3bff", "#f0e6ff", MDiamond, car: 11);
+        T("Donk Blue", "Donks", "#06121a", "#00c2ff", "#d8f6ff", MDiamond, car: 5);
+        T("Bubble Mint", "Donks", "#06170f", "#18c48f", "#e6f2ee", MDiamond, car: 5);
+        T("Wide Body", "Donks", "#08080c", "#c2185b", "#ffd166", MDiamond, car: 4);
+        T("Glasshouse Slab", "Donks", "#0c0a14", "#9b5de5", "#e9e1ff", MDiamond, car: 3);
+        T("Chrome Lips Donk", "Donks", "#101114", "#e8eaef", "#e3101e", MDiamond, car: 5);
+        T("Night Coach", "Classics", "#0a0a0c", "#e8c48a", "#fff4e2", MVinyl, car: 3);
+        T("Town Car", "Classics", "#0b0d10", "#d9dde6", "#ff3b30", MVinyl, car: 0);
+        T("Coach Light", "Classics", "#101114", "#f5f7ff", "#c2185b", MVinyl, car: 4);
+        T("Box Sedan", "Classics", "#0d0f14", "#8fa9c9", "#eaf0f7", MVinyl, car: 3);
+        T("Land Yacht", "Classics", "#0a0e14", "#4d8bff", "#ffd166", MVinyl, car: 1);
+        T("Silver Slab", "Classics", "#0f1114", "#c8ced8", "#ffd166", MVinyl, car: 3);
+        T("Grand Marquis", "Classics", "#0a0f0a", "#7ed957", "#f5f7ff", MVinyl, car: 0);
+        T("Low Rider", "Classics", "#13070d", "#ff2f6e", "#ffd1dc", MVinyl, car: 2);
+        T("Chrome Ride", "Classics", "#0b0b0d", "#d0d5de", "#31c6c9", MVinyl, car: 4);
+        T("Paint Shop", "Classics", "#0e0a12", "#ff8a00", "#31c6c9", MVinyl, car: 3);
+        T("Night Cruise", "Classics", "#06080e", "#4d8bff", "#ffd166", MVinyl, car: 8);
     }
 
     public static int IndexOf(string name) => All.FindIndex(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));

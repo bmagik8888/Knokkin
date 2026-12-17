@@ -43,6 +43,15 @@ public static partial class Stage
             for (int y = 0; y < h; ++y) Marshal.Copy(data.Scan0 + y * data.Stride, px, y * w, w);
             argb.UnlockBits(data);
         }
+        // round 57: the new cars (CROWN VIC ... SUBURBAN) come as cut-outs already (a PNG with its own alpha, the same
+        // 7:3 frame as the photographs): the alpha is the matte, no studio to take out, no spill band
+        if (file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            var pa = new byte[n];
+            for (int i = 0; i < n; ++i) pa[i] = (byte)((px[i] >> 24) & 0xFF);
+            lock (gate) { masks[file] = pa; edges[file] = new bool[n]; glass[file] = new bool[n]; }
+            return pa;
+        }
         static int R(int c) => (c >> 16) & 0xFF;
         static int G(int c) => (c >> 8) & 0xFF;
         static int B(int c) => c & 0xFF;

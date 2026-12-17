@@ -28,6 +28,8 @@ public static partial class Stage
         /// <summary>Parts of the car the matte took for studio or floor (round 44: the person found the rocker under the
         /// doors missing on the box sedan and the wagon): areas of the photograph (its pixels) that are always car.</summary>
         public PointF[][] Keep = Array.Empty<PointF[]>();
+        /// <summary>False for a car only the skins that name it drive (Theme.Car): the colour pick passes over it.</summary>
+        public bool Auto = true;
         public Body(string name, string file, float hue, string about) { Name = name; File = file; Hue = hue; About = about; }
         public Body(string name, string file, float hue, string about, float tx, float ty, float tw, float th, float dx, float dy) : this(name, file, hue, about)
         { Trunk = new RectangleF(tx, ty, tw, th); Door = new PointF(dx, dy); }
@@ -38,8 +40,6 @@ public static partial class Stage
     // trunk rectangles and door pods read off each photograph (x, y, width, height as fractions)
     public static readonly Body[] Bodies =
     {
-    // NOTE 2026-12-16: 6 new car bodies (index 8-13) are already in the plug-in stage (plugin/Resources/stage/bodies.txt).
-    // Add them after the 8 old bodies, in the same order. Steps: NEW-THEMES-AND-CARS.md in the project root.
         new("BOX SEDAN",   "doors.jpg",    178, "1989 teal box sedan · wire rims · trunk sub wall", .10f, .09f, .30f, .54f, .77f, .52f) { Wheels = new[] { (830,488,96,108), (448,492,82,58), (1290,445,68,86) },
                                                                                                                          Keep = new[] { new PointF[] { new(900,455), new(1240,445), new(1240,470), new(1230,473), new(1080,497), new(930,509), new(900,509) } } },
         new("BOAT TAIL",   "cars/boat.jpg",  16, "burnt-orange 71 boat-tail coupe",                   .09f, .09f, .32f, .62f, .80f, .55f) { Wheels = new[] { (802,485,104,113), (465,482,80,53), (1268,445,74,68) } },
@@ -54,6 +54,14 @@ public static partial class Stage
         new("WAGON",       "cars/wagon.jpg",  34, "copper 70s estate, sub wall under the tailgate",   .11f, .08f, .26f, .66f, .80f, .52f) { Wheels = new[] { (802,488,95,108), (510,497,80,48), (1275,440,66,62) },
                                                                                                                          Keep = new[] { new PointF[] { new(880,425), new(1240,410), new(1240,455), new(1200,456), new(910,496), new(880,496) } } },
         new("TRUCK",       "cars/truck.jpg", 190, "turquoise El Camino-style, four 15s in the bed",   .66f, .33f, .27f, .38f, .18f, .50f) { Wheels = new[] { (812,492,107,118), (335,478,70,68), (1160,505,90,57) } },
+        // round 57: six new cars, ready cut-outs (PNG alpha) in the photographs' 7:3 frame, the same order as the
+        // plug-in's bodies.txt (index 8-13); the new skins name their car, older skins never pick these by colour
+        new("CROWN VIC",   "cars/vic.png",      220, "blue crown vic · open trunk · subs · open door",        .12f, .06f, .30f, .56f, .82f, .47f) { Auto = false },
+        new("INTERCEPTOR", "cars/police.png",   120, "black-and-white interceptor · light bar · open trunk",  .11f, .13f, .28f, .53f, .72f, .46f) { Auto = false },
+        new("SHARK CAMO",  "cars/shark.png",     65, "olive camo crown vic · shark teeth · push bar",        .67f, .20f, .24f, .55f, .55f, .52f) { Auto = false },
+        new("PURPLE SLAB", "cars/purple.png",   279, "purple slab · open trunk · subs · open door",          .12f, .09f, .30f, .58f, .81f, .47f) { Auto = false },
+        new("BLACK SUV",   "cars/suv.png",      120, "black SUV · tailgate subs · open door",                .13f, .10f, .24f, .56f, .79f, .46f) { Auto = false },
+        new("SUBURBAN",    "cars/suburban.png", 353, "red suburban · tailgate subs · open door",             .10f, .08f, .27f, .62f, .80f, .46f) { Auto = false },
     };
     public static readonly Body Candy = new("CANDY 808", "candy.jpg", 0, "the painted candy car");
 
@@ -64,10 +72,14 @@ public static partial class Stage
     /// </summary>
     public static int ForTheme(string themeName, Color paint)
     {
+        // a skin that names its car drives it (round 57: the new skins and the new cars)
+        int ti = ThemeBank.IndexOf(themeName);
+        if (ti >= 0 && ThemeBank.All[ti].Car >= 0 && ThemeBank.All[ti].Car < Bodies.Length) return ThemeBank.All[ti].Car;
         var (h, s, _) = Hsl(paint);
         var cands = new List<int>();
         for (int i = 0; i < Bodies.Length; ++i)
         {
+            if (!Bodies[i].Auto) continue;
             double d = Math.Abs(((Bodies[i].Hue - h + 540) % 360) - 180);
             // the two teal cars were shot against a wall of their own colour, which shows through their glass:
             // they only wear teal skins, so the glass never turns another colour
@@ -155,6 +167,7 @@ public static partial class Stage
         int best = 0; double bd = 999;
         for (int i = 0; i < Bodies.Length; ++i)
         {
+            if (!Bodies[i].Auto) continue;
             double d = Math.Abs(((Bodies[i].Hue - h + 540) % 360) - 180);
             if (d < bd) { bd = d; best = i; }
         }

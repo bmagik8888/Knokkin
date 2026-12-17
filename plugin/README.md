@@ -10,7 +10,7 @@ The desktop KNOKKIN' made into a plug-in for any DAW. Built with JUCE 8 (CMake).
 | AAX (Pro Tools) | no (needs an Avid developer account and signing) | no |
 
 ## What it does
-- **FRONT**: the car on its theme's street (160 themes, back / forward / random), genre with its BPM range and lesson,
+- **FRONT**: the car on its theme's street (204 themes, back / forward / random; 14 cars), genre with its BPM range and lesson,
   key, length (1-64 bars) and **KNOKK**, which writes an 808 line with the desktop app's writer. With PLAY LINE WITH
   DAW the line follows the DAW's tempo and bar position and goes out as MIDI. MIDI from the DAW plays the 808 too.
 - **DECK**: unison (up to 8, detune, spread, level), growl and sub, FM, swing, filter (LP24, LP12, BP, HP; cutoff,
@@ -46,3 +46,8 @@ built VST3 the way a DAW does, plays a note and opens the screen.
 
 JUCE 8 is free for personal use and for companies under its revenue limit (JUCE Starter licence); above it, a JUCE
 licence is needed to sell the plug-in.
+
+## New themes and cars
+44 new themes (index 160-203, families Hood Cars, Police, SUVs, Donks and Classics) and 6 new cars (index 8-13: CROWN VIC,
+INTERCEPTOR, SHARK CAMO, PURPLE SLAB, BLACK SUV, SUBURBAN) are in `Resources\stage\` and, since round 57, in the desktop app
+too (`ThemeBank`, `Stage.Bodies`, `assets\cars\*.png`). Each new theme drives its own car in both.

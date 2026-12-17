@@ -2267,14 +2267,22 @@ void KnokkinEditor::drawThemeBank (juce::Graphics& g)
 {
     drawPanel (g, R (24, 66, 712, 388));
     spaced (g, "THEME BANK", 17, true, T.text, 46, 76, .12f, 1);
-    spaced (g, "CLICK A SKIN TO WEAR IT" + DOT() + "RANDOM PICKS ANY" + DOT() + "ESC BACK", 7.5f, false, T.soft (.8), 714, 84, .08f, -1);
+    spaced (g, "CLICK A SKIN TO WEAR IT" + DOT() + "RIGHT-CLICK: FAVOURITE" + DOT() + "RANDOM PICKS ANY" + DOT() + "ESC BACK", 7.5f, false, T.soft (.8), 714, 84, .08f, -1);
     const auto& fams = themeFamilies();
-    float x = 46;
+    // the family chips shrink together to fit one row (18 families since round 57)
+    float x = 46, fs = 7.5f;
+    for (int pass = 0; pass < 6; ++pass)
+    {
+        float total = 0;
+        for (auto& fam : fams) { auto lb = fam.toUpperCase(); total += spacedWidth (lb, fs, true, 0) + lb.length() * .45f * fs / 7.5f + 9 * fs / 7.5f + 2.5f; }
+        if (total <= 714 - 46 || fs <= 5.6f) break;
+        fs = std::max (5.6f, fs * (714 - 46) / total - .05f);
+    }
     for (int i = 0; i < fams.size(); ++i)
     {
         auto label = fams[i].toUpperCase();
-        float w = spacedWidth (label, 7.5f, true, 0) + label.length() * .45f + 9;
-        chip (g, "fam" + juce::String (i), R (x, 106, w, 20), label, themeFamily == i, false, 7.5f);
+        float w = spacedWidth (label, fs, true, 0) + label.length() * .45f * fs / 7.5f + 9 * fs / 7.5f;
+        chip (g, "fam" + juce::String (i), R (x, 106, w, 20), label, themeFamily == i, false, fs);
         x += w + 2.5f;
     }
     std::vector<int> list;
@@ -2304,7 +2312,6 @@ void KnokkinEditor::drawThemeBank (juce::Graphics& g)
         spaced (g, th.family.toUpperCase(), 5.8f, false, tp.dim, r.getX() + 6, r.getY() + 44, 0, 1);
         g.setColour (th.accent2); g.fillRect (r.getX() + 1, r.getBottom() - 3, r.getWidth() - 2, 2.f);
     }
-    spaced (g, "RIGHT-CLICK A THEME: FAVOURITE", 6, false, T.soft (.6), 690, 404, .08f, -1);
     spaced (g, juce::String ((int) list.size()) + " THEMES" + DOT() + "PAGE " + juce::String (themePage + 1) + "/" + juce::String (pages) + DOT() + "NOW WEARING "
                + pluginThemes()[(size_t) proc.theme()].name.toUpperCase(), 8, false, T.soft (.85), 46, 404, .08f, 1);
     R rr (384, 400, 106, 22);

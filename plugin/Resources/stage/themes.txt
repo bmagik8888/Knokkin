@@ -158,3 +158,47 @@ Pop Trunk|Hood Cars|#ff2fb3|#00e5ff|#0a0612|#f4e5f1|BOAT TAIL|burnt-orange 71 bo
 Hi-Riser|Hood Cars|#7ed957|#f5f7ff|#06110a|#eaf2ea|WIDEBODY|yellow widebody restomod|THE HOOD · WET|#7acda6|0.24|4|WET
 Chrome Lips|Hood Cars|#e8eaef|#e3101e|#101114|#f3f4f6|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#9fd3dc|0.24|2|WET
 Redline|Hood Cars|#ff3030|#e8c48a|#050506|#f4e5e7|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a79299|0.24|3|WET
+Blue Vic|Hood Cars|#2f6bff|#d9dde6|#0a1226|#e4e9f7|CROWN VIC|blue crown vic · open trunk · subs · open door|THE HOOD · WET|#5ea7e1|0.24|8|WET
+Electric|Hood Cars|#20b6ff|#ffffff|#06121f|#e3eff7|CROWN VIC|blue crown vic · open trunk · subs · open door|THE HOOD · WET|#59c1e1|0.24|8|WET
+Crown Blue|Hood Cars|#3d7bff|#c9d4e6|#0b0f1a|#e5ebf7|CROWN VIC|blue crown vic · open trunk · subs · open door|THE HOOD · WET|#63ade1|0.24|8|WET
+Shark Teeth|Hood Cars|#9ecb3b|#efe9d2|#0f120a|#edf1e7|SHARK CAMO|olive camo crown vic · shark teeth · push bar|THE HOOD · WET|#85c99d|0.24|10|WET
+Olive Camo|Hood Cars|#8fae4a|#e8e4cf|#101308|#ebefe9|SHARK CAMO|olive camo crown vic · shark teeth · push bar|THE HOOD · WET|#80bea2|0.24|10|WET
+Open Doors|Hood Cars|#ff8a00|#ffe0a3|#140d08|#f4ece3|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|THE HOOD · WET|#a7b288|0.24|0|WET
+Candy Wrap|Hood Cars|#ff2b46|#ffd1d8|#160408|#f4e4e8|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#a791a1|0.24|3|WET
+Boat Tail|Hood Cars|#31c6c9|#d8fbfd|#081018|#e4f1f3|BOAT TAIL|burnt-orange 71 boat-tail coupe|THE HOOD · WET|#5fc7ce|0.24|1|WET
+Fastback|Hood Cars|#b06bff|#e9e1ff|#100a14|#eee9f7|FASTBACK|blue-violet fastback muscle car|THE HOOD · WET|#8ba7e1|0.24|2|WET
+Wagon Roll|Hood Cars|#4ed08a|#e6f2ee|#0a0f0c|#e6f2ee|WAGON|copper 70s estate, sub wall under the tailgate|THE HOOD · WET|#69cab8|0.24|6|WET
+Interceptor|Police|#3b6fff|#e8ecf5|#0a0c10|#e5eaf7|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|FREEWAY · WET|#62a8e1|0.24|9|WET
+Pursuit|Police|#ff2b3d|#ffd8dc|#05080f|#f4e4e8|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|BACK ALLEY · WET|#a7919d|0.24|9|WET
+Night Shift|Police|#2f8fff|#dbe9ff|#060a10|#e4ecf7|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|BACK ALLEY · WET|#5eb4e1|0.24|9|WET
+K9 Unit|Police|#ffb020|#f0e2c8|#0c0a06|#f4efe5|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|BACK ALLEY · WET|#a7bf93|0.24|9|WET
+Undercover|Police|#b8bfcc|#e8eaef|#08090b|#eff0f3|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|WAREHOUSE ROW · WET|#8ec4cf|0.24|9|WET
+Block Party Patrol|Police|#ff2fb3|#00e5ff|#0b0610|#f4e5f1|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|THE HOOD · WET|#a792c7|0.24|9|WET
+Siren Chase|Police|#ff3b30|#4d8bff|#0a0506|#f4e6e7|INTERCEPTOR|black-and-white interceptor · light bar · open trunk|WAREHOUSE ROW · WET|#a79699|0.24|9|WET
+Black Tahoe|SUVs|#c0c6d0|#ff3b30|#08090b|#eff1f3|BLACK SUV|black SUV · tailgate subs · open door|SUBURB · WET|#91c7d1|0.24|12|WET
+Eight Subs|SUVs|#ff3b30|#ffe0a3|#0a0a0c|#f4e6e7|BLACK SUV|black SUV · tailgate subs · open door|SUBURB · WET|#a79699|0.24|12|WET
+Trunk Bang|SUVs|#ff2fb3|#00e5ff|#0b0712|#f4e5f1|BLACK SUV|black SUV · tailgate subs · open door|SUBURB · WET|#a792c7|0.24|12|WET
+Suburban|SUVs|#e3101e|#f5f7ff|#12080a|#f2e2e5|SUBURBAN|red suburban · tailgate subs · open door|NIGHT MARKET · WET|#9d8793|0.24|13|WET
+Two Tone|SUVs|#e8eaef|#e3101e|#0c0d10|#f3f4f6|SUBURBAN|red suburban · tailgate subs · open door|NIGHT MARKET · WET|#9fd3dc|0.24|13|WET
+Red Rock|SUVs|#ff6a2b|#ffd9a8|#170a06|#f4e9e6|SUBURBAN|red suburban · tailgate subs · open door|SUBURB · WET|#a7a797|0.24|13|WET
+Cargo Slam|SUVs|#37d0c8|#e6fbf9|#0a0f12|#e4f2f3|BLACK SUV|black SUV · tailgate subs · open door|WAREHOUSE ROW · WET|#61cace|0.24|12|WET
+Family Truck|SUVs|#b7c94a|#eef2d9|#10110c|#eff1e9|SUBURBAN|red suburban · tailgate subs · open door|HILL STREET · WET|#8ec8a2|0.24|13|WET
+Purple Reign|Donks|#b13bff|#ffe0ff|#12061a|#eee6f7|PURPLE SLAB|purple slab · open trunk · subs · open door|DOWNTOWN · WET|#8b96e1|0.24|11|WET
+Grape Slab|Donks|#9b5de5|#e9e1ff|#0f0716|#ece8f5|PURPLE SLAB|purple slab · open trunk · subs · open door|THE HOOD · WET|#84a2d8|0.24|11|WET
+Violet Haze|Donks|#7a3bff|#f0e6ff|#0b0610|#eae6f7|PURPLE SLAB|purple slab · open trunk · subs · open door|DOWNTOWN · WET|#7896e1|0.24|11|WET
+Donk Blue|Donks|#00c2ff|#d8f6ff|#06121a|#e0f0f7|DONK|magenta box sedan, lifted, four 15s|THE HOOD · WET|#4ec5e1|0.24|5|WET
+Bubble Mint|Donks|#18c48f|#e6f2ee|#06170f|#e2f1ee|DONK|magenta box sedan, lifted, four 15s|NIGHT MARKET · WET|#56c6ba|0.24|5|WET
+Wide Body|Donks|#c2185b|#ffd166|#08080c|#f0e3ea|WIDEBODY|yellow widebody restomod|PALM BOULEVARD|#918aa8|0.24|4|CLEAR
+Glasshouse Slab|Donks|#9b5de5|#e9e1ff|#0c0a14|#ece8f5|MUSCLE SEDAN|candy-red four-door · black vinyl roof|DOWNTOWN · WET|#84a2d8|0.24|3|WET
+Chrome Lips Donk|Donks|#e8eaef|#e3101e|#101114|#f3f4f6|DONK|magenta box sedan, lifted, four 15s|THE HOOD · WET|#9fd3dc|0.24|5|WET
+Night Coach|Classics|#e8c48a|#fff4e2|#0a0a0c|#f3f1ee|MUSCLE SEDAN|candy-red four-door · black vinyl roof|PALM BOULEVARD|#9fc6b8|0.24|3|CLEAR
+Town Car|Classics|#d9dde6|#ff3b30|#0b0d10|#f1f3f5|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|DOWNTOWN · WET|#99cfd9|0.24|0|WET
+Coach Light|Classics|#f5f7ff|#c2185b|#101114|#f4f5f7|WIDEBODY|yellow widebody restomod|SUBURB · WET|#a3d8e1|0.24|4|WET
+Box Sedan|Classics|#8fa9c9|#eaf0f7|#0d0f14|#ebeef3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE BRIDGE|#80bdce|0.24|3|CLEAR
+Land Yacht|Classics|#4d8bff|#ffd166|#0a0e14|#e6ecf7|BOAT TAIL|burnt-orange 71 boat-tail coupe|DOWNTOWN · WET|#68b2e1|0.24|1|WET
+Silver Slab|Classics|#c8ced8|#ffd166|#0f1114|#f0f1f4|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE HOOD · WET|#94cad4|0.24|3|WET
+Grand Marquis|Classics|#7ed957|#f5f7ff|#0a0f0a|#eaf2ea|BOX SEDAN|1989 teal box sedan · wire rims · trunk sub wall|HILL STREET · WET|#7acda6|0.24|0|WET
+Low Rider|Classics|#ff2f6e|#ffd1dc|#13070d|#f4e5ec|FASTBACK|blue-violet fastback muscle car|DOWNTOWN · WET|#a792af|0.24|2|WET
+Chrome Ride|Classics|#d0d5de|#31c6c9|#0b0b0d|#f1f2f5|WIDEBODY|yellow widebody restomod|THE BRIDGE|#96ccd6|0.24|4|CLEAR
+Paint Shop|Classics|#ff8a00|#31c6c9|#0e0a12|#f4ece3|MUSCLE SEDAN|candy-red four-door · black vinyl roof|THE BRIDGE|#a7b288|0.24|3|CLEAR
+Night Cruise|Classics|#4d8bff|#ffd166|#06080e|#e6ecf7|CROWN VIC|blue crown vic · open trunk · subs · open door|PALM BOULEVARD|#68b2e1|0.24|8|CLEAR

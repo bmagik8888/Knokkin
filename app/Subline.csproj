@@ -38,6 +38,7 @@
   <ItemGroup>
     <Content Include="assets\**\*.jpg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="assets\**\*.mask.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="assets\cars\*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="assets\**\*.csv" CopyToOutputDirectory="PreserveNewest" />
     <!-- NEURAL NOTE: Spotify's Basic Pitch model (Apache-2.0), the model NeuralNote v1 ran -->
     <Content Include="assets\**\*.onnx" CopyToOutputDirectory="PreserveNewest" />
