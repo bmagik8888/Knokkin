@@ -76,6 +76,7 @@ KnokkinProcessor::KnokkinProcessor() : AudioProcessor (buses()), params (*this, 
     statusText = "Empty line: press KNOKK, play MIDI from your DAW, or CAPTURE a loop for Knokk Finder";
     nnSettings.lowKey = 21; nnSettings.highKey = 48;
     knokk::UserSounds::get().ensureLoaded();   // YOUR SOUNDS are read in the background too
+    body = loadCarPick();   // the car the person picked last (a session's own car replaces it when it loads)
     startTimerHz (4);
     knokk::KitLibrary::get().ensureLoaded();   // the person's MIDI kits are read in the background   // Knokk Finder listens to the low end only (up to C3)
 }
@@ -149,6 +150,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     wasDawPlaying = dawPlaying;
     if (double pf = playFromPpq.exchange (-1); pf >= 0) { internalPpq = pf; lastTickEnd = -1; }
     if (! playing && internalPlay.load()) { playing = true; ppq = internalPpq; internalPpq += n / sr * bpm / 60.0; }
+    if (internalPlay.load()) nowPpq.store (ppq);   // where the line is now (Ctrl+Space pauses here)
     if (! internalPlay.load() && playFromPpq.load() < 0) internalPpq = 0;
     lastBpm.store (bpm); running.store (playing);
 
@@ -559,7 +561,7 @@ void KnokkinProcessor::resetFront()
     internalPlay.store (false);
     setParam ("rolls", 30); setParam ("slide", 0); setParam ("drive", 0); setParam ("density", 40);
     setParam ("tail", 100); setParam ("volume", 0);
-    body = -1; paint = 0;
+    body = -1; paint = 0; saveCarPick (-1);
     std::fill (barLock.begin(), barLock.end(), false);
     internalBpm.store (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].typical);
     clearLine();
@@ -678,6 +680,8 @@ const knokk::Sound& KnokkinProcessor::currentSound() const
 
 void KnokkinProcessor::chooseUserSound (int i)
 {
+    knokk::UserSounds::get().ensureData (i);   // a linked sound is read when it's first chosen
+    refreshUserSounds();
     auto l = userList();
     if (! l || i < 0 || i >= (int) l->size()) return;
     userSound.store (i);
@@ -703,6 +707,7 @@ void KnokkinProcessor::refreshUserSounds()
     int found = -1;
     if (now) for (int i = 0; i < (int) now->size(); ++i) if (juce::String ((*now)[(size_t) i].category) + "|" + juce::String ((*now)[(size_t) i].name) == keep) { found = i; break; }
     if (found >= 0 || ! lib.loading()) { userSound.store (found); userPending = {}; }
+    if (found >= 0 && (*now)[(size_t) found].data.empty() && ! (*now)[(size_t) found].path.empty()) lib.ensureData (found);   // picked up again next timer tick
 }
 
 void KnokkinProcessor::timerCallback()
@@ -1354,3 +1359,17 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
 juce::AudioProcessorEditor* KnokkinProcessor::createEditor() { return new KnokkinEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new KnokkinProcessor(); }
+
+// The car the person picked, by name, shared with the desktop app (round 58: the car stays over the theme)
+juce::File KnokkinProcessor::carPickFile() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio").getChildFile ("knokkin-car-pick.txt"); }
+void KnokkinProcessor::saveCarPick (int b)
+{
+    carPickFile().getParentDirectory().createDirectory();
+    carPickFile().replaceWithText (b >= 0 && b < (int) carBodies().size() ? carBodies()[(size_t) b].name : juce::String());
+}
+int KnokkinProcessor::loadCarPick()
+{
+    auto n = carPickFile().loadFileAsString().trim();
+    for (int i = 0; i < (int) carBodies().size(); ++i) if (n.isNotEmpty() && carBodies()[(size_t) i].name == n) return i;
+    return -1;
+}

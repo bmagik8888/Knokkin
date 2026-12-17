@@ -56,6 +56,7 @@ inline const juce::StringArray& themeFamilies()
 struct BodyRow
 {
     juce::String name, about; double hue = 0; juce::Rectangle<float> trunk; juce::Point<float> door; bool teal = false;
+    juce::Point<float> cabin { -1, -1 };   // round 58: where you see into the car (STEREO DECK); -1 = estimated from the door
     bool trunkRight() const { return trunk.getCentreX() > .5f; }
 };
 
@@ -72,6 +73,7 @@ inline const std::vector<BodyRow>& carBodies()
             r.push_back ({ p[0], p[1], p[2].getDoubleValue(),
                            { p[3].getFloatValue(), p[4].getFloatValue(), p[5].getFloatValue(), p[6].getFloatValue() },
                            { p[7].getFloatValue(), p[8].getFloatValue() }, p[9] == "1" });
+            if (p.size() >= 12) r.back().cabin = { p[10].getFloatValue(), p[11].getFloatValue() };
         }
         return r;
     }();

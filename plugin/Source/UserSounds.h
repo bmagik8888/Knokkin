@@ -15,7 +15,9 @@
 
 namespace knokk
 {
-struct UserPack { juce::String name, type; juce::File folder, artwork; int first = 0, count = 0; };
+/// linked: a folder of the person's own (knokkin-sound-folders.txt) read where it is, each sound loaded when first
+/// chosen (round 58: 1,500 drum-kit 808s and basses are too many to copy or hold in memory)
+struct UserPack { juce::String name, type; juce::File folder, artwork; int first = 0, count = 0; bool linked = false; };
 
 class UserSounds
 {
@@ -81,9 +83,62 @@ public:
         ++version;
     }
 
-    /// Only the copies kept in Documents/KNOKKIN/Sounds go; the person's own files stay where they were.
+    /// The linked folders (and single files), one a line, shared with the desktop app.
+    static juce::File linksFile() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio").getChildFile ("knokkin-sound-folders.txt"); }
+    static juce::StringArray links() { juce::StringArray a; a.addLines (linksFile().loadFileAsString()); a.trim(); a.removeEmptyStrings(); a.removeDuplicates (true); return a; }
+
+    /// Link a folder where it is (nothing copied): its sounds are read when they're first chosen.
+    void linkFolder (juce::File folder)
+    {
+        background ([folder]
+        {
+            auto a = links(); if (! a.contains (folder.getFullPathName())) a.add (folder.getFullPathName());
+            linksFile().getParentDirectory().createDirectory(); linksFile().replaceWithText (a.joinIntoString ("\n"));
+            return "Linked " + folder.getFileName() + " to YOUR SOUNDS (read where it is)";
+        });
+    }
+
+    /// A linked sound's audio, read now if it hasn't been (call it on the message thread when a sound is chosen).
+    void ensureData (int i)
+    {
+        std::string path;
+        {
+            std::lock_guard<std::mutex> g (m);
+            if (! list || i < 0 || i >= (int) list->size()) return;
+            const auto& s = (*list)[(size_t) i];
+            if (! s.data.empty() || s.path.empty()) return;
+            path = s.path;
+        }
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        Sound got;
+        std::string cat;
+        { std::lock_guard<std::mutex> g (m); cat = (*list)[(size_t) i].category; }
+        if (! read (fm, juce::File (juce::String (path)), juce::String (cat), got)) return;
+        std::lock_guard<std::mutex> g (m);
+        if (! list || i >= (int) list->size() || (*list)[(size_t) i].path != path) return;
+        auto copy = std::make_shared<std::vector<Sound>> (*list);
+        auto& s = (*copy)[(size_t) i];
+        s.data = std::move (got.data); s.root = got.root;
+        list = copy;
+        ++version;
+    }
+
+    /// Only the copies kept in Documents/KNOKKIN/Sounds go; the person's own files stay where they were. A linked pack
+    /// is only taken off the list of links: nothing of the person's is deleted.
     void removePack (const juce::String& pack)
     {
+        juce::File linkedFolder;
+        { std::lock_guard<std::mutex> g (m); for (auto& p : packList) if (p.name == pack && p.linked) linkedFolder = p.folder; }
+        if (linkedFolder != juce::File())
+        {
+            background ([pack, linkedFolder]
+            {
+                auto a = links(); a.removeString (linkedFolder.getFullPathName());
+                linksFile().replaceWithText (a.joinIntoString ("\n"));
+                return "Unlinked " + pack + " (your files stay where they are)";
+            });
+            return;
+        }
         background ([pack]
         {
             root().getChildFile (pack).deleteRecursively();
@@ -202,6 +257,41 @@ private:
             }
             p.count = (int) v->size() - p.first;
             if (p.count > 0) packsOut.push_back (p);
+        }
+        // the linked folders: listed now, read when chosen
+        for (auto& line : links())
+        {
+            if (stop.load()) break;
+            juce::File src (line);
+            juce::Array<juce::File> files;
+            if (src.existsAsFile()) files.add (src);
+            else if (src.isDirectory())
+            {
+                files = src.findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+                // a whole drum kit (not an 808 or bass folder): only its 808s, basses and subs
+                auto fn = src.getFileName().toLowerCase();
+                if (! (fn.contains ("808") || fn.contains ("bass") || fn.contains ("sub") || fn.contains ("reese")))
+                    for (int k = files.size(); --k >= 0;)
+                    { auto n = files[k].getFileName().toLowerCase(); if (! (n.contains ("808") || n.contains ("bass") || n.contains ("sub") || n.contains ("reese"))) files.remove (k); }
+            }
+            if (files.isEmpty()) continue;
+            files.sort();
+            if (files.size() > 400) files.removeRange (400, files.size() - 400);
+            auto dir = src.existsAsFile() ? src.getParentDirectory() : src;
+            UserPack p; p.linked = true; p.folder = src;
+            p.name = juce::File::createLegalFileName (dir.getParentDirectory().getFileName().trimCharactersAtStart ("!@#$ ").trim() + " - " + dir.getFileName());
+            for (auto& q : packsOut) if (q.name == p.name) p.name << " 2";
+            p.type = meta[p.name].isNotEmpty() ? meta[p.name] : guessType (dir.getFileName() + " " + files[0].getFileName());
+            auto arts = root().getChildFile (p.name).findChildFiles (juce::File::findFiles, false, "artwork.*"); if (! arts.isEmpty()) p.artwork = arts[0];
+            p.first = (int) v->size();
+            for (auto& f : files)
+            {
+                Sound s; s.name = f.getFileNameWithoutExtension().toStdString(); s.category = p.type.toStdString(); s.path = f.getFullPathName().toStdString();
+                s.play = p.type == "DONK" || p.type == "REESE" ? 12 : 0; s.root = p.type == "808" || p.type == "SUB" ? 24 : 36;
+                v->push_back (std::move (s));
+            }
+            p.count = (int) v->size() - p.first;
+            packsOut.push_back (p);
         }
         return { v, packsOut };
     }

@@ -15,7 +15,7 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr int kBankRate = 44100;
 constexpr int kUserSound = 100000;   // an engine sound at or above this is one of YOUR SOUNDS
 
-struct Sound { std::string name, category; std::vector<float> data; double root = 24; double play = 0; };   // play: semitones the line is moved up for this section
+struct Sound { std::string name, category; std::vector<float> data; double root = 24; double play = 0; std::string path; };   // path: a linked sound read when it is first chosen (round 58)   // play: semitones the line is moved up for this section
 
 inline double frac (double x) { return x - std::floor (x); }
 inline double Saw (double p) { return 2 * p - 1; }

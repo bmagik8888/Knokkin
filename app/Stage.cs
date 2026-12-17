@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
@@ -30,6 +30,8 @@ public static partial class Stage
         public PointF[][] Keep = Array.Empty<PointF[]>();
         /// <summary>False for a car only the skins that name it drive (Theme.Car): the colour pick passes over it.</summary>
         public bool Auto = true;
+        /// <summary>Where you see into the car (the STEREO DECK hotspot), as fractions of the photo; X below 0 = estimated from the door.</summary>
+        public PointF Cabin = new(-1, -1);
         public Body(string name, string file, float hue, string about) { Name = name; File = file; Hue = hue; About = about; }
         public Body(string name, string file, float hue, string about, float tx, float ty, float tw, float th, float dx, float dy) : this(name, file, hue, about)
         { Trunk = new RectangleF(tx, ty, tw, th); Door = new PointF(dx, dy); }
@@ -56,12 +58,12 @@ public static partial class Stage
         new("TRUCK",       "cars/truck.jpg", 190, "turquoise El Camino-style, four 15s in the bed",   .66f, .33f, .27f, .38f, .18f, .50f) { Wheels = new[] { (812,492,107,118), (335,478,70,68), (1160,505,90,57) } },
         // round 57: six new cars, ready cut-outs (PNG alpha) in the photographs' 7:3 frame, the same order as the
         // plug-in's bodies.txt (index 8-13); the new skins name their car, older skins never pick these by colour
-        new("CROWN VIC",   "cars/vic.png",      220, "blue crown vic · open trunk · subs · open door",        .12f, .06f, .30f, .56f, .82f, .47f) { Auto = false },
-        new("INTERCEPTOR", "cars/police.png",   120, "black-and-white interceptor · light bar · open trunk",  .11f, .13f, .28f, .53f, .72f, .46f) { Auto = false },
-        new("SHARK CAMO",  "cars/shark.png",     65, "olive camo crown vic · shark teeth · push bar",        .67f, .20f, .24f, .55f, .55f, .52f) { Auto = false },
-        new("PURPLE SLAB", "cars/purple.png",   279, "purple slab · open trunk · subs · open door",          .12f, .09f, .30f, .58f, .81f, .47f) { Auto = false },
-        new("BLACK SUV",   "cars/suv.png",      120, "black SUV · tailgate subs · open door",                .13f, .10f, .24f, .56f, .79f, .46f) { Auto = false },
-        new("SUBURBAN",    "cars/suburban.png", 353, "red suburban · tailgate subs · open door",             .10f, .08f, .27f, .62f, .80f, .46f) { Auto = false },
+        new("CROWN VIC",   "cars/vic.png",      220, "blue crown vic · open trunk · subs · open door",        .12f, .06f, .30f, .56f, .84f, .50f) { Auto = false, Cabin = new(.66f, .40f) },
+        new("INTERCEPTOR", "cars/police.png",   120, "black-and-white interceptor · light bar · open trunk",  .11f, .13f, .28f, .53f, .72f, .52f) { Auto = false, Cabin = new(.67f, .36f) },
+        new("SHARK CAMO",  "cars/shark.png",     65, "olive camo crown vic · shark teeth · push bar",        .67f, .20f, .24f, .55f, .69f, .56f) { Auto = false, Cabin = new(.60f, .38f) },
+        new("PURPLE SLAB", "cars/purple.png",   279, "purple slab · open trunk · subs · open door",          .12f, .09f, .30f, .58f, .83f, .50f) { Auto = false, Cabin = new(.64f, .38f) },
+        new("BLACK SUV",   "cars/suv.png",      120, "black SUV · tailgate subs · open door",                .13f, .10f, .24f, .56f, .80f, .50f) { Auto = false, Cabin = new(.69f, .40f) },
+        new("SUBURBAN",    "cars/suburban.png", 353, "red suburban · tailgate subs · open door",             .10f, .08f, .27f, .62f, .80f, .56f) { Auto = false, Cabin = new(.71f, .46f) },
     };
     public static readonly Body Candy = new("CANDY 808", "candy.jpg", 0, "the painted candy car");
 

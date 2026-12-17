@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
@@ -47,7 +47,7 @@ public sealed partial class MainForm : Form
         T = ThemeBank.All[themeIndex];
         Bg = T.Bg; Ink = T.Ink; Outline = T.Outline; Track = T.Track; TextC = T.Text; Dim = T.Dim;
         Accent = T.Accent; Edge = T.Edge; Pale = T.Pale; Deep = T.Deep;
-        photoBody = -1; paintShift = 0;   // a new skin brings its own car and its own paint
+        paintShift = 0;   // a new skin brings its own paint; the car you picked stays (round 58: car over the theme)
         BackColor = Bg;
         if (save) ThemeBank.Save(themeIndex);
         stageKey = null;
@@ -138,6 +138,7 @@ public sealed partial class MainForm : Form
         // four knobs in a row on the control strip, under the car
         for (int ki = 0; ki < 4; ++ki) { knobs[ki].C = new PointF(62 + ki * 60, 356); knobs[ki].S = KnobS; }
         LoadCar();
+        if (TestBody < 0 && shotPath == null) LoadCarPick();   // test pictures keep each theme's own car
         LoadKnobLocks();
         if (TestView.StartsWith("car:", StringComparison.Ordinal))
         {
@@ -183,6 +184,7 @@ public sealed partial class MainForm : Form
         }
         if (TestLock) ToggleLock(1);
         if (TestView == "favs") { trainsOpen = true; soundTab = "FAVS"; }
+        if (TestView == "yours") { foreach (var ls in Sound.LinkedSounds()) engine.AddSound(ls); trainsOpen = true; soundTab = "MINE"; trainPage = 1; }
         if (TestView == "type808") { patMode = PatMode.Complex; type808 = 9; view = View.Dragon; Rewrite(); }
         if (TestView == "rolldemo") { editing = true; RollDemo(); }
         else if (TestView == "scales") { editing = true; RollDemo(); scaleIndex = 3; scaleRoot = loop.Key.Pc; scaleLock = true; scaleOpen = true; }
@@ -494,7 +496,7 @@ public sealed partial class MainForm : Form
     {
         if (engine.Playing) TogglePlay();
         foreach (var k in knobs) k.Val = k.Def;
-        tail = 100; volume = 0; paintShift = 0; photoBody = -1; stageKey = null;
+        tail = 100; volume = 0; paintShift = 0; photoBody = -1; stageKey = null; SaveCarPick();
         if (locks != null) Array.Fill(locks, false);
         if (line != null) undo.Push(line.Clone());
         blank = true;
@@ -621,6 +623,8 @@ public sealed partial class MainForm : Form
         status = $"Saved {Path.GetFileName(d.FileName)} · locked to {ScaleLabel}";
     }
 
+    double resumeTick;   // where Ctrl+Space paused
+
     void TogglePlay()
     {
         if (engine.Playing) engine.Stop(); else engine.Start();
@@ -636,6 +640,10 @@ public sealed partial class MainForm : Form
     static readonly RectangleF CarStageR = new(206, 268, 348, 172);
     static RectangleF CarClickR => HeroR;
     int carStyle = 0, rimIndex = 3;   // BOX on 28s
+    /// <summary>The car the person picked (BODY or FAVS), by name, shared with the plug-in: it stays when the theme changes.</summary>
+    static string CarPickFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EightFoldAudio", "knokkin-car-pick.txt");
+    void SaveCarPick() { try { Directory.CreateDirectory(Path.GetDirectoryName(CarPickFile)); File.WriteAllText(CarPickFile, photoBody >= 0 && photoBody < Stage.Bodies.Length ? Stage.Bodies[photoBody].Name : ""); } catch { } }
+    void LoadCarPick() { try { if (!File.Exists(CarPickFile)) return; string n = File.ReadAllText(CarPickFile).Trim(); int i = Array.FindIndex(Stage.Bodies, b => b.Name == n); if (i >= 0) photoBody = i; } catch { } }
     static string CarFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EightFoldAudio", "car.txt");
     void LoadCar()
     {
@@ -1298,7 +1306,7 @@ public sealed partial class MainForm : Form
                 {
                     int bi = Array.FindIndex(Stage.Bodies, b => b.Name == name);
                     if (bi < 0) { status = $"{name} isn't a car here"; Invalidate(); return true; }
-                    photoBody = bi; stageKey = null; status = $"Car: {name} from your FAVS";
+                    photoBody = bi; stageKey = null; SaveCarPick(); status = $"Car: {name} from your FAVS";
                 }
                 Invalidate(); return true;
             }
@@ -1306,7 +1314,7 @@ public sealed partial class MainForm : Form
         return false;
     }
     string soundTab = "808";
-    string CatOf(int i) => engine.Sounds[i].Mine ? "MINE" : engine.Sounds[i].Category;
+    string CatOf(int i) => engine.Sounds[i].Mine || engine.Sounds[i].Linked ? "MINE" : engine.Sounds[i].Category;
     List<int> TabItems(string cat) => Enumerable.Range(0, engine.Sounds.Length).Where(i => CatOf(i) == cat).ToList();
 
     /// <summary>The 808 bank: a full page with tabs, the open tab's sounds in columns, and a card with the car and the
@@ -1338,9 +1346,17 @@ public sealed partial class MainForm : Form
         using var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
         var sounds = engine.Sounds; var items = TabItems(soundTab);
         if (soundTab == "FAVS") DrawFavs(g);
-        for (int j = 0; j <= items.Count && soundTab != "FAVS"; ++j)
+        trainPage = Math.Clamp(trainPage, 0, TrainPages - 1);
+        if (soundTab != "FAVS" && TrainPages > 1)
         {
-            var r = TrainItem(j); bool hv = r.Contains(mouse), on = j < items.Count && items[j] == engine.Train;
+            Chip(g, "trainprev", new RectangleF(tr.X + 12, tr.Y + 352, 22, 16), "◀", false, font: 6.5f);
+            using (var pf = F(7f, true)) Spaced(g, $"PAGE {trainPage + 1} / {TrainPages}", pf, Hex("#94959f"), tr.X + 82, tr.Y + 355, .08f);
+            Chip(g, "trainnext", new RectangleF(tr.X + 130, tr.Y + 352, 22, 16), "▶", false, font: 6.5f);
+        }
+        for (int k = 0; k < TrainCount && soundTab != "FAVS"; ++k)
+        {
+            int j = trainPage * TrainPer + k;
+            var r = TrainItem(k); bool hv = r.Contains(mouse), on = j < items.Count && items[j] == engine.Train;
             if (hv || on) { using var hb = new SolidBrush(A(Accent, on ? .2 : .1)); using var hp = Round(r, 3); g.FillPath(hb, hp); }
             if (on) { using var bar = new SolidBrush(Accent); g.FillRectangle(bar, r.X, r.Y + 3, 2, r.Height - 6); }
             if (j == items.Count)
@@ -1407,16 +1423,20 @@ public sealed partial class MainForm : Form
             "808" => "808s tuned to C1 with a pitch drop · click one to hear it · the star keeps it in FAVS",
             "BASS" => "Bass synths, plucks and subs tuned to C2 · click one to hear it",
             "FAVS" => "",
-            "MINE" => items.Count > 0 ? "Your own sounds · right-click one to remove it · the star keeps it in FAVS" : "Drop WAVs onto the sound box, or add them here",
+            "MINE" => items.Count > 0 ? "Your own sounds and linked kits · click to hear (a linked one loads then) · right-click removes your own · star: FAVS" : "Drop WAVs onto the sound box, or add them here",
             _ => "Click one to hear it · the star (or a right-click) keeps it in FAVS",
         };
         if (foot.Length > 0) g.DrawString(foot, hf2, hb2, tr.X + 14, tr.Bottom - 18);
     }
 
     // the page: tabs on top, three columns of the open tab's sounds, the card on the right
-    int TrainCount => TabItems(soundTab).Count + 1;
-    const int TrainCols = 3;
-    int TrainRows => Math.Max(16, (TrainCount + TrainCols - 1) / TrainCols);
+    // a page of the open tab at a time (round 58: the linked kits put over a thousand sounds in YOURS)
+    const int TrainCols = 3, TrainPer = 48;
+    int trainPage;
+    int TrainPages => Math.Max(1, (TabItems(soundTab).Count + 1 + TrainPer - 1) / TrainPer);
+    int TrainCount => Math.Min(TrainPer, TabItems(soundTab).Count + 1 - Math.Clamp(trainPage, 0, TrainPages - 1) * TrainPer);
+    int TrainRows => 16;
+    void ShowTrainPage() { int idx = TabItems(soundTab).IndexOf(engine.Train); trainPage = idx < 0 ? 0 : idx / TrainPer; }
     RectangleF TrainsR => new(24, 66, 712, 390);
     RectangleF CardRect => new(TrainsR.Right - 222, TrainsR.Y + 36, 212, 326);
     RectangleF TabRect(int k) => new(TrainsR.X + 150 + k * 72, TrainsR.Y + 10, 68, 18);
@@ -1444,6 +1464,7 @@ public sealed partial class MainForm : Form
             foreach (var p in File.ReadAllLines(MineList).Where(File.Exists).Distinct()) { try { engine.AddSound(Sound.FromFile(p)); } catch { } }
         }
         catch { }
+        try { foreach (var s in Sound.LinkedSounds()) engine.AddSound(s); } catch { }   // the linked drum-kit folders, shared with the plug-in
     }
 
     void SaveMine()
@@ -1797,6 +1818,7 @@ public sealed partial class MainForm : Form
     void SelectTrain(int i)
     {
         engine.Train = (i + engine.Sounds.Length) % engine.Sounds.Length;
+        engine.Sounds[engine.Train].EnsureLoaded();   // a linked sound is read when it's first chosen (round 58)
         if (!engine.Playing) engine.Audition(24 + loop.Key.Pc);
         Invalidate();
     }
@@ -1862,7 +1884,7 @@ public sealed partial class MainForm : Form
             if (trainsOpen)
             {
                 for (int k = 0; k < SoundTabs.Length; ++k)
-                    if (TabRect(k).Contains(mouse)) { soundTab = SoundTabs[k]; Invalidate(); return; }
+                    if (TabRect(k).Contains(mouse)) { soundTab = SoundTabs[k]; trainPage = 0; Invalidate(); return; }
                 // WEAR IT loads the sound and keeps the bank open; only ESC (or the ESC chip) goes back to the front
                 if (buttons.TryGetValue("wearit", out var wr) && wr.Contains(mouse))
                 {
@@ -1877,13 +1899,16 @@ public sealed partial class MainForm : Form
                 }
                 var items = TabItems(soundTab);
                 int n = items.Count;
-                if (TrainsR.Contains(mouse) && !Enumerable.Range(0, n + 1).Any(j => TrainItem(j).Contains(mouse))) return;   // a click on the panel itself keeps it open
-                for (int j = 0; j <= n; ++j)
+                if (TrainPages > 1 && buttons.TryGetValue("trainprev", out var tpr) && tpr.Contains(mouse)) { trainPage = Math.Max(0, trainPage - 1); Invalidate(); return; }
+                if (TrainPages > 1 && buttons.TryGetValue("trainnext", out var tnx) && tnx.Contains(mouse)) { trainPage = Math.Min(TrainPages - 1, trainPage + 1); Invalidate(); return; }
+                if (TrainsR.Contains(mouse) && !Enumerable.Range(0, TrainCount).Any(k => TrainItem(k).Contains(mouse))) return;   // a click on the panel itself keeps it open
+                for (int k = 0; k < TrainCount; ++k)
                 {
-                    if (!TrainItem(j).Contains(mouse)) continue;
+                    int j = trainPage * TrainPer + k;
+                    if (!TrainItem(k).Contains(mouse)) continue;
                     if (j == n) { PickMine(); return; }
                     int i = items[j];
-                    if (StarR(TrainItem(j)).Contains(mouse) || (e.Button == MouseButtons.Right && !engine.Sounds[i].Mine))
+                    if (StarR(TrainItem(k)).Contains(mouse) || (e.Button == MouseButtons.Right && !engine.Sounds[i].Mine))
                     {
                         string fn = engine.Sounds[i].Name;
                         status = Favorites.Toggle("sound", fn) ? $"{fn} is in your FAVS" : $"{fn} left your FAVS";
@@ -1905,7 +1930,7 @@ public sealed partial class MainForm : Form
             }
             if (PrevR.Contains(mouse)) { StepTrain(-1); return; }
             if (NextR.Contains(mouse)) { StepTrain(1); return; }
-            if (LabelR.Contains(mouse)) { soundTab = CatOf(Math.Min(engine.Train, engine.Sounds.Length - 1)); trainsOpen = true; Invalidate(); return; }
+            if (LabelR.Contains(mouse)) { soundTab = CatOf(Math.Min(engine.Train, engine.Sounds.Length - 1)); trainsOpen = true; ShowTrainPage(); Invalidate(); return; }
             if (!editing && EditR.Contains(mouse)) { editing = true; RollEnter(); status = "Piano roll · P draw · B paint · E select · C slice · D erase · T mute"; Invalidate(); return; }
         }
         foreach (var (id, r) in buttons)
@@ -2008,12 +2033,12 @@ public sealed partial class MainForm : Form
                 case "size:+": StepZoom(1); return;
                 case "size:-": StepZoom(-1); return;
                 case "size:name": StepZoom(e.Button == MouseButtons.Right ? -1 : 1); return;
-                case "hs:bank": case "soundname": soundTab = CatOf(Math.Min(engine.Train, engine.Sounds.Length - 1)); trainsOpen = true; break;
+                case "hs:bank": case "soundname": soundTab = CatOf(Math.Min(engine.Train, engine.Sounds.Length - 1)); trainsOpen = true; ShowTrainPage(); break;
                 case "hs:themes": view = View.Themes; themeFamily = 0; themePage = themeIndex / 24; break;
                 case "hs:designer": view = View.Dragon; break;
                 case "hs:rims": paintShift = (paintShift + (e.Button == MouseButtons.Right ? -10 : 10)); if (paintShift > 60) paintShift = -60; if (paintShift < -60) paintShift = 60; status = $"Paint: {paintShift:+0;-0;0}° on {T.Name}"; stageKey = null; break;
                 case "hs:paint": paintShift = (paintShift + (e.Button == MouseButtons.Right ? -10 : 10)); if (paintShift > 60) paintShift = -60; if (paintShift < -60) paintShift = 60; status = $"Paint: {paintShift:+0;-0;0}° on {T.Name}"; stageKey = null; break;
-                case "hs:body": photoBody = ((photoBody < 0 ? BodyIndex : photoBody) + (e.Button == MouseButtons.Right ? Stage.Bodies.Length - 1 : 1)) % Stage.Bodies.Length; status = $"Body: {CurrentBody.Name} · {CurrentBody.About}"; stageKey = null; break;
+                case "hs:body": photoBody = ((photoBody < 0 ? BodyIndex : photoBody) + (e.Button == MouseButtons.Right ? Stage.Bodies.Length - 1 : 1)) % Stage.Bodies.Length; status = $"Body: {CurrentBody.Name} · {CurrentBody.About} · kept when you change theme (RESET: the theme's own car)"; stageKey = null; SaveCarPick(); break;
                 case "hs:play": TogglePlay(); break;
                 case "neural": OpenNeural(); return;
                 case "editroll": editing = true; RollEnter(); status = "Piano roll · P draw · B paint · E select · C slice · D erase · T mute"; break;
@@ -2148,7 +2173,18 @@ public sealed partial class MainForm : Form
         if (view == View.Themes && e.KeyCode == Keys.R) { RandomTheme(); e.Handled = true; return; }
         if (e.KeyCode == Keys.Escape && trainsOpen) { trainsOpen = false; Invalidate(); return; }
         if (e.KeyCode == Keys.Escape && editing && scaleOpen) { scaleOpen = false; Invalidate(); return; }
-        if (e.KeyCode == Keys.Space) { TogglePlay(); e.Handled = true; }
+        // FL Studio's transport keys (round 58): Space plays / stops from the start, Ctrl+Space plays / pauses (it carries
+        // on where it paused), Home goes back to the start, R records (CAPTURE), numpad + / - the next / previous pattern
+        if (e.KeyCode == Keys.Space && e.Control)
+        {
+            if (engine.Playing) { resumeTick = engine.PlayTick; engine.Stop(); status = "Paused · Ctrl+Space carries on, Space plays from the start"; }
+            else { engine.StartAt(resumeTick); status = $"Playing on from bar {(int)resumeTick / Gen.TPB + 1}"; }
+            e.Handled = true; Invalidate();
+        }
+        else if (e.KeyCode == Keys.Space) { resumeTick = 0; TogglePlay(); e.Handled = true; }
+        else if (e.KeyCode == Keys.Home) { resumeTick = 0; if (engine.Playing) engine.StartAt(0); status = "Back to the start (Home)"; Invalidate(); }
+        else if (e.KeyCode == Keys.R && !e.Control && !e.Alt) { ToggleCapture(); Invalidate(); }
+        else if (e.KeyCode is Keys.Add or Keys.Subtract && !e.Control) { HistoryStep(e.KeyCode == Keys.Add ? 1 : -1); Invalidate(); }
         else if (e.KeyCode == Keys.Z && e.Control) { Undo(); Invalidate(); }
         else if (e.KeyCode == Keys.Y && e.Control) { Redo(); Invalidate(); }
         else if (e.KeyCode == Keys.Escape)

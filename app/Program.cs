@@ -84,6 +84,11 @@ static class Program
                 File.WriteAllText(Path.ChangeExtension(outPath, ".txt"), $"dry peak {Peak(all):0.000} ({all.Count} samples)\nunison peak {Peak(wide):0.000} ({wide.Count} samples)\n");
                 return 0;
             }
+            else if (args[i] == "--repaircars" && i + 2 < args.Length)
+            {
+                CarRepair.Run(args[i + 1], args[i + 2]);   // stage folder, assets/cars folder
+                return 0;
+            }
             else if (args[i] == "--drillcheck" && i + 1 < args.Length)
             {
                 // drill lines: 8th-grid rhythm, how many notes carry a slide note, the MIDI's slide notes, and that

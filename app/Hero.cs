@@ -513,6 +513,8 @@ public sealed partial class MainForm
         float Tx(float f) => tr.X + tr.Width * (right ? 1 - f : f);
         // inside the vehicle (the cabin, a little in from the door): the stereo deck and PLAY; KNOKK on the door
         float cx = b.Door.X + (right ? .15f : -.15f), cy = b.Door.Y - .09f;
+        if (b.Cabin.X >= 0) { cx = b.Cabin.X; cy = b.Cabin.Y; }   // measured on the newer cars (round 58)
+        float playDx = b.Cabin.X >= 0 ? (cx < b.Door.X ? -.05f : .05f) : (right ? .05f : -.05f);
         return new[]
         {
             ("hs:bank", "KNOKK BANK", Tx(.62f), tr.Y + tr.Height * .62f, 4f, -26f),
@@ -520,7 +522,7 @@ public sealed partial class MainForm
             ("hs:designer", "STEREO DECK", cx, cy, 0f, -34f),
             ("hs:paint", $"PAINT · {paintShift:+0;-0;0}°", .600f, .800f, 0f, -6f),
             ("hs:body", $"BODY · {b.Name}", .500f, .330f, 0f, -20f),
-            ("hs:play", engine.Playing ? "STOP" : "PLAY", cx + (right ? .05f : -.05f), cy + .07f, right ? 26f : -26f, 22f),
+            ("hs:play", engine.Playing ? "STOP" : "PLAY", cx + playDx, cy + .07f, playDx > 0 ? 26f : -26f, 22f),
             ("hs:newline", "KNOKK", b.Door.X, b.Door.Y, right ? -34f : 34f, 18f),
         };
     }
@@ -528,6 +530,7 @@ public sealed partial class MainForm
     void DrawHotspots(Graphics g)
     {
         if (stageRect.Width <= 1) return;
+        var placed = new List<RectangleF>();
         foreach (var (id, label, fx, fy, dx, dy) in Hotspots())
         {
             var p = new PointF(stageRect.X + fx * stageRect.Width, stageRect.Y + fy * stageRect.Height);
@@ -538,6 +541,15 @@ public sealed partial class MainForm
             if (pill.Bottom > PanelR.Y - 2) pill.Y = PanelR.Y - 18;
             pill.X = Math.Clamp(pill.X, HeroR.X + 3, HeroR.Right - pill.Width - 3);
             pill.Y = Math.Clamp(pill.Y, HeroR.Y + 3, HeroR.Bottom - pill.Height - 3);
+            // no label on top of another (round 58): step below the one it meets, or above it at the bottom edge
+            for (int tries = 0; tries < 8; ++tries)
+            {
+                int k = placed.FindIndex(q => RectangleF.Inflate(q, 3, 2).IntersectsWith(pill));
+                if (k < 0) break;
+                float down = placed[k].Bottom + 3;
+                pill.Y = down + pill.Height <= HeroR.Bottom - 3 && down + pill.Height <= PanelR.Y - 2 ? down : placed[k].Y - pill.Height - 3;
+            }
+            placed.Add(pill);
             var hit = RectangleF.Union(pill, new RectangleF(p.X - 12, p.Y - 12, 24, 24));
             bool hv = hit.Contains(mouse);
             buttons[id] = hit;

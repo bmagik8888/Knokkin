@@ -12,7 +12,8 @@ namespace Subline;
 public sealed partial class MainForm
 {
     enum RollTool { Draw, Paint, Select, Slice, Erase, Mute, Zoom, Play }   // FL: P B E C D T Z Y
-    enum RDrag { None, Move, Resize, Paint, Rubber, Slice, Erase, Mute, Lane, Scroll, ZoomBox, Scrub }
+    enum RDrag { None, Move, Resize, Paint, Rubber, Slice, Erase, Mute, Lane, Scroll, ZoomBox, Scrub, LaneRubber, LaneGroup }
+    List<(PNote n, double v)> laneOrig = new();   // round 58: the highlighted bars' values when a group drag starts
     // FL's note properties box (double-click a note), as the plug-in: velocity, pan, fine, slide note, porta, mute, start, length
     PNote propsNote; List<PNote> propsBefore;
     RectangleF PropsBox => propsNote == null ? RectangleF.Empty : new RectangleF(Math.Min(Grid.Right - 222, Math.Max(Grid.X, Tx(propsNote.Start) + 12)), Grid.Y + 6, 222, 150);
@@ -428,6 +429,9 @@ public sealed partial class MainForm
         g.SetClip(LaneR);
         for (int t = 0; t <= line.Ticks; t += Gen.TPB) { using var bp = new Pen(A(TextC, .12)); g.DrawLine(bp, Tx(t), LaneR.Y, Tx(t), LaneR.Bottom); }
         bool anySel = Notes.Any(n => n.Sel);
+        // the highlight, shaded across the lane (round 58), and the band being dragged
+        foreach (var n in Notes.Where(n => n.Sel)) { using var hb = new SolidBrush(A(Accent, .12)); g.FillRectangle(hb, Tx(n.Start), LaneR.Y, Math.Max(2, Tx(n.End) - Tx(n.Start)), LaneR.Height); }
+        if (rdrag == RDrag.LaneRubber) { float x0 = Math.Min(rDown.X, mouse.X), x1 = Math.Max(rDown.X, mouse.X); using var rb = new SolidBrush(A(Accent, .16)); g.FillRectangle(rb, x0, LaneR.Y, x1 - x0, LaneR.Height); using var rp = new Pen(A(Accent, .9)); g.DrawRectangle(rp, x0, LaneR.Y, x1 - x0, LaneR.Height); }
         foreach (var n in Notes.OrderBy(n => n.Sel))
         {
             float x = Tx(n.Start);
@@ -834,6 +838,18 @@ public sealed partial class MainForm
                 if (dragChanged) Commit("Reset to the default");
                 return;
             }
+            // FL / MPC (round 58): Ctrl or Shift, or a drag where no note is, highlights bars across the lane (Shift adds);
+            // a drag on a highlighted bar moves every highlighted value by the same amount; otherwise the bar under the mouse
+            double tol = 4 * VT / Grid.Width, tc = TickAt(m.X);
+            var nearest = Notes.Where(n => Math.Abs(n.Start - tc) <= tol || (tc >= n.Start && tc < n.End)).OrderBy(n => Math.Abs(n.Start - tc)).FirstOrDefault();
+            if (ctrl || shift || nearest == null)
+            {
+                rubberBase = shift ? Notes.Where(n => n.Sel).ToHashSet() : new HashSet<PNote>();
+                if (!shift) foreach (var n in Notes) n.Sel = false;
+                rdrag = RDrag.LaneRubber; Capture = true; return;
+            }
+            if (nearest.Sel && Notes.Count(n => n.Sel) > 1)
+            { laneOrig = Notes.Where(n => n.Sel).Select(n => (n, LaneValue(n))).ToList(); rdrag = RDrag.LaneGroup; Capture = true; return; }
             rdrag = RDrag.Lane; Capture = true; RollMouseMove(); return;
         }
         if (!Grid.Contains(m)) { if (propsNote != null) { propsNote = null; Invalidate(); } return; }
@@ -942,6 +958,22 @@ public sealed partial class MainForm
                 double v = (LaneR.Bottom - 3 - m.Y) / (LaneR.Height - 7);
                 var hits = LaneHits(m.X).ToList();
                 if (hits.Count > 0) { Touch(); foreach (var n in hits) SetLaneValue(n, v); line.SyncFromPoly(); PushEngine(); }
+                break;
+            }
+            case RDrag.LaneRubber:
+            {
+                double ta = TickAt(Math.Min(rDown.X, m.X)), tb = TickAt(Math.Max(rDown.X, m.X));
+                foreach (var n in Notes) n.Sel = rubberBase.Contains(n) || (n.End > ta && n.Start <= tb);
+                status = $"{Notes.Count(n => n.Sel)} notes highlighted · drag a highlighted bar to move them all";
+                break;
+            }
+            case RDrag.LaneGroup:
+            {
+                double d = (rDown.Y - m.Y) / (LaneR.Height - 7);
+                Touch();
+                foreach (var (n, v0) in laneOrig) SetLaneValue(n, v0 + d);
+                line.SyncFromPoly(); PushEngine();
+                status = $"{Lanes[laneIndex]} {(d >= 0 ? "+" : "")}{(int)Math.Round(d * (laneIndex == 0 ? 126 : 200))} on {laneOrig.Count} highlighted notes";
                 break;
             }
             case RDrag.Move:

@@ -65,6 +65,7 @@ public:
     void audition (int note) { auditionNote.store (note); }
     std::atomic<bool> internalPlay { false };
     std::atomic<double> playFromPpq { -1 };
+    std::atomic<double> nowPpq { 0 }, resumePpq { 0 };   // round 58: FL's Ctrl+Space pause and continue (standalone)
     void playFrom (double ppq) { playFromPpq.store (std::max (0.0, ppq)); internalPlay.store (true); }   // the roll's ruler (standalone)
     juce::String statusText;
     int soundCount() const { return (int) bank().size(); }
@@ -72,6 +73,7 @@ public:
     // ---- the front, as on the desktop: knob locks, bar locks, the car's body and paint, reset
     std::array<bool, 4> knobLock { { false, false, false, false } };   // ROLLS, SLIDE, DRIVE, DENSITY
     std::vector<bool> barLock;
+    static juce::File carPickFile(); static void saveCarPick (int body); static int loadCarPick();
     int body = -1, paint = 0;          // -1: the theme's own car; paint in degrees (-60..60)
     bool generated = false;            // the line came from KNOKK, so moving a knob writes it again
     std::atomic<double> internalBpm { 140 };

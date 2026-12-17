@@ -9,6 +9,54 @@ public sealed class Sound
     public string Name; public float[] Data; public double Root = 24;
     public string Category = "808";   // "808", "BASS", "DONK", "REESE", "SUB" or "MINE"
     public bool Mine; public string Path; public bool Tuned = true;
+    /// <summary>Round 58: a sound in one of the person's linked drum-kit folders (knokkin-sound-folders.txt, shared with
+    /// the plug-in): listed by name and read from where it is the first time it's chosen.</summary>
+    public bool Linked, Loaded = true; public string Pack = "";
+
+    /// <summary>Read a linked sound now if it hasn't been (its pitch found like YOUR 808s).</summary>
+    public void EnsureLoaded()
+    {
+        if (Loaded || string.IsNullOrEmpty(Path)) return;
+        Loaded = true;
+        try { var s = FromFile(Path); Root = s.Root; Tuned = s.Tuned; Data = s.Data; } catch { }
+    }
+
+    static string LinksFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EightFoldAudio", "knokkin-sound-folders.txt");
+
+    /// <summary>Every sound in the linked folders (a drum kit that isn't an 808 or bass folder gives only its 808s,
+    /// basses and subs; at most 400 a folder), not yet read.</summary>
+    public static List<Sound> LinkedSounds()
+    {
+        var list = new List<Sound>();
+        if (!File.Exists(LinksFile)) return list;
+        string[] exts = { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg" };
+        bool Bassy(string s) { s = s.ToLowerInvariant(); return s.Contains("808") || s.Contains("bass") || s.Contains("sub") || s.Contains("reese"); }
+        foreach (var line in File.ReadAllLines(LinksFile).Select(l => l.Trim()).Where(l => l.Length > 0).Distinct())
+        {
+            IEnumerable<string> files;
+            string dir;
+            if (File.Exists(line)) { files = new[] { line }; dir = System.IO.Path.GetDirectoryName(line) ?? ""; }
+            else if (Directory.Exists(line))
+            {
+                dir = line;
+                try { files = Directory.EnumerateFiles(line, "*.*", SearchOption.AllDirectories).Where(f => exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())).ToList(); }
+                catch { continue; }
+                if (!Bassy(System.IO.Path.GetFileName(line))) files = files.Where(f => Bassy(System.IO.Path.GetFileName(f)));
+            }
+            else continue;
+            string parent = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(dir) ?? "").Trim('!', '@', '#', '$', ' ');
+            string pack = (parent + " - " + System.IO.Path.GetFileName(dir)).Trim(' ', '-');
+            string folderType = Bassy(System.IO.Path.GetFileName(dir)) ? System.IO.Path.GetFileName(dir).ToLowerInvariant() : "";
+            foreach (var f in files.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(400))
+            {
+                string probe = (folderType + " " + System.IO.Path.GetFileName(f)).ToLowerInvariant();
+                string cat = probe.Contains("reese") ? "REESE" : probe.Contains("sub") ? "SUB" : probe.Contains("808") ? "808" : probe.Contains("bass") ? "BASS" : "808";
+                list.Add(new Sound { Name = System.IO.Path.GetFileNameWithoutExtension(f), Path = f, Linked = true, Loaded = false, Pack = pack, Category = cat,
+                                     Root = cat is "808" or "SUB" ? 24 : 36, Data = new float[8] });
+            }
+        }
+        return list;
+    }
 
     // ------------------------------------------------------------------ stock 808s (all made here from numbers)
 

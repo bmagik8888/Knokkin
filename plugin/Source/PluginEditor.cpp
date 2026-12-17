@@ -555,6 +555,16 @@ void LineView::mouseDown (const juce::MouseEvent& e)
             if (best >= 0) { snapshot(); if (laneMode == 0) ns[(size_t) best].vel = 100; else ns[(size_t) best].pan = 0; commit (ns, laneMode == 0 ? "Velocity reset to 100" : "Pan reset to centre"); }
             return;
         }
+        // FL / MPC: the bars can be highlighted and moved together (round 58). A plain drag where no note is starts a
+        // highlight across the lane; a drag on a highlighted bar moves every highlighted value by the same amount.
+        if (! right)
+        {
+            int t = (int) tickAtX (down.x), best = -1; double bd = 1e9;
+            for (size_t i = 0; i < ns.size(); ++i) { double d = std::abs (ns[i].start - t); if (t >= ns[i].start && t < ns[i].start + ns[i].len) d = 0; if (d < bd) { bd = d; best = (int) i; } }
+            bool near = best >= 0 && bd < snapTicks() * 2 + 6;
+            if (! near) { if (! shift) sel.clear(); drag = LaneRubber; repaint(); return; }
+            if (sel.size() > 1 && sel.count (ns[(size_t) best].start)) { snapshot(); drag = LaneGroup; return; }
+        }
         snapshot();
         drag = right ? LaneLine : Lane;
         if (drag == Lane) mouseDrag (e);
@@ -748,6 +758,15 @@ void LineView::mouseDrag (const juce::MouseEvent& e)
             }
             return;
         }
+        case LaneGroup:
+        {
+            // every highlighted bar moves by the same amount (each stays within 0..127)
+            auto L = lane(); int d = (int) std::round ((down.y - hoverPos.y) / (L.getHeight() - 6) * 127);
+            auto ns = before; int moved = 0;
+            for (auto& n : ns) if (sel.count (n.start)) { setLaneValue (n, juce::jlimit (0, 127, laneValue (n) + d)); ++moved; }
+            commit (ns, juce::String (laneMode == 0 ? "Velocity " : "Pan ") + (d >= 0 ? "+" : "") + juce::String (d) + " on " + juce::String (moved) + " highlighted notes");
+            changed = true; return;
+        }
         case LaneRubber: case LaneLine: case RulerSel: case ZoomBox: repaint(); return;
         case Hand:
         {
@@ -788,7 +807,7 @@ void LineView::mouseUp (const juce::MouseEvent&)
     {
         double t0 = tickAtX (std::min (down.x, hoverPos.x)), t1 = tickAtX (std::max (down.x, hoverPos.x));
         for (auto& n : ns) if (n.start + n.len > t0 && n.start <= t1) sel.insert (n.start);
-        proc.statusText = juce::String ((int) sel.size()) + " notes selected" + (drag == LaneRubber ? " - drag in the lane to set them, right-drag for a ramp" : " in that time");
+        proc.statusText = juce::String ((int) sel.size()) + " notes selected" + (drag == LaneRubber ? " - drag a highlighted bar to move them all, right-drag for a ramp" : " in that time");
     }
     else if (drag == ZoomBox)
     {
@@ -1639,6 +1658,8 @@ void KnokkinEditor::drawHotspots (juce::Graphics& g)
     auto Tx = [&] (float f) { return tr.getX() + tr.getWidth() * (right ? 1 - f : f); };
     bool playing = proc.internalPlay.load() || proc.isRunning();
     P cabin (b.door.x + (right ? .15f : -.15f), b.door.y - .09f);   // the seats, a little in from the door (estimated per body)
+    if (b.cabin.x >= 0) cabin = b.cabin;   // measured on the newer cars (round 58)
+    const float playDx = b.cabin.x >= 0 ? (cabin.x < b.door.x ? -.05f : .05f) : (right ? .05f : -.05f);
     juce::String paintLabel = "PAINT" + DOT() + (proc.paint > 0 ? "+" : "") + juce::String (proc.paint) + U ("\xc2\xb0");
     struct Hs { const char* id; juce::String label; float fx, fy, dx, dy; };
     Hs spots[] = {
@@ -1648,10 +1669,11 @@ void KnokkinEditor::drawHotspots (juce::Graphics& g)
         { "hs:designer", "STEREO DECK", cabin.x, cabin.y, 0, -34 },
         { "hs:paint", paintLabel, .600f, .800f, 0, -6 },
         { "hs:body", "BODY" + DOT() + b.name, .500f, .330f, 0, -20 },
-        { "hs:play", playing ? "STOP" : "PLAY", cabin.x + (right ? .05f : -.05f), cabin.y + .07f, right ? 26.f : -26.f, 22 },
+        { "hs:play", playing ? "STOP" : "PLAY", cabin.x + playDx, cabin.y + .07f, playDx > 0 ? 26.f : -26.f, 22 },
         { "hs:newline", "KNOKK", b.door.x, b.door.y, right ? -34.f : 34.f, 18 },
     };
     double fr = frames();
+    std::vector<R> placed;
     for (auto& s : spots)
     {
         P p (sr.getX() + s.fx * sr.getWidth(), sr.getY() + s.fy * sr.getHeight());
@@ -1661,6 +1683,15 @@ void KnokkinEditor::drawHotspots (juce::Graphics& g)
         if (pill.getBottom() > PanelR.getY() - 2) pill.setY (PanelR.getY() - 18);
         pill.setX (juce::jlimit (HeroR.getX() + 3, HeroR.getRight() - pill.getWidth() - 3, pill.getX()));
         pill.setY (juce::jlimit (HeroR.getY() + 3, HeroR.getBottom() - pill.getHeight() - 3, pill.getY()));
+        // no label on top of another (round 58): step below the one it meets, or above it at the bottom edge
+        for (int tries = 0; tries < 8; ++tries)
+        {
+            const R* hitPill = nullptr; for (auto& q : placed) if (q.expanded (3, 2).intersects (pill)) { hitPill = &q; break; }
+            if (hitPill == nullptr) break;
+            float down = hitPill->getBottom() + 3;
+            pill.setY (down + pill.getHeight() <= HeroR.getBottom() - 3 && down + pill.getHeight() <= PanelR.getY() - 2 ? down : hitPill->getY() - pill.getHeight() - 3);
+        }
+        placed.push_back (pill);
         auto hit = pill.getUnion (R (p.x - 12, p.y - 12, 24, 24));
         bool hv = over (hit);
         btn (s.id, hit);
@@ -1975,7 +2006,7 @@ void KnokkinEditor::favCommand (const juce::String& id, bool right)
         for (int i = 0; i < (int) pluginThemes().size(); ++i) if (pluginThemes()[(size_t) i].name == names[j]) { setTheme (i); proc.statusText = "Wearing " + names[j]; return; }
     }
     else
-        for (int i = 0; i < (int) carBodies().size(); ++i) if (carBodies()[(size_t) i].name == names[j]) { proc.body = i; heroKey = {}; carKey = {}; compKey = {}; proc.statusText = "In the " + names[j]; return; }
+        for (int i = 0; i < (int) carBodies().size(); ++i) if (carBodies()[(size_t) i].name == names[j]) { proc.body = i; KnokkinProcessor::saveCarPick (i); heroKey = {}; carKey = {}; compKey = {}; proc.statusText = "In the " + names[j]; return; }
 }
 
 /// MainForm.DrawTrains: the KNOKK BANK: tabs, three columns of the open section's sounds, and the card with WEAR IT.
@@ -2074,11 +2105,20 @@ void KnokkinEditor::drawYours (juce::Graphics& g, R tr)
     }
     else
     {
-        int n = (int) packs.size();
-        float rowH = std::min (42.f, left.getHeight() / (float) n);
-        for (int i = 0; i < n; ++i)
+        // the packs a page at a time (round 58: linked drum kits make dozens of packs)
+        int n = (int) packs.size(), perPage = n <= 12 ? n : 12, packPages = std::max (1, (n + perPage - 1) / std::max (1, perPage));
+        if (packPage * perPage > yourPack || (packPage + 1) * perPage <= yourPack) packPage = perPage > 0 ? yourPack / perPage : 0;
+        packPage = juce::jlimit (0, packPages - 1, packPage);
+        float rowH = n <= 12 ? std::min (42.f, left.getHeight() / (float) std::max (1, n)) : (left.getHeight() - 20) / 12.f;
+        if (packPages > 1)
         {
-            R r (left.getX(), left.getY() + i * rowH, left.getWidth(), rowH - 2);
+            chip (g, "packprev", R (left.getX(), left.getBottom() - 16, 22, 16), U ("\xe2\x97\x80"), false, false, 6.5f);
+            spaced (g, "PACKS " + juce::String (packPage + 1) + " / " + juce::String (packPages), 7, true, hex (0x94959f), left.getCentreX(), left.getBottom() - 12, .06f);
+            chip (g, "packnext", R (left.getRight() - 22, left.getBottom() - 16, 22, 16), U ("\xe2\x96\xb6"), false, false, 6.5f);
+        }
+        for (int i = packPage * perPage; i < std::min (n, (packPage + 1) * perPage); ++i)
+        {
+            R r (left.getX(), left.getY() + (i - packPage * perPage) * rowH, left.getWidth(), rowH - 2);
             bool on = i == yourPack, hv = over (r);
             fillRound (g, r, 5, on ? A (hue, .2) : hv ? A (hue, .09) : A (juce::Colours::white, .03));
             if (on) strokeRound (g, r, 5, A (hue, .8));
@@ -2194,6 +2234,7 @@ void KnokkinEditor::yoursCommand (const juce::String& id)
     auto packs = lib.packs();
     if (id != "yoursremove") removeArmed = false;
     if (id.startsWith ("yourspack")) { yourPack = id.substring (9).getIntValue(); yourPage = 0; return; }
+    if (id == "packprev" || id == "packnext") { int per = 12, pages = std::max (1, ((int) packs.size() + per - 1) / per); packPage = juce::jlimit (0, pages - 1, packPage + (id == "packnext" ? 1 : -1)); yourPack = juce::jlimit (0, std::max (0, (int) packs.size() - 1), packPage * per); yourPage = 0; return; }
     if (id.startsWith ("yourssound")) { selectUserSound (id.substring (10).getIntValue()); return; }
     if (id == "yoursprev") { yourPage = std::max (0, yourPage - 1); return; }
     if (id == "yoursnext") { ++yourPage; return; }
@@ -2733,7 +2774,7 @@ void KnokkinEditor::mouseDown (const juce::MouseEvent& e)
     {
         // the bank stays open: only its tabs, its sounds, WEAR IT, ESC and the top bar answer
         if (id.startsWith ("tab")) { bankTab = id.substring (3).getIntValue(); removeArmed = false; repaint(); return; }
-        if (id.startsWith ("yours")) { yoursCommand (id); repaint(); return; }
+        if (id.startsWith ("yours") || id == "packprev" || id == "packnext") { yoursCommand (id); repaint(); return; }
         if (id.startsWith ("fav:") || id.startsWith ("fav+:")) { favCommand (id, right); repaint(); return; }
         if (id.startsWith ("favstar") || (id.startsWith ("item") && right))
         {
@@ -2830,10 +2871,25 @@ bool KnokkinEditor::keyPressed (const juce::KeyPress& k)
         else setPage (front);
         return true;
     }
-    if (k.getKeyCode() == juce::KeyPress::spaceKey)
+    // FL Studio's transport keys (round 58). In a DAW they're the DAW's: returned unused, they go on to FL Studio
+    // (Space play/stop, Ctrl+Space play/pause, R record, L pattern/song, Home, numpad +/-...), and KNOKKIN follows
+    // its transport. The standalone app has no DAW, so there they work on KNOKKIN itself.
     {
-        if (! juce::JUCEApplicationBase::isStandaloneApp()) return false;   // the DAW's play/stop (KNOKKIN follows it)
-        togglePlay(); return true;
+        const auto m = k.getModifiers(); const int code = k.getKeyCode(); const auto ch = juce::CharacterFunctions::toUpperCase (k.getTextCharacter());
+        const bool ctl = m.isCommandDown() || m.isCtrlDown(), standalone = juce::JUCEApplicationBase::isStandaloneApp();
+        const bool transport = code == juce::KeyPress::spaceKey || code == juce::KeyPress::homeKey || code == juce::KeyPress::numberPadAdd || code == juce::KeyPress::numberPadSubtract
+                               || (! ctl && ! m.isAltDown() && ch == 'R' && page != themes);
+        if (transport && ! standalone) return false;
+        if (code == juce::KeyPress::spaceKey && ctl)   // FL: Ctrl+Space plays / pauses (it carries on from where it paused)
+        {
+            if (proc.internalPlay.load()) { proc.resumePpq.store (proc.nowPpq.load()); proc.internalPlay.store (false); proc.statusText = "Paused (Ctrl+Space carries on, Space plays from the start)"; }
+            else { proc.playFrom (proc.resumePpq.load()); proc.statusText = "Playing on from bar " + juce::String ((int) (proc.resumePpq.load() / 4) + 1); }
+            repaint(); return true;
+        }
+        if (code == juce::KeyPress::spaceKey) { proc.resumePpq.store (0); togglePlay(); repaint(); return true; }
+        if (code == juce::KeyPress::homeKey) { proc.resumePpq.store (0); if (proc.internalPlay.load()) proc.playFrom (0); proc.statusText = "Back to the start (Home)"; repaint(); return true; }
+        if (code == juce::KeyPress::numberPadAdd || code == juce::KeyPress::numberPadSubtract) { click (code == juce::KeyPress::numberPadAdd ? "hist:fwd" : "hist:back", false); repaint(); return true; }   // FL: numpad +/- the next / previous pattern
+        if (transport && ch == 'R') { click ("capture", false); repaint(); return true; }   // FL: R records - here CAPTURE
     }
     if (page == front && (k.getTextCharacter() == 'n' || k.getTextCharacter() == 'N')) { click ("newline", false); return true; }
     bool ctrl = k.getModifiers().isCommandDown() || k.getModifiers().isCtrlDown();
@@ -3001,7 +3057,7 @@ void KnokkinEditor::click (const juce::String& id, bool right)
     {
         int n = (int) carBodies().size();
         proc.body = ((proc.body < 0 ? bodyIndex() : proc.body) + (right ? n - 1 : 1)) % n;
-        proc.statusText = "Body: " + carBodies()[(size_t) proc.body].name + DOT() + carBodies()[(size_t) proc.body].about;
+        proc.statusText = "Body: " + carBodies()[(size_t) proc.body].name + DOT() + carBodies()[(size_t) proc.body].about + DOT() + "kept when you change theme (RESET: the theme's own car)";        KnokkinProcessor::saveCarPick (proc.body);
     }
     else if (id == "editroll") { setPage (roll); rollView.fit(); rollView.grabKeyboardFocus(); proc.statusText = "Piano roll - P draw, B paint, E select, C slice, D delete, T mute - Ctrl+Z undo"; }
     else if (id == "follow")
@@ -3037,7 +3093,7 @@ void KnokkinEditor::setTheme (int i, bool remember)
 {
     i = juce::jlimit (0, (int) pluginThemes().size() - 1, i);
     proc.setParam ("theme", (float) i);
-    proc.body = -1; proc.paint = 0;   // a new skin brings its own car and its own paint
+    proc.paint = 0;   // a new skin brings its own paint; the car you picked stays (round 58: car over the theme)
     if (remember && (themeHistPos < 0 || themeHistory[(size_t) themeHistPos] != i))
     {
         themeHistory.resize ((size_t) (themeHistPos + 1));

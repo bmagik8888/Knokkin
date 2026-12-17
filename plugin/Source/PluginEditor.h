@@ -60,7 +60,7 @@ struct LineView : juce::Component
     std::function<void()> onHover;          // the editor repaints the info line under the roll
 
 private:
-    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand, DrawLen, ResizeL, ZoomBox, Scrub, RulerSel, KeyZoom };
+    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand, DrawLen, ResizeL, ZoomBox, Scrub, RulerSel, KeyZoom, LaneGroup };
     // FL's note properties box (double-click a note): velocity, pan, slide note, porta, mute, start, length
     int propsAt = -1; std::vector<PNote> propsBefore;
     juce::Rectangle<float> propsBox() const;
@@ -202,7 +202,7 @@ private:
     P mouse { -100, -100 };
     std::vector<std::pair<juce::String, R>> buttons;
     int bankTab = 0, themeFamily = 0, themePage = 0;
-    int yourPack = 0, yourPage = 0; bool removeArmed = false;   // the YOURS tab
+    int yourPack = 0, yourPage = 0, packPage = 0; bool removeArmed = false;   // the YOURS tab
     std::vector<int> themeHistory; int themeHistPos = -1;
     bool nnBassOnly = true; int nnRange = 1;   // Knokk Finder: the low end, up to C3
     // dragging a knob or a value, or a file out of the plug-in

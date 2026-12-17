@@ -361,7 +361,7 @@
    "name": "humanize velocity range",
    "group": "piano roll",
    "value": 16,
-   "unit": "Ãƒâ€šÃ‚Â±",
+   "unit": "ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±",
    "estimated": true,
    "source": "our own setting"
   },
@@ -845,7 +845,7 @@
   {
    "group": "genres",
    "name": "Rage / Plugg / Detroit / Boom Bap",
-   "value": "1.30/1.45/1.20 Ã‚Â· 0.75/0.80/1.05 Ã‚Â· 1.35/1.20/0.70 Ã‚Â· 0.95/0.35/0.40 (density/rolls/slide)",
+   "value": "1.30/1.45/1.20 Ãƒâ€šÃ‚Â· 0.75/0.80/1.05 Ãƒâ€šÃ‚Â· 1.35/1.20/0.70 Ãƒâ€šÃ‚Â· 0.95/0.35/0.40 (density/rolls/slide)",
    "source": "808 Finder 2 genre list (person's pictures); our own numbers",
    "estimated": true
   },
@@ -1736,6 +1736,33 @@
    "name": "theme families",
    "group": "looks",
    "value": 17,
+   "estimated": true
+  },
+  {
+   "name": "kit patterns after round 58",
+   "group": "kits",
+   "value": 4405,
+   "estimated": false,
+   "source": "KnokkinTest --kits"
+  },
+  {
+   "name": "linked sounds",
+   "group": "sounds",
+   "value": 1533,
+   "estimated": false,
+   "source": "desktop YOURS tab"
+  },
+  {
+   "name": "car repair floor streak density",
+   "group": "cars",
+   "value": 0.3,
+   "estimated": true
+  },
+  {
+   "name": "car repair largest hole filled",
+   "group": "cars",
+   "value": 3000,
+   "unit": "px",
    "estimated": true
   }
  ]

@@ -144,6 +144,18 @@ public:
         return false;
     }
 
+    /// A drum MIDI that isn't an 808 or bass line (round 58: the drum vaults keep hats, snares and kicks beside the
+    /// 808s): skipped when a folder is read, never when the file itself is in the list.
+    static bool drumOnly (const juce::String& name)
+    {
+        auto n = name.toLowerCase();
+        if (n.contains ("808") || n.contains ("bass") || n.contains ("sub")) return false;
+        for (auto w : { "snare", "hi hat", "hihat", "hi-hat", "hats", "clap", "perc", "rim", "crash", "ride", "shaker", "tom ", "kick", "cymbal" })
+            if (n.contains (w)) return true;
+        auto toks = juce::StringArray::fromTokens (n.replaceCharacters ("()[]_-.,", "        "), " ", "");
+        return toks.contains ("hh") || toks.contains ("oh") || toks.contains ("ch");
+    }
+
     static juce::String guessType (const juce::String& path)
     {
         auto p = path.toLowerCase();
@@ -179,7 +191,11 @@ public:
         }
         auto p = path.toLowerCase().replace ("/", "\\");
         auto has = [&] (const char* w) { return p.contains (w); };
-        if (has ("drill") || has ("cactus") || has ("\\uk")) return "Drill";
+        if (has ("drill") || has ("cactus") || has ("\\uk") || (has ("jaystacksbeats") && has ("bonus"))) return "Drill";   // the vault's bonus: UK and NY drill songs
+        if (has ("baton rouge")) return "Baton Rouge";
+        if (has ("new jazz")) return "Plugg";
+        if (has ("midilatino")) return "Latin";
+        if (has ("memphis")) return "Phonk";
         if (has ("rage") || has ("whole lotta red")) return "Rage";
         if (has ("west coast")) return "West Coast";
         if (has ("r&b") || has ("rnb")) return "R&B";
@@ -331,9 +347,11 @@ private:
             juce::Array<juce::File> files;
             if (f.existsAsFile()) files.add (f);
             else if (f.isDirectory()) files = f.findChildFiles (juce::File::findFiles, true, "*.mid;*.midi");
+            const bool picked = f.existsAsFile();   // a file named in the list is always read
             for (auto& x : files)
             {
                 if (stop.load()) return v;
+                if (! picked && drumOnly (x.getFileNameWithoutExtension())) continue;
                 KitPattern p;
                 if (readFile (x, p)) v.push_back (std::move (p));
                 if (v.size() >= 20000) return v;
