@@ -121,8 +121,11 @@ public static class CarRepair
                     if (!Inside(poly, x, y)) continue;
                     if (y < belt && A(px[y * w + x]) < 40) continue;   // glass only where the car already is: the roofline stays
                     // round 60: tinted glass you can see the cabin through (the doorway's own pixels behind a dark tint)
-                    int o0 = px[y * w + x], gl = Glass(x, y, top, belt);
-                    int c = y < belt ? Argb(255, (int)(R(o0) * .32 + R(gl) * .68), (int)(G(o0) * .32 + G(gl) * .68), (int)(B(o0) * .32 + B(gl) * .68)) : row;
+                    // round 61: glass reads light in these studio photos (the car's own windows are pale grey with the
+                    // cabin behind): a pale reflection over the doorway's own pixels, lighter at the top
+                    int o0 = px[y * w + x]; double tt = Math.Clamp((y - top) / Math.Max(1.0, belt - top), 0, 1);
+                    double lr = 214 - 70 * tt, lg = 218 - 70 * tt, lb = 224 - 66 * tt;
+                    int c = y < belt ? Argb(255, (int)(R(o0) * .38 + lr * .62), (int)(G(o0) * .38 + lg * .62), (int)(B(o0) * .38 + lb * .62)) : row;
                     if (y >= belt) { double k = 1 - .05 * (x - x0) / Math.Max(1.0, x1 - x0); c = Argb(255, (int)(R(c) * k), (int)(G(c) * k), (int)(B(c) * k)); }
                     px[y * w + x] = c;
                 }
@@ -137,7 +140,12 @@ public static class CarRepair
                     if (A(px[i]) < 40) continue;
                     // the window frame: a dark rubber seal round the glass (wider at the front edge, the B-pillar)
                     bool frame = y < belt && (!Inside(poly, x - 4, y) || !Inside(poly, x + 7, y) || !Inside(poly, x, y - 4) || !Inside(poly, x - 8, y - 8) || A(px[Math.Max(0, y - 4) * w + x]) < 40);
-                    if (frame) { px[i] = Argb(255, 20, 21, 24); continue; }
+                    if (frame)
+                    {
+                        // black rubber seal with a bright chrome edge on its outside, as Crown Vic window trim
+                        bool outer = !Inside(poly, x - 2, y) || !Inside(poly, x, y - 2) || A(px[Math.Max(0, y - 2) * w + x]) < 40;
+                        px[i] = outer ? Argb(255, 196, 200, 206) : Argb(255, 22, 23, 26); continue;
+                    }
                     if (edge) px[i] = Argb(255, R(px[i]) / 3, G(px[i]) / 3, B(px[i]) / 3);
                     else if (y >= belt - 2 && y <= belt + 1) px[i] = Argb(255, 18, 18, 20);
                     else if (y == belt + 2) px[i] = Argb(255, Math.Min(255, R(px[i]) + 40), Math.Min(255, G(px[i]) + 40), Math.Min(255, B(px[i]) + 40));
@@ -282,33 +290,49 @@ public static class CarRepair
                 }
             }
             for (int y = 228; y <= 340; ++y) { int l = 556 + (int)((y - 230) * 10 / 110.0); for (int x = l; x <= l + 1; ++x) { int i = y * w + x; px[i] = Argb(255, 20, 20, 22); } }
-            // round 60: the front door closed too (the trunk stays open). The B-pillar is solid black where the open
-            // door's frame and the gap behind it showed; the white band runs on across the gap to the door's skin,
-            // black below it, with one thin door seam - so the doors read as shut
-            // the B-pillar a real width (about 14 px), and the closed front door's glass from it to the old door frame:
-            // the cabin seen through the front window, carried left (what showed here was the gap and the open frame)
-            var before = (int[])px.Clone();
-            (int x, int y)[] pillar = { (688, 138), (702, 138), (708, 226), (688, 226) };
-            for (int y = 136; y <= 228; ++y)
-                for (int x = 686; x <= 748; ++x)
-                {
-                    int i = y * w + x; if (A(px[i]) < 60) continue;
-                    if (Inside(pillar, x, y)) { px[i] = Argb(255, 16, 16, 18); continue; }
-                    int edge = 702 + (y - 138) * 6 / 88;
-                    if (x > edge && x <= 744 && y >= 146 && y <= 224) { int c = before[i + 34]; px[i] = Argb(255, R(c), G(c), B(c)); }
-                }
-            for (int y = 226; y <= 364; ++y)
+// round 61: the side rebuilt as two closed doors (the trunk stays open): one white band from the rear door
+            // to the front fender with its door seams and two handles, one side window from the B-pillar to the
+            // A-pillar (the rear window's own glass, carried across), the black rocker under it - nothing of the
+            // swung-out front door shows any more
+            var src0 = (int[])px.Clone();
+            (int x, int y)[] fwin = { (706, 146), (862, 146), (900, 223), (706, 224) };
+            (int x, int y)[] band = { (706, 227), (904, 229), (900, 343), (706, 343) };
+            for (int y = 136; y <= 364; ++y)
             {
-                int c = px[y * w + 748];
-                for (int x = 720; x <= 747; ++x)
+                int white = src0[Math.Clamp(y, 230, 338) * w + 748];
+                for (int x = 686; x <= 912; ++x)
                 {
                     int i = y * w + x; if (A(px[i]) < 60) continue;
-                    if (y <= 340) { if (Lum(px[i]) < 200) { double k = .97; px[i] = Argb(255, (int)(R(c) * k), (int)(G(c) * k), (int)(B(c) * k)); } }
-                    else px[i] = Argb(255, 14, 14, 16);
+                    if (x >= 689 && x <= 705 && y >= 140 && y <= 226) { px[i] = Argb(255, 14, 14, 16); continue; }   // the B-pillar
+                    if (Inside(fwin, x, y))
+                    {
+                        int sx = 566 + (x - 706) * 120 / 194, sy = 150 + (y - 146) * 74 / 78;
+                        int c = src0[sy * w + sx]; double k = 1 - .1 * (y - 146) / 78.0;
+                        px[i] = Argb(255, (int)(R(c) * k), (int)(G(c) * k), (int)(B(c) * k)); continue;
+                    }
+                    if (Inside(band, x, y)) { double k = 1 - .05 * (x - 706) / 198.0; px[i] = Argb(255, (int)(R(white) * k), (int)(G(white) * k), (int)(B(white) * k)); continue; }
+                    if (x >= 706 && x <= 902 && y > 343 && y <= 362) px[i] = Argb(255, 13, 13, 15);   // the lower door, black
+                    else if (x >= 706 && x <= 904 && y > 224 && y < 227) px[i] = Argb(255, 10, 10, 12);   // the waist seal
                 }
-                for (int x = 727; x <= 728; ++x) px[y * w + x] = Argb(255, 26, 26, 28);
             }
-
+            // door seams: the front door's rear edge (x 707) and its front edge, and the window's dark surround
+            for (int y = 140; y <= 362; ++y) { px[y * w + 707] = Argb(255, 12, 12, 14); int fe = 903 - (y - 229) * 4 / 114; if (y >= 229) px[y * w + fe] = Argb(255, 30, 30, 32); }
+            for (int x = 706; x <= 862; ++x) { px[145 * w + x] = Argb(255, 12, 12, 14); px[146 * w + x] = Argb(255, 20, 20, 22); }
+            // the front door's handle: the rear door's own black handle, 160 px forward
+            for (int y = 232; y <= 251; ++y) for (int x = 556; x <= 598; ++x) { int c = src0[y * w + x]; if (A(c) >= 200 && Lum(c) < 80) px[y * w + x + 160] = c; }
+        }
+        if (name == "suv")
+        {
+            // round 61: the far side's rear door stood open past the tailgate, in the way: everything left of the car's
+            // own edge (the D-pillar down to the taillight) goes, with a one-pixel soft edge
+            (int y, int x)[] edge = { (96, 296), (140, 262), (175, 246), (205, 236), (300, 231), (330, 231) };
+            int EdgeAt(int y) { for (int k = 0; k + 1 < edge.Length; ++k) if (y >= edge[k].y && y <= edge[k + 1].y) return edge[k].x + (edge[k + 1].x - edge[k].x) * (y - edge[k].y) / (edge[k + 1].y - edge[k].y); return -1; }
+            for (int y = 96; y <= 330; ++y)
+            {
+                int ex = EdgeAt(y); if (ex < 0) continue;
+                for (int x = 0; x < ex; ++x) px[y * w + x] = 0;
+                int i = y * w + ex; px[i] = Argb(A(px[i]) / 2, R(px[i]), G(px[i]), B(px[i]));
+            }
         }
         if (name == "suburban")
         {
@@ -468,8 +492,8 @@ public static class CarRepair
                 g.FillPath(ink, path);
             }
             // round 60: both doors shut, so the word sits centred on the door seam (x 728), as on a real patrol car
-            Letter("POL", new RectangleF(608, 258, 108, 58));
-            Letter("ICE", new RectangleF(740, 258, 108, 58));
+            Letter("POL", new RectangleF(592, 258, 106, 58));
+            Letter("ICE", new RectangleF(718, 258, 106, 58));
         }
         return outBmp;
     }
