@@ -253,34 +253,34 @@ public static class ThemeBank
         T(Default, "Hood Cars", "#050506", "#ff3030", "#e8c48a", MRing);
         // round 57: 44 new skins with the 6 new cars (CROWN VIC, INTERCEPTOR, SHARK CAMO, PURPLE SLAB, BLACK SUV, SUBURBAN),
         // the same rows as the plug-in's stage (themes.txt rows 161-204): name, family, background, accent, accent 2, car
-        T("Blue Vic", "Hood Cars", "#0a1226", "#2f6bff", "#d9dde6", MRing, car: 8);
-        T("Electric", "Hood Cars", "#06121f", "#20b6ff", "#ffffff", MRing, car: 8);
-        T("Crown Blue", "Hood Cars", "#0b0f1a", "#3d7bff", "#c9d4e6", MRing, car: 8);
-        T("Shark Teeth", "Hood Cars", "#0f120a", "#9ecb3b", "#efe9d2", MRing, car: 10);
-        T("Olive Camo", "Hood Cars", "#101308", "#8fae4a", "#e8e4cf", MRing, car: 10);
+        T("Blue Vic", "Hood Cars", "#0a1226", "#2f6bff", "#d9dde6", MRing, car: 7);
+        T("Electric", "Hood Cars", "#06121f", "#20b6ff", "#ffffff", MRing, car: 7);
+        T("Crown Blue", "Hood Cars", "#0b0f1a", "#3d7bff", "#c9d4e6", MRing, car: 7);
+        T("Shark Teeth", "Hood Cars", "#0f120a", "#9ecb3b", "#efe9d2", MRing, car: 4);
+        T("Olive Camo", "Hood Cars", "#101308", "#8fae4a", "#e8e4cf", MRing, car: 4);
         T("Open Doors", "Hood Cars", "#140d08", "#ff8a00", "#ffe0a3", MRing, car: 0);
         T("Candy Wrap", "Hood Cars", "#160408", "#ff2b46", "#ffd1d8", MRing, car: 3);
         T("Boat Tail", "Hood Cars", "#081018", "#31c6c9", "#d8fbfd", MRing, car: 1);
         T("Fastback", "Hood Cars", "#100a14", "#b06bff", "#e9e1ff", MRing, car: 2);
         T("Wagon Roll", "Hood Cars", "#0a0f0c", "#4ed08a", "#e6f2ee", MRing, car: 6);
-        T("Interceptor", "Police", "#0a0c10", "#3b6fff", "#e8ecf5", MStripe, car: 9);
-        T("Pursuit", "Police", "#05080f", "#ff2b3d", "#ffd8dc", MStripe, car: 9);
-        T("Night Shift", "Police", "#060a10", "#2f8fff", "#dbe9ff", MStripe, car: 9);
-        T("K9 Unit", "Police", "#0c0a06", "#ffb020", "#f0e2c8", MStripe, car: 9);
-        T("Undercover", "Police", "#08090b", "#b8bfcc", "#e8eaef", MStripe, car: 9);
-        T("Block Party Patrol", "Police", "#0b0610", "#ff2fb3", "#00e5ff", MStripe, car: 9);
-        T("Siren Chase", "Police", "#0a0506", "#ff3b30", "#4d8bff", MStripe, car: 9);
-        T("Black Tahoe", "SUVs", "#08090b", "#c0c6d0", "#ff3b30", MRing, car: 12);
-        T("Eight Subs", "SUVs", "#0a0a0c", "#ff3b30", "#ffe0a3", MRing, car: 12);
-        T("Trunk Bang", "SUVs", "#0b0712", "#ff2fb3", "#00e5ff", MRing, car: 12);
-        T("Suburban", "SUVs", "#12080a", "#e3101e", "#f5f7ff", MRing, car: 13);
-        T("Two Tone", "SUVs", "#0c0d10", "#e8eaef", "#e3101e", MRing, car: 13);
-        T("Red Rock", "SUVs", "#170a06", "#ff6a2b", "#ffd9a8", MRing, car: 13);
-        T("Cargo Slam", "SUVs", "#0a0f12", "#37d0c8", "#e6fbf9", MRing, car: 12);
-        T("Family Truck", "SUVs", "#10110c", "#b7c94a", "#eef2d9", MRing, car: 13);
-        T("Purple Reign", "Donks", "#12061a", "#b13bff", "#ffe0ff", MDiamond, car: 11);
-        T("Grape Slab", "Donks", "#0f0716", "#9b5de5", "#e9e1ff", MDiamond, car: 11);
-        T("Violet Haze", "Donks", "#0b0610", "#7a3bff", "#f0e6ff", MDiamond, car: 11);
+        T("Interceptor", "Police", "#0a0c10", "#3b6fff", "#e8ecf5", MStripe, car: 7);
+        T("Pursuit", "Police", "#05080f", "#ff2b3d", "#ffd8dc", MStripe, car: 3);
+        T("Night Shift", "Police", "#060a10", "#2f8fff", "#dbe9ff", MStripe, car: 7);
+        T("K9 Unit", "Police", "#0c0a06", "#ffb020", "#f0e2c8", MStripe, car: 6);
+        T("Undercover", "Police", "#08090b", "#b8bfcc", "#e8eaef", MStripe, car: 4);
+        T("Block Party Patrol", "Police", "#0b0610", "#ff2fb3", "#00e5ff", MStripe, car: 5);
+        T("Siren Chase", "Police", "#0a0506", "#ff3b30", "#4d8bff", MStripe, car: 3);
+        T("Black Tahoe", "SUVs", "#08090b", "#c0c6d0", "#ff3b30", MRing, car: 1);
+        T("Eight Subs", "SUVs", "#0a0a0c", "#ff3b30", "#ffe0a3", MRing, car: 3);
+        T("Trunk Bang", "SUVs", "#0b0712", "#ff2fb3", "#00e5ff", MRing, car: 5);
+        T("Suburban", "SUVs", "#12080a", "#e3101e", "#f5f7ff", MRing, car: 8);
+        T("Two Tone", "SUVs", "#0c0d10", "#e8eaef", "#e3101e", MRing, car: 8);
+        T("Red Rock", "SUVs", "#170a06", "#ff6a2b", "#ffd9a8", MRing, car: 8);
+        T("Cargo Slam", "SUVs", "#0a0f12", "#37d0c8", "#e6fbf9", MRing, car: 0);
+        T("Family Truck", "SUVs", "#10110c", "#b7c94a", "#eef2d9", MRing, car: 8);
+        T("Purple Reign", "Donks", "#12061a", "#b13bff", "#ffe0ff", MDiamond, car: 2);
+        T("Grape Slab", "Donks", "#0f0716", "#9b5de5", "#e9e1ff", MDiamond, car: 2);
+        T("Violet Haze", "Donks", "#0b0610", "#7a3bff", "#f0e6ff", MDiamond, car: 2);
         T("Donk Blue", "Donks", "#06121a", "#00c2ff", "#d8f6ff", MDiamond, car: 5);
         T("Bubble Mint", "Donks", "#06170f", "#18c48f", "#e6f2ee", MDiamond, car: 5);
         T("Wide Body", "Donks", "#08080c", "#c2185b", "#ffd166", MDiamond, car: 4);
@@ -296,7 +296,7 @@ public static class ThemeBank
         T("Low Rider", "Classics", "#13070d", "#ff2f6e", "#ffd1dc", MVinyl, car: 2);
         T("Chrome Ride", "Classics", "#0b0b0d", "#d0d5de", "#31c6c9", MVinyl, car: 4);
         T("Paint Shop", "Classics", "#0e0a12", "#ff8a00", "#31c6c9", MVinyl, car: 3);
-        T("Night Cruise", "Classics", "#06080e", "#4d8bff", "#ffd166", MVinyl, car: 8);
+        T("Night Cruise", "Classics", "#06080e", "#4d8bff", "#ffd166", MVinyl, car: 7);
     }
 
     public static int IndexOf(string name) => All.FindIndex(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));

@@ -18,7 +18,8 @@ public static class CarRepair
 {
     public static void Run(string stageDir, string carsDir)
     {
-        string[] names = { "vic", "police", "shark", "purple", "suv", "suburban" };
+        // round 62: only the SUBURBAN is left of the new cars (the plug-in's car8); the others were taken out
+        string[] names = { "suburban" };
         string orig = Path.Combine(carsDir, "orig");
         Directory.CreateDirectory(orig);
         for (int k = 0; k < names.Length; ++k)

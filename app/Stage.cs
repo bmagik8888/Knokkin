@@ -56,13 +56,11 @@ public static partial class Stage
         new("WAGON",       "cars/wagon.jpg",  34, "copper 70s estate, sub wall under the tailgate",   .11f, .08f, .26f, .66f, .80f, .52f) { Wheels = new[] { (802,488,95,108), (510,497,80,48), (1275,440,66,62) },
                                                                                                                          Keep = new[] { new PointF[] { new(880,425), new(1240,410), new(1240,455), new(1200,456), new(910,496), new(880,496) } } },
         new("TRUCK",       "cars/truck.jpg", 190, "turquoise El Camino-style, four 15s in the bed",   .66f, .33f, .27f, .38f, .18f, .50f) { Wheels = new[] { (812,492,107,118), (335,478,70,68), (1160,505,90,57) } },
-        // round 57: six new cars, ready cut-outs (PNG alpha) in the photographs' 7:3 frame, the same order as the
+        // round 57: new cars, ready cut-outs (PNG alpha) in the photographs' 7:3 frame, the same order as the
+        // plug-in's bodies.txt (round 62: CROWN VIC, INTERCEPTOR, SHARK CAMO, PURPLE SLAB and BLACK SUV were taken out -
+        // their pictures were only ever shot with the doors open, and closing them by hand never looked real)
+        //
         // plug-in's bodies.txt (index 8-13); the new skins name their car, older skins never pick these by colour
-        new("CROWN VIC",   "cars/vic.png",      220, "blue crown vic · open trunk · subs · open door",        .12f, .06f, .30f, .56f, .84f, .50f) { Auto = false, Cabin = new(.70f, .40f) },
-        new("INTERCEPTOR", "cars/police.png",   120, "black-and-white interceptor · light bar · open trunk",  .11f, .13f, .28f, .53f, .72f, .52f) { Auto = false, Cabin = new(.67f, .36f) },
-        new("SHARK CAMO",  "cars/shark.png",     65, "olive camo crown vic · shark teeth · push bar",        .67f, .20f, .24f, .55f, .69f, .56f) { Auto = false, Cabin = new(.62f, .36f) },
-        new("PURPLE SLAB", "cars/purple.png",   279, "purple slab · open trunk · subs · open door",          .12f, .09f, .30f, .58f, .83f, .50f) { Auto = false, Cabin = new(.69f, .40f) },
-        new("BLACK SUV",   "cars/suv.png",      120, "black SUV · tailgate subs · open door",                .13f, .10f, .24f, .56f, .80f, .50f) { Auto = false, Cabin = new(.69f, .40f) },
         new("SUBURBAN",    "cars/suburban.png", 353, "red suburban · tailgate subs · open door",             .10f, .08f, .27f, .62f, .80f, .56f) { Auto = false, Cabin = new(.71f, .46f) },
     };
     public static readonly Body Candy = new("CANDY 808", "candy.jpg", 0, "the painted candy car");
