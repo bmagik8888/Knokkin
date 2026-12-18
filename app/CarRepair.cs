@@ -79,6 +79,214 @@ public static class CarRepair
             for (int x = 0; x < 400; ++x) { int bottom = x < 116 ? 330 : SkirtAt(x); if (bottom < 0) bottom = 392; for (int y = bottom + 2; y < h; ++y) px[y * w + x] = 0; }
         }
 
+        // ---- round 59: the person's notes on each car (picture-151..155)
+        static bool Inside((int x, int y)[] poly, int x, int y)
+        {
+            bool inside = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                if ((poly[i].y > y) != (poly[j].y > y) && x < (poly[j].x - poly[i].x) * (double)(y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
+            return inside;
+        }
+        int Lum(int c) => (R(c) * 3 + G(c) * 6 + B(c)) / 10;
+        // tinted glass: light at the top, dark at the waist line, one soft diagonal reflection
+        int Glass(int x, int y, int top, int belt)
+        {
+            double t = Math.Clamp((y - top) / Math.Max(1.0, belt - top), 0, 1);
+            double r = 74 - 44 * t, g = 84 - 48 * t, b = 102 - 56 * t;
+            // a soft sky reflection band running down and back across the glass, and a faint second one
+            double d = (x % 97) + (y - top) * .9;
+            foreach (var (at, width, lift) in new[] { (46.0, 14.0, .45), (80.0, 6.0, .25) })
+            { double s = Math.Abs(d - at); if (s < width) { double k = 1 + lift * (1 - s / width) * (1 - .6 * t); r *= k; g *= k; b *= k; } }
+            return Argb(255, (int)Math.Min(255, r), (int)Math.Min(255, g), (int)Math.Min(255, b));
+        }
+        // a closed door painted into an open doorway: below the waist line each row takes the paint of the panel
+        // just behind the door (so the reflections run on along the car), above it tinted glass; then the seams,
+        // the window seal and a handle
+        void CloseDoor((int x, int y)[] poly, int belt, int sx0, int sx1, Func<int, bool> paint, (int x, int y) handle, int fx0 = -1, int fx1 = -1)
+        {
+            int y0 = poly.Min(p => p.y), y1 = poly.Max(p => p.y), x0 = poly.Min(p => p.x), x1 = poly.Max(p => p.x);
+            int last = Argb(255, 60, 60, 66); bool have = false;
+            for (int y = y0; y <= y1; ++y)
+            {
+                int sr = 0, sg = 0, sb = 0, cnt = 0;
+                for (int x = sx0; x <= sx1; ++x) { int c = px[y * w + x]; if (A(c) >= 230 && paint(c)) { sr += R(c); sg += G(c); sb += B(c); ++cnt; } }
+                // past the wheel arch the panel behind is tyre: the paint just in front of the door (the B-pillar side) instead
+                if (cnt < 3 && fx0 >= 0) { sr = sg = sb = cnt = 0; for (int x = fx0; x <= fx1; ++x) { int c = px[y * w + x]; if (A(c) >= 230 && paint(c)) { sr += R(c); sg += G(c); sb += B(c); ++cnt; } } }
+                int row;
+                if (cnt >= 3) { row = Argb(255, sr / cnt, sg / cnt, sb / cnt); last = row; have = true; }
+                else { double k = have ? .985 : 1; last = Argb(255, (int)(R(last) * k), (int)(G(last) * k), (int)(B(last) * k)); row = last; }
+                int top = y0;
+                for (int x = x0; x <= x1; ++x)
+                {
+                    if (!Inside(poly, x, y)) continue;
+                    if (y < belt && A(px[y * w + x]) < 40) continue;   // glass only where the car already is: the roofline stays
+                    int c = y < belt ? Glass(x, y, top, belt) : row;
+                    if (y >= belt) { double k = 1 - .05 * (x - x0) / Math.Max(1.0, x1 - x0); c = Argb(255, (int)(R(c) * k), (int)(G(c) * k), (int)(B(c) * k)); }
+                    px[y * w + x] = c;
+                }
+            }
+            // the seams: the door's outline and the window seal
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x)
+                {
+                    if (!Inside(poly, x, y)) continue;
+                    bool edge = !Inside(poly, x - 2, y) || !Inside(poly, x + 2, y) || !Inside(poly, x, y + 2);
+                    int i = y * w + x;
+                    if (A(px[i]) < 40) continue;
+                    // the window frame: a dark rubber seal round the glass (wider at the front edge, the B-pillar)
+                    bool frame = y < belt && (!Inside(poly, x - 3, y) || !Inside(poly, x + 6, y) || !Inside(poly, x, y - 3) || A(px[Math.Max(0, y - 3) * w + x]) < 40);
+                    if (frame) { px[i] = Argb(255, 20, 21, 24); continue; }
+                    if (edge) px[i] = Argb(255, R(px[i]) / 3, G(px[i]) / 3, B(px[i]) / 3);
+                    else if (y >= belt - 2 && y <= belt + 1) px[i] = Argb(255, 18, 18, 20);
+                    else if (y == belt + 2) px[i] = Argb(255, Math.Min(255, R(px[i]) + 40), Math.Min(255, G(px[i]) + 40), Math.Min(255, B(px[i]) + 40));
+                }
+            // the handle: a dark recess with a light lip
+            for (int y = handle.y - 3; y <= handle.y + 3; ++y)
+                for (int x = handle.x - 11; x <= handle.x + 11; ++x)
+                {
+                    if (!Inside(poly, x, y)) continue;
+                    int i = y * w + x;
+                    px[i] = y == handle.y - 3 ? Argb(255, 200, 200, 204) : Argb(255, Math.Max(0, R(px[i]) / 2 - 6), Math.Max(0, G(px[i]) / 2 - 6), Math.Max(0, B(px[i]) / 2 - 6));
+                }
+        }
+
+        if (name == "vic")
+            CloseDoor(new[] { (668, 96), (742, 88), (746, 280), (752, 345), (724, 345), (712, 300), (697, 262), (672, 236) }, 205, 640, 662,
+                      c => B(c) > R(c) + 25 && B(c) > G(c) + 10, (700, 224));
+        if (name == "purple")
+            CloseDoor(new[] { (637, 96), (718, 88), (752, 215), (757, 338), (688, 342), (668, 318), (655, 285), (640, 255) }, 205, 612, 632,
+                      c => R(c) > G(c) + 25 && B(c) > G(c) + 25, (672, 224), 758, 772);
+        if (name == "shark")
+        {
+            // the far side's open door: its glass stuck up over the hood
+            for (int y = 130; y < 214; ++y) for (int x = 355; x <= 412; ++x) if (y < 214 - (x - 380) * .6) px[y * w + x] = 0;
+            // the open rear door closed: the window shows the cabin like the front one (cloned from it), the door below
+            // the waist line takes the camo of the rear quarter (cloned, moved up past the wheel)
+            (int x, int y)[] door = { (742, 150), (838, 158), (860, 250), (874, 300), (874, 366), (742, 372) };
+            var copy = (int[])px.Clone();
+            // camo of the car's own colours: the front door's paint (not the teeth) sorted into four tones, laid out in
+            // soft blobs from smooth noise, and shaded row by row like the front door so the reflections carry on
+            var tones = new List<(int r, int g, int b)>(); var rowLum = new double[h]; double meanLum = 0; int lumN = 0;
+            for (int y = 262; y <= 372; ++y)
+            {
+                double s = 0; int k2 = 0;
+                for (int x = 600; x <= 730; ++x)
+                {
+                    int c = copy[y * w + x]; if (A(c) < 230) continue;
+                    int l = Lum(c); bool teeth = l > 170 || l < 14 || R(c) > G(c) + 30;
+                    if (teeth) continue;
+                    tones.Add((R(c), G(c), B(c))); s += l; ++k2;
+                }
+                rowLum[y] = k2 > 0 ? s / k2 : 0; if (k2 > 0) { meanLum += rowLum[y]; ++lumN; }
+            }
+            meanLum /= Math.Max(1, lumN);
+            { var sm = new double[h]; for (int y = 262; y <= 372; ++y) { double s = 0; int k2 = 0; for (int d = -8; d <= 8; ++d) { int yy = y + d; if (yy >= 262 && yy <= 372 && rowLum[yy] > 0) { s += rowLum[yy]; ++k2; } } sm[y] = k2 > 0 ? s / k2 : 0; } rowLum = sm; }   // smooth: the reflections, not the handle
+            tones.Sort((p, q2) => (p.r * 3 + p.g * 6 + p.b).CompareTo(q2.r * 3 + q2.g * 6 + q2.b));
+            (int r, int g, int b)[] pal = new (int, int, int)[4];
+            for (int k2 = 0; k2 < 4; ++k2)
+            {
+                int a0 = tones.Count * k2 / 4, a1 = Math.Max(a0 + 1, tones.Count * (k2 + 1) / 4); long rr = 0, gg = 0, bb = 0;
+                for (int k3 = a0; k3 < a1 && k3 < tones.Count; ++k3) { rr += tones[k3].r; gg += tones[k3].g; bb += tones[k3].b; }
+                int nn = Math.Max(1, Math.Min(a1, tones.Count) - a0); pal[k2] = ((int)(rr / nn), (int)(gg / nn), (int)(bb / nn));
+            }
+            static double Hash(int x, int y) { unchecked { uint hsh = (uint)(x * 374761393 + y * 668265263); hsh = (hsh ^ (hsh >> 13)) * 1274126177u; return (hsh ^ (hsh >> 16)) / (double)uint.MaxValue; } }
+            static double Noise(double x, double y)
+            {
+                int xi = (int)Math.Floor(x), yi = (int)Math.Floor(y); double fx = x - xi, fy = y - yi;
+                fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+                double a = Hash(xi, yi), b2 = Hash(xi + 1, yi), c2 = Hash(xi, yi + 1), d2 = Hash(xi + 1, yi + 1);
+                return a + (b2 - a) * fx + (c2 - a) * fy + (a - b2 - c2 + d2) * fx * fy;
+            }
+            int Camo(int x, int y)
+            {
+                double v = .65 * Noise(x / 34.0, y / 26.0) + .35 * Noise(x / 13.0 + 40, y / 11.0 + 9);
+                var p = v < .36 ? pal[0] : v < .5 ? pal[1] : v < .63 ? pal[2] : pal[3];
+                double shade = rowLum[Math.Clamp(y, 262, 372)] > 0 ? rowLum[Math.Clamp(y, 262, 372)] / meanLum : 1;
+                shade = Math.Clamp(shade, .7, 1.3);
+                return Argb(255, Math.Clamp((int)(p.r * shade), 0, 255), Math.Clamp((int)(p.g * shade), 0, 255), Math.Clamp((int)(p.b * shade), 0, 255));
+            }
+            for (int y = 140; y <= 372; ++y)
+                for (int x = 735; x <= 880; ++x)
+                {
+                    if (!Inside(door, x, y)) continue;
+                    int c;
+                    if (y < 262) { int sx = Math.Clamp(x - 95, 650, 734); c = copy[y * w + sx]; if (A(c) < 230) c = Glass(x, y, 150, 262); }
+                    else c = Camo(x, y);
+                    px[y * w + x] = Argb(255, R(c), G(c), B(c));
+                }
+            for (int y = 150; y <= 372; ++y)
+                for (int x = 735; x <= 880; ++x)
+                {
+                    if (!Inside(door, x, y)) continue;
+                    bool edge = !Inside(door, x - 2, y) || !Inside(door, x + 2, y) || !Inside(door, x, y + 2) || !Inside(door, x, y - 2);
+                    int i = y * w + x;
+                    if (edge) px[i] = Argb(255, R(px[i]) / 3, G(px[i]) / 3, B(px[i]) / 3);
+                    else if (y >= 260 && y <= 263) px[i] = Argb(255, 22, 22, 18);
+                    else if (y >= 311 && y <= 317 && x >= 752 && x <= 778) px[i] = y == 311 ? Argb(255, 196, 196, 188) : Argb(255, R(px[i]) / 2, G(px[i]) / 2, B(px[i]) / 2);
+                }
+            // what was left of the open door beside the closed one (its trim over the rear quarter) goes
+            // the C-pillar between the closed door and the trunk: sheet metal, so camo (the open door's frame stood here)
+            (int x, int y)[] cpillar = { (838, 158), (852, 150), (894, 270), (882, 300), (874, 300), (860, 250) };
+            for (int y = 148; y <= 302; ++y) for (int x = 836; x <= 896; ++x) if (Inside(cpillar, x, y) && !Inside(door, x, y) && A(px[y * w + x]) >= 120) px[y * w + x] = Camo(x, y);
+            for (int y = 150; y < 372; ++y)
+                for (int x = 830; x <= 892; ++x)
+                {
+                    if (Inside(door, x, y)) continue;
+                    int c = px[y * w + x]; if (A(c) < 200) continue;
+                    int mx = Math.Max(R(c), Math.Max(G(c), B(c))), mn = Math.Min(R(c), Math.Min(G(c), B(c)));
+                    if (Lum(c) > 80 && mx - mn < 22) px[y * w + x] = Camo(x, y);   // the grey trim of the open door: camo C-pillar
+                }
+        }
+        if (name == "police")
+        {
+            // the rear door carries the first half of the word (POL), white like the open front door (its own white,
+            // row by row); the black handle stays on it
+            (int x, int y)[] panel = { (560, 232), (726, 228), (726, 340), (586, 340) };
+            for (int y = 228; y <= 340; ++y)
+            {
+                int c = px[y * w + 748];
+                for (int x = 556; x <= 726; ++x)
+                {
+                    if (!Inside(panel, x, y)) continue;
+                    int i = y * w + x;
+                    bool handleHere = x >= 560 && x <= 594 && y >= 235 && y <= 249 && Lum(px[i]) < 70 && Lum(px[i]) >= 0 && (y - 235) % 1 == 0 && x <= 592;
+                    if (handleHere) continue;
+                    double k = 1 - .06 * (x - 556) / 170.0;
+                    px[i] = Argb(255, (int)(R(c) * k), (int)(G(c) * k), (int)(B(c) * k));
+                }
+            }
+            for (int y = 228; y <= 340; ++y) { int l = 556 + (int)((y - 232) * 30 / 108.0); for (int x = l; x <= l + 1; ++x) { int i = y * w + x; px[i] = Argb(255, 20, 20, 22); } }
+        }
+        if (name == "suburban")
+        {
+            // the rear bumper's chrome face from the rear corner (x 128) to where it survived (x 228), shaded like
+            // the surviving chrome (column 292), with the dark strip under it and a rounded end
+            var keep = (int[])px.Clone();
+            for (int x = 126; x <= 240; ++x)
+            {
+                double f = (x - 128) / 100.0, topD = 334 + 8 * f, botD = 362 + 8 * f;
+                int top = (int)Math.Floor(topD), bottom = (int)Math.Ceiling(botD + 6);
+                for (int y = 328; y < top; ++y) { int i = y * w + x; if (A(px[i]) < 230) px[i] = Argb(255, 38, 38, 40); }
+                for (int y = top; y <= bottom; ++y)
+                {
+                    int i = y * w + x;
+                    double t = Math.Clamp((y + .5 - topD) / (botD - topD), 0, 1);
+                    double sy = 343 + t * 27; int s0 = (int)Math.Floor(sy); double fr = sy - s0;
+                    int ca = keep[s0 * w + 292], cb = keep[Math.Min(h - 1, s0 + 1) * w + 292];
+                    double cr = R(ca) * (1 - fr) + R(cb) * fr, cg = G(ca) * (1 - fr) + G(cb) * fr, cbb = B(ca) * (1 - fr) + B(cb) * fr;
+                    if (y + .5 > botD) { cr = 26; cg = 26; cbb = 28; }
+                    double end = x < 132 ? .6 + .1 * (x - 126) : 1;
+                    // the top and bottom rows only cover part of the pixel: blend them with what is there
+                    double cover = y == top ? 1 - (topD - top) : y == bottom ? Math.Clamp(botD + 6 - (bottom - 1), 0, 1) : 1;
+                    int old = px[i]; double oa = A(old) / 255.0;
+                    double nr = cr * end * cover + R(old) * oa * (1 - cover), ng = cg * end * cover + G(old) * oa * (1 - cover), nb = cbb * end * cover + B(old) * oa * (1 - cover);
+                    int na = (int)Math.Round(255 * (cover + oa * (1 - cover)));
+                    double k = na > 0 ? 255.0 / na : 0;
+                    px[i] = Argb(na, Math.Clamp((int)(nr * k), 0, 255), Math.Clamp((int)(ng * k), 0, 255), Math.Clamp((int)(nb * k), 0, 255));
+                }
+            }
+        }
+
         // 1. small closed holes
         var outside = new bool[n];
         int qh = 0, qt = 0;
@@ -92,7 +300,13 @@ public static class CarRepair
             if (seen[s0] || outside[s0] || A(px[s0]) >= 200) continue;
             int head = 0, tail = 0; q[tail++] = s0; seen[s0] = true;
             while (head < tail) { int i = q[head++], x = i % w, y = i / w; void T(int j) { if (!seen[j] && !outside[j] && A(px[j]) < 200) { seen[j] = true; q[tail++] = j; } } if (x > 0) T(i - 1); if (x < w - 1) T(i + 1); if (y > 0) T(i - w); if (y < h - 1) T(i + w); }
-            if (tail > 3000) continue;
+            if (tail > 3000)
+            {
+                // round 59: no see-through parts at all - a big closed gap (a window seen through the car) is tinted glass
+                int gy0 = int.MaxValue, gy1 = 0; for (int k2 = 0; k2 < tail; ++k2) { int yy = q[k2] / w; gy0 = Math.Min(gy0, yy); gy1 = Math.Max(gy1, yy); }
+                for (int k2 = 0; k2 < tail; ++k2) { int i = q[k2]; px[i] = Glass(i % w, i / w, gy0, gy1 + 1); }
+                continue;
+            }
             var hole = new HashSet<int>(); for (int k2 = 0; k2 < tail; ++k2) hole.Add(q[k2]);
             // fill from the rim inwards, each pixel the mean of its solid neighbours
             for (int pass = 0; pass < 200 && hole.Count > 0; ++pass)
@@ -112,6 +326,26 @@ public static class CarRepair
                 if (done.Count == 0) break;
                 foreach (var (i, c) in done) { px[i] = c; hole.Remove(i); }
             }
+        }
+
+        // round 59: inside the car nothing is half see-through: a pixel with the car on every side is made solid (its
+        // colour laid over dark glass); only the outline keeps its soft edge
+        {
+            var outer = new bool[n]; int oh = 0, ot = 0;
+            void OO(int i) { if (!outer[i] && A(px[i]) < 200) { outer[i] = true; q[ot++] = i; } }
+            for (int x = 0; x < w; ++x) { OO(x); OO((h - 1) * w + x); }
+            for (int y = 0; y < h; ++y) { OO(y * w); OO(y * w + w - 1); }
+            while (oh < ot) { int i = q[oh++], x = i % w, y = i / w; if (x > 0) OO(i - 1); if (x < w - 1) OO(i + 1); if (y > 0) OO(i - w); if (y < h - 1) OO(i + w); }
+            for (int y = 2; y < h - 2; ++y)
+                for (int x = 2; x < w - 2; ++x)
+                {
+                    int i = y * w + x; int a = A(px[i]); if (a == 255 || outer[i]) continue;
+                    bool interior = true;
+                    for (int dy = -2; dy <= 2 && interior; ++dy) for (int dx = -2; dx <= 2; ++dx) if (outer[(y + dy) * w + x + dx]) { interior = false; break; }
+                    if (!interior) continue;
+                    double k = a / 255.0;
+                    px[i] = Argb(255, (int)(R(px[i]) * k + 34 * (1 - k)), (int)(G(px[i]) * k + 38 * (1 - k)), (int)(B(px[i]) * k + 46 * (1 - k)));
+                }
         }
 
         // 2. thin floor streaks in the lower third
@@ -166,16 +400,22 @@ public static class CarRepair
         {
             using var g = Graphics.FromImage(outBmp);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var path = new System.Drawing.Drawing2D.GraphicsPath();
             using var ff = new FontFamily("Impact");
-            path.AddString("POLICE", ff, (int)FontStyle.Regular, 100, new PointF(0, 0), StringFormat.GenericTypographic);
-            var bb = path.GetBounds();
-            var box = new RectangleF(757, 257, 143, 60);
-            using var m = new System.Drawing.Drawing2D.Matrix();
-            m.Translate(box.X, box.Y); m.Scale(box.Width / bb.Width, box.Height / bb.Height); m.Translate(-bb.X, -bb.Y);
-            path.Transform(m);
             using var ink = new SolidBrush(Color.FromArgb(255, 18, 18, 20));
-            g.FillPath(ink, path);
+            // round 59: the word runs across both doors - POL on the rear door, ICE on the open front door - the way
+            // a police car reads with its front door open
+            void Letter(string word, RectangleF box)
+            {
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                path.AddString(word, ff, (int)FontStyle.Regular, 100, new PointF(0, 0), StringFormat.GenericTypographic);
+                var bb = path.GetBounds();
+                using var m = new System.Drawing.Drawing2D.Matrix();
+                m.Translate(box.X, box.Y); m.Scale(box.Width / bb.Width, box.Height / bb.Height); m.Translate(-bb.X, -bb.Y);
+                path.Transform(m);
+                g.FillPath(ink, path);
+            }
+            Letter("POL", new RectangleF(606, 258, 108, 58));
+            Letter("ICE", new RectangleF(770, 257, 112, 60));
         }
         return outBmp;
     }
