@@ -2,6 +2,7 @@
 // The KNOKK BANK and the 808 voice, carried over from the desktop app (Sounds.cs and Engine.cs).
 // Sounds are rendered once at 44.1 kHz and played back at any host rate with cubic interpolation.
 #include <vector>
+#include <memory>
 #include <string>
 #include <cmath>
 #include <functional>
@@ -15,7 +16,27 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr int kBankRate = 44100;
 constexpr int kUserSound = 100000;   // an engine sound at or above this is one of YOUR SOUNDS
 
-struct Sound { std::string name, category; std::vector<float> data; double root = 24; double play = 0; std::string path; };   // path: a linked sound read when it is first chosen (round 58)   // play: semitones the line is moved up for this section
+/// A sound's samples, shared between copies of the sound list (round 63: picking one of YOUR SOUNDS used to copy every
+/// loaded sound's audio on the screen's thread). Written only while a new sound is being made.
+class Samples
+{
+public:
+    Samples() : p (std::make_shared<std::vector<float>>()) {}
+    Samples (std::vector<float> v) : p (std::make_shared<std::vector<float>> (std::move (v))) {}
+    Samples& operator= (std::vector<float>&& v) { p = std::make_shared<std::vector<float>> (std::move (v)); return *this; }
+    size_t size() const { return p->size(); }
+    bool empty() const { return p->empty(); }
+    const float& operator[] (size_t i) const { return (*p)[i]; }
+    float& operator[] (size_t i) { return (*p)[i]; }
+    const float* data() const { return p->data(); }
+    std::vector<float>::const_iterator begin() const { return p->cbegin(); }
+    std::vector<float>::const_iterator end() const { return p->cend(); }
+    operator const std::vector<float>&() const { return *p; }
+private:
+    std::shared_ptr<std::vector<float>> p;
+};
+
+struct Sound { std::string name, category; Samples data; double root = 24; double play = 0; std::string path; };   // path: a linked sound read when it is first chosen (round 58)   // play: semitones the line is moved up for this section
 
 inline double frac (double x) { return x - std::floor (x); }
 inline double Saw (double p) { return 2 * p - 1; }
@@ -597,7 +618,7 @@ private:
         const Sound* sdp = at (v.snd);
         if (sdp == nullptr) { v.on = false; return; }
         const auto& snd = *sdp;
-        const auto& dat = snd.data;
+        const std::vector<float>& dat = snd.data;
         if (! v.holding) v.rel -= v.rel * relCoef;
         if (v.stage == 0) { v.env += atkStep; if (v.env >= 1) { v.env = 1; v.stage = 1; } }
         else if (v.stage == 1) v.env = sustain + (v.env - sustain) * decCoef;

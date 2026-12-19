@@ -1,5 +1,5 @@
 #pragma once
-// Generated from the desktop app's Gen.cs (Genres and Tempos): the same 37 genres and their usual tempos.
+// Generated from the desktop app's Gen.cs (Genres and Tempos): the same 38 genres (Memphis added last in round 63, so saved sessions keep theirs) and their usual tempos.
 #include <array>
 struct GenreDef { const char* name; int deg[4]; bool minor[4]; double density, roll, slide; int swing, reg; int lo, hi, typical; const char* lesson; };
 static const GenreDef kGenres[] = {
@@ -40,5 +40,6 @@ static const GenreDef kGenres[] = {
     { "Boom Bap", {0,5,3,7}, {true,true,false,true}, 0.95, 0.35, 0.4, 26, 0, 85, 95, 90, "Dusty sampled drums with a hard snare on 2 and 4; the bass stays simple and steady." },
     { "Baton Rouge", {0,8,5,7}, {true,false,true,true}, 1.15, 1.35, 0.0, 4, 0, 140, 180, 162, "Louisiana street rap, written fast: long legato 808s in a two-bar call and answer, no slides." },
     { "??? Fusion", {0,6,1,7}, {true,false,false,true}, 1.1, 1.4, 1.3, 10, 0, 80, 170, 128, "Anything goes: genres mixed together, so any tempo can work." },
+    { "Memphis", {0,1,3,8}, {true,false,false,false}, 1.0, 1.05, 0.35, 6, 0, 125, 160, 140, "Dark Memphis rap: cowbells and a heavy, ringing 808 that bounces on the kick in a phrygian minor." },
 };
 static constexpr int kNumGenres = (int)(sizeof(kGenres) / sizeof(kGenres[0]));

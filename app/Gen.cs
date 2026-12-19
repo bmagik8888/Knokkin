@@ -34,15 +34,19 @@ public sealed class Line
     public int Ticks;
     public byte[] Notes, Flags, Holds, Vel;
     public sbyte[] Swoop;
+    /// <summary>Round 63, FL Studio's way: where each slide note starts (ticks after its note) and how long it glides
+    /// (0 = 2 ticks, 1/12 of a beat).</summary>
+    public byte[] SwAt, SwLen;
+    public int SlideLen(int t) => SwLen[t] > 0 ? SwLen[t] : 2;
     /// <summary>The piano roll's notes (chords, lengths, velocity, pan, fine pitch, mute, colour). Null for a line the
     /// writer made and nobody edited yet; when set, playback and MIDI use it and the arrays above are its mono view.</summary>
     public List<PNote> Poly;
-    public Line(int ticks) { Ticks = ticks; Notes = new byte[ticks]; Flags = new byte[ticks]; Holds = new byte[ticks]; Vel = new byte[ticks]; Swoop = new sbyte[ticks]; Array.Fill(Vel, (byte)100); }
+    public Line(int ticks) { Ticks = ticks; Notes = new byte[ticks]; Flags = new byte[ticks]; Holds = new byte[ticks]; Vel = new byte[ticks]; Swoop = new sbyte[ticks]; SwAt = new byte[ticks]; SwLen = new byte[ticks]; Array.Fill(Vel, (byte)100); }
     /// <summary>How long a slide note lasts, in beats: FL's "1/3 step", 1/12 of a beat.</summary>
     public const double SwoopBeats = 1.0 / 12;
     public Line Clone()
     {
-        var l = new Line(Ticks); Notes.CopyTo(l.Notes, 0); Flags.CopyTo(l.Flags, 0); Holds.CopyTo(l.Holds, 0); Vel.CopyTo(l.Vel, 0); Swoop.CopyTo(l.Swoop, 0);
+        var l = new Line(Ticks); Notes.CopyTo(l.Notes, 0); Flags.CopyTo(l.Flags, 0); Holds.CopyTo(l.Holds, 0); Vel.CopyTo(l.Vel, 0); Swoop.CopyTo(l.Swoop, 0); SwAt.CopyTo(l.SwAt, 0); SwLen.CopyTo(l.SwLen, 0);
         l.Poly = Poly?.Select(n => n.Copy()).ToList();
         return l;
     }
@@ -55,7 +59,7 @@ public sealed class Line
         {
             if (Notes[t] == 0) continue;
             int len = Holds[t] > 0 ? Holds[t] : 6;
-            list.Add(new PNote { Start = t, Len = Math.Max(1, Math.Min(len, Ticks - t)), Pitch = Notes[t], Vel = Vel[t], Slide = (Flags[t] & 1) != 0, Swoop = Swoop[t] });
+            list.Add(new PNote { Start = t, Len = Math.Max(1, Math.Min(len, Ticks - t)), Pitch = Notes[t], Vel = Vel[t], Slide = (Flags[t] & 1) != 0, Swoop = Swoop[t], SwAt = SwAt[t], SwLen = SlideLen(t) });
         }
         return list;
     }
@@ -64,7 +68,7 @@ public sealed class Line
     public void SyncFromPoly()
     {
         if (Poly == null) return;
-        Array.Clear(Notes); Array.Clear(Flags); Array.Clear(Holds); Array.Clear(Swoop); Array.Fill(Vel, (byte)100);
+        Array.Clear(Notes); Array.Clear(Flags); Array.Clear(Holds); Array.Clear(Swoop); Array.Clear(SwAt); Array.Clear(SwLen); Array.Fill(Vel, (byte)100);
         foreach (var n in Poly.Where(n => !n.Mute && n.Start >= 0 && n.Start < Ticks).OrderBy(n => n.Start).ThenByDescending(n => n.Pitch))
         {
             Notes[n.Start] = (byte)Math.Clamp(n.Pitch, 1, 127);
@@ -72,6 +76,8 @@ public sealed class Line
             Holds[n.Start] = (byte)Math.Clamp(n.Len, 1, 255);
             Vel[n.Start] = (byte)Math.Clamp(n.Vel, 1, 127);
             Swoop[n.Start] = (sbyte)Math.Clamp(n.Swoop, -24, 36);
+            SwAt[n.Start] = (byte)Math.Clamp(n.SwAt, 0, Math.Max(0, Math.Min(254, n.Len - 1)));
+            SwLen[n.Start] = (byte)Math.Clamp(n.SwLen, 1, 255);
         }
     }
 }
@@ -82,6 +88,9 @@ public sealed class PNote
     public int Start, Len = 6, Pitch = 36, Vel = 100, Pan, Fine, Color;   // Vel 1..127, Pan -100..100, Fine -100..100 cents, Color 0..15
     /// <summary>The slide note, in semitones from Pitch (0 = none): the 808 glides there over 1/12 of a beat.</summary>
     public int Swoop;
+    /// <summary>Round 63, FL Studio's way: the slide note is a note of its own: it starts SwAt ticks into the note and
+    /// the glide takes SwLen ticks; the 808 stays at its pitch until the note ends.</summary>
+    public int SwAt, SwLen = 2;
     public bool Slide, Mute, Sel;
     public int End => Start + Len;
     public PNote Copy() => (PNote)MemberwiseClone();
@@ -543,6 +552,8 @@ public static class Gen
         // that slide down into the next hit, busy rolls under sparse piano. Our own numbers, no artist's material.
         new("Baton Rouge",     new[] { 0, 8, 5, 7 },   new[] { true, false, true, true },   1.15, 1.35, 0.00,  4),
         new("??? Fusion",      new[] { 0, 6, 1, 7 },   new[] { true, false, false, true },  1.10, 1.40, 1.30, 10),
+        // round 63: Memphis gets its own genre (its MIDIs had gone to Phonk); added last so saved lines keep theirs
+        new("Memphis",         new[] { 0, 1, 3, 8 },   new[] { true, false, false, false }, 1.00, 1.05, 0.35,  6),
     };
 
     /// <summary>The tempo each genre usually lives at (low, high, the tempo a new line starts at) and a one-line
@@ -586,6 +597,7 @@ public static class Gen
         ["Boom Bap"]     = (85, 95, 90,   "Dusty sampled drums with a hard snare on 2 and 4; the bass stays simple and steady."),
         ["Baton Rouge"]  = (140, 180, 162, "Louisiana street rap, written fast: long legato 808s in a two-bar call and answer, no slides."),
         ["??? Fusion"]   = (80, 170, 128, "Anything goes: genres mixed together, so any tempo can work."),
+        ["Memphis"]      = (125, 160, 140, "Dark Memphis rap: cowbells and a heavy, ringing 808 that bounces on the kick in a phrygian minor."),
     };
 
     public static (int Lo, int Hi, int Typical, string Lesson) TempoOf(int genre)
@@ -986,14 +998,15 @@ public static class Gen
     {
         const int Q = 4;
         var ev = new List<(int t, int order, byte st, byte n, byte v)>();
-        // FL Studio's slide note: short (1/12 of a beat), starting with the note and overlapping it
-        void AddSlideNote(int start, int pitch, int swoop, int vel)
+        // FL Studio's slide note: its own note at the pitch the 808 glides to, overlapping the note from where the
+        // glide starts for as long as it takes (round 63)
+        void AddSlideNote(int start, int pitch, int swoop, int vel, int at, int len)
         {
             pitch += MidiShift; int sp = pitch + swoop;
             if (swoop == 0 || sp < 0 || sp > 127) return;
-            int sl = Math.Max(2, (int)Math.Round(Line.SwoopBeats * 96));
-            ev.Add((start * Q, 2, 0x90, (byte)sp, (byte)Math.Clamp(vel, 1, 127)));
-            ev.Add((Math.Min(start * Q + sl, line.Ticks * Q - 1), 0, 0x80, (byte)sp, 0));
+            int s0 = (start + Math.Max(0, at)) * Q, sl = Math.Max(1, len) * Q;
+            ev.Add((s0, 2, 0x90, (byte)sp, (byte)Math.Clamp(vel, 1, 127)));
+            ev.Add((Math.Min(s0 + sl, line.Ticks * Q - 1), 0, 0x80, (byte)sp, 0));
         }
         if (line.Poly != null)
         {
@@ -1001,7 +1014,7 @@ public static class Gen
             foreach (var p in line.Poly.Where(p => !p.Mute))
             {
                 byte n = (byte)Math.Clamp(p.Pitch + MidiShift, 0, 127);
-                AddSlideNote(p.Start, p.Pitch, p.Swoop, p.Vel);
+                AddSlideNote(p.Start, p.Pitch, p.Swoop, p.Vel, p.SwAt, p.SwLen);
                 ev.Add((p.Start * Q, 1, 0x90, n, (byte)Math.Clamp(p.Vel, 1, 127)));
                 ev.Add((Math.Max(p.Start * Q + 1, p.End * Q - 1), 0, 0x80, n, 0));
             }
@@ -1014,7 +1027,7 @@ public static class Gen
             int end = t + line.Holds[t];
             bool intoSlide = end < line.Ticks && (line.Flags[end] & 1) != 0;
             int off = Math.Min(end * Q + (intoSlide ? 2 : -2), line.Ticks * Q - 1);
-            AddSlideNote(t, line.Notes[t], line.Swoop[t], line.Vel[t]);
+            AddSlideNote(t, line.Notes[t], line.Swoop[t], line.Vel[t], line.SwAt[t], line.SlideLen(t));
             ev.Add((t * Q, 1, 0x90, (byte)n, 100));
             ev.Add((Math.Max(t * Q + 1, off), 0, 0x80, (byte)n, 0));
         }

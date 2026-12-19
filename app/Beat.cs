@@ -43,13 +43,24 @@ public static class Beat
         }
         o.Onsets = peaks.Count;
         if (peaks.Count == 0) return o;
-        double six = 60.0 / bpm / 4, best = -1e9, lo = -.02, hi = maxDelay;
-        if (maxDelay > .09 && peaks[0].t <= maxDelay + .02) { lo = peaks[0].t - .02; hi = peaks[0].t + .02; }
-        for (double off = lo; off <= hi; off += .001)
+        // round 63, as the plug-in: the 16ths, the beats and the bar lines all count, so a delay is never taken for one
+        // a 16th longer; the first kick on the bar line it was captured from wins when it fits as well
+        double six = 60.0 / bpm / 4, beat = six * 4, bar = beat * 4, best = -1e9, lo = -.02, hi = maxDelay;
+        for (double off = lo; off <= hi + 1e-9; off += .0005)
         {
             double sc = 0;
-            for (int k = 0; k < peaks.Count; ++k) sc += Math.Cos(2 * Math.PI * (peaks[k].t - off) / six) * peaks[k].s * (k == 0 ? 3 : 1);
+            for (int k = 0; k < peaks.Count; ++k)
+            {
+                double t = peaks[k].t - off;
+                sc += (Math.Cos(2 * Math.PI * t / six) + .8 * Math.Cos(2 * Math.PI * t / beat) + .5 * Math.Cos(2 * Math.PI * t / bar)) * peaks[k].s * (k == 0 ? 2 : 1);
+            }
             if (sc > best) { best = sc; o.Offset = off; }
+        }
+        if (maxDelay > .09 && peaks[0].t <= maxDelay + .02 && Math.Abs(peaks[0].t - o.Offset) > .02)
+        {
+            double t0 = peaks[0].t, sc = 0, sc0 = 0;
+            foreach (var (t, s) in peaks) { sc += Math.Cos(2 * Math.PI * (t - o.Offset) / six) * s; sc0 += Math.Cos(2 * Math.PI * (t - t0) / six) * s; }
+            if (sc0 >= sc * .9) o.Offset = t0;
         }
         double tickS = 60.0 / bpm / Gen.BEAT;
         foreach (var (t, _) in peaks)
@@ -67,7 +78,17 @@ public static class Beat
     /// <summary>The low end (up to C3) heard by the neural network, as the plug-in's Knokk Finder hears it: the lowest
     /// voice, its notes moved by the delay that puts the most of them on the 16th grid, on the bar grid at the loop's
     /// tempo, folded into the 808's register. Null when the network isn't there or hears too little.</summary>
-    public static BassDetect.Result NeuralLow(float[] audio, int rate, double bpm, int bars)
+    /// <summary>A heard time (ticks) on the grid: the nearest 16th, or the nearest 1/3 beat in drill and Jersey club when it
+    /// sits clearly closer to it (round 63, as the plug-in).</summary>
+    public static int GridTick(double tk, bool triplet)
+    {
+        int s16 = (int)Math.Round(tk / 6) * 6;
+        if (!triplet) return Math.Max(0, s16);
+        int s3 = (int)Math.Round(tk / 8) * 8;
+        return Math.Max(0, Math.Abs(tk - s3) + .5 < Math.Abs(tk - s16) ? s3 : s16);
+    }
+
+    public static BassDetect.Result NeuralLow(float[] audio, int rate, double bpm, int bars, bool triplet = false)
     {
         if (!Neural.Available || audio == null || audio.Length < rate) return null;
         List<Neural.Note> notes;
@@ -92,7 +113,8 @@ public static class Beat
         var res = new BassDetect.Result { Confidence = .9 };
         foreach (var n in mono)
         {
-            int t = (int)Math.Round(Math.Max(0, n.Start - bestOff) * tps / 3) * 3, len = Math.Max(3, (int)Math.Round((n.End - n.Start) * tps / 3) * 3);
+            // on the grid, as Bayse puts what it hears (round 63)
+            int t = GridTick(Math.Max(0, n.Start - bestOff) * tps, triplet), len = Math.Max(triplet ? 4 : 6, GridTick(Math.Max(0, n.End - bestOff) * tps, triplet) - t);
             if (t < 0 || t >= ticks) continue;
             int p = n.Pitch; while (p > Gen.HIGH + 12) p -= 12; while (p < Gen.LOW) p += 12;
             if (res.Notes.Count > 0 && res.Notes[^1].Start == t) continue;

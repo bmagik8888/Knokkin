@@ -229,6 +229,7 @@ public sealed partial class MainForm : Form
     void Frame()
     {
         frames++;
+        if (frames % 15 == 0) DeckWatch();   // the deck's undo steps (round 63)
         if (shotPath != null && frames == 120) { SaveShot(); return; }
         if (engine.Playing || capture.Running || listening || shotPath != null || frames % 4 == 0) Invalidate();
     }
@@ -309,7 +310,7 @@ public sealed partial class MainForm : Form
             for (int b = 0; b < loop.Bars && b < locks.Length; ++b)
                 if (locks[b])
                     for (int t = b * Gen.TPB, e = Math.Min(next.Ticks, (b + 1) * Gen.TPB); t < e; ++t)
-                    { next.Notes[t] = line.Notes[t]; next.Flags[t] = line.Flags[t]; next.Holds[t] = line.Holds[t]; next.Vel[t] = line.Vel[t]; next.Swoop[t] = line.Swoop[t]; }
+                    { next.Notes[t] = line.Notes[t]; next.Flags[t] = line.Flags[t]; next.Holds[t] = line.Holds[t]; next.Vel[t] = line.Vel[t]; next.Swoop[t] = line.Swoop[t]; next.SwAt[t] = line.SwAt[t]; next.SwLen[t] = line.SwLen[t]; }
         // a locked bar that was edited in the piano roll keeps its chords, velocities and colours too
         if (locks != null && sameLength && line.Poly != null && locks.Any(v => v))
         {
@@ -523,7 +524,7 @@ public sealed partial class MainForm : Form
                 var l = Gen.Analyse(audioData, Engine.SampleRate, useBpm, key);
                 l.Audio = audioData; l.Name = Path.GetFileNameWithoutExtension(path);
                 SetNeuralSource(audioData, l.Name);
-                var hr = Beat.NeuralLow(l.Audio, Engine.SampleRate, l.Bpm, l.Bars) ?? BassDetect.Detect(l.Audio, Engine.SampleRate, l.Bpm, l.Bars, detect);   // the plug-in's Knokk Finder network, else the DSP detector
+                var hr = Beat.NeuralLow(l.Audio, Engine.SampleRate, l.Bpm, l.Bars, Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)].Name is "Drill" or "Jersey Club") ?? BassDetect.Detect(l.Audio, Engine.SampleRate, l.Bpm, l.Bars, detect);   // the plug-in's Knokk Finder network, else the DSP detector
                 BeginInvoke(() =>
                 {
                     SetLoop(l);
@@ -581,7 +582,7 @@ public sealed partial class MainForm : Form
                 int shift = bi.Onsets > 0 ? (int)Math.Round(bi.Offset * Engine.SampleRate) : 0;
                 if (shift > 0 && shift < au.Length) { var sh = new float[au.Length]; Array.Copy(au, shift, sh, 0, au.Length - shift); au = sh; if (l.Audio != null) l.Audio = au; }
                 if (shift != 0) bi = Beat.HearKicks(au, Engine.SampleRate, l.Bpm, l.Bars);
-                var hr = Beat.NeuralLow(au, Engine.SampleRate, l.Bpm, l.Bars) ?? BassDetect.Detect(au, Engine.SampleRate, l.Bpm, l.Bars, detect);
+                var hr = Beat.NeuralLow(au, Engine.SampleRate, l.Bpm, l.Bars, Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)].Name is "Drill" or "Jersey Club") ?? BassDetect.Detect(au, Engine.SampleRate, l.Bpm, l.Bars, detect);
                 BeginInvoke(() =>
                 {
                     SetLoop(l);
@@ -1461,7 +1462,7 @@ public sealed partial class MainForm : Form
         try
         {
             if (!File.Exists(MineList)) return;
-            foreach (var p in File.ReadAllLines(MineList).Where(File.Exists).Distinct()) { try { engine.AddSound(Sound.FromFile(p)); } catch { } }
+            foreach (var p in File.ReadAllLines(MineList).Where(File.Exists).Distinct()) { try { var ms = Sound.FromFile(p); ms.Name = Sound.SoundNames.ForFile(p); engine.AddSound(ms); } catch { } }
         }
         catch { }
         try { foreach (var s in Sound.LinkedSounds()) engine.AddSound(s); } catch { }   // the linked drum-kit folders, shared with the plug-in
@@ -1485,7 +1486,7 @@ public sealed partial class MainForm : Form
             if (engine.Sounds.Any(s => s.Mine && string.Equals(s.Path, p, StringComparison.OrdinalIgnoreCase))) { last = Array.FindIndex(engine.Sounds, s => s.Mine && string.Equals(s.Path, p, StringComparison.OrdinalIgnoreCase)); continue; }
             try
             {
-                var s = Sound.FromFile(p);
+                var s = Sound.FromFile(p); s.Name = Sound.SoundNames.ForFile(p);
                 last = engine.AddSound(s); count++;
                 msg = s.Tuned ? $"Added {s.Name}: it sounds like {Gen.NoteName((int)Math.Round(s.Root), new Key { Pc = 0 })}, tuned to play the line's notes"
                               : $"Added {s.Name}: its pitch wasn't clear, so it plays as if it were a C";
@@ -1974,6 +1975,9 @@ public sealed partial class MainForm : Form
                 case "themes": if (view == View.Themes) view = View.Main; else { view = View.Themes; themeFamily = 0; themePage = themeIndex / 24; } Invalidate(); return;
                 case "generate": Generate(); return;
                 case "deckrandom": RandomDeck(); return;
+            case "deckundo": DeckUndo(); return;
+            case "deckredo": DeckRedo(); return;
+            case "deckreset": DeckReset(); return;
                 case "decklock": deckLock = !deckLock; status = deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; Invalidate(); return;
                 case "dgenre": case "fgenre": OpenGenres(); return;
                 case "rndgenre": RandomGenre(); return;

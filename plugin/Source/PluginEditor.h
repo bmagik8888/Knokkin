@@ -6,7 +6,7 @@
 #include <set>
 
 /// One note of the piano roll. The 808 plays one note at a time, so the roll keeps the line monophonic.
-struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; int swoop = 0, pan = 0; };   // pan -64..63   // swoop: the slide note, semitones from the note (FL Studio slide notes)
+struct PNote { int start = 0, len = 6, pitch = 29, vel = 100; bool slide = false, mute = false; int swoop = 0, pan = 0, swAt = 0, swLen = 2; };   // swAt / swLen: where the slide note starts after the note and how long it glides (round 63)   // pan -64..63   // swoop: the slide note, semitones from the note (FL Studio slide notes)
 
 /// EDIT ROLL: the FL Studio piano roll's way of working, on the 808 line. Tools: draw, paint, select, slice, erase,
 /// mute; snap from none to a bar; a velocity lane; zoom and scroll both ways; copy, cut, paste, duplicate, delete,
@@ -30,6 +30,7 @@ struct LineView : juce::Component
     juce::String nameOf (int n) const;
     bool showKeys = false;                  // the shortcut sheet over the roll (F1 or KEYS)
     int laneMode = 0;                       // the control lane under the notes: 0 VELOCITY, 1 PAN (FL's control target)
+    bool slideDraw = false;                 // FL's slide toggle: new notes drawn over a note become its slide note
 
     // the model: the processor's line as notes, and back
     std::vector<PNote> notes() const;
@@ -60,7 +61,7 @@ struct LineView : juce::Component
     std::function<void()> onHover;          // the editor repaints the info line under the roll
 
 private:
-    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand, DrawLen, ResizeL, ZoomBox, Scrub, RulerSel, KeyZoom, LaneGroup };
+    enum Drag { None, Move, Resize, PaintD, Rubber, SliceD, EraseD, MuteD, Lane, Scroll, LaneRubber, LaneLine, Hand, DrawLen, ResizeL, ZoomBox, Scrub, RulerSel, KeyZoom, LaneGroup, SlideMove, SlideLen, PendingDraw, RulerPick };
     // FL's note properties box (double-click a note): velocity, pan, slide note, porta, mute, start, length
     int propsAt = -1; std::vector<PNote> propsBefore;
     juce::Rectangle<float> propsBox() const;
@@ -85,6 +86,8 @@ private:
     int fitPitch (int p) const;
     bool inKey (int p) const;
     int noteAt (const std::vector<PNote>& ns, juce::Point<float> p, bool& edge) const;
+    int slideAt (const std::vector<PNote>& ns, juce::Point<float> p, bool& edge) const;   // a slide note under the mouse (by its note)
+    juce::Rectangle<float> slideRect (const PNote& n) const;
     void audition (int pitch) { proc.audition (pitch); }
     juce::Point<float> pos (const juce::MouseEvent& e) const { return e.position / k; }
     void clamp();

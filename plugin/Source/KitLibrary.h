@@ -9,31 +9,76 @@
 #include <thread>
 #include <mutex>
 #include "Writer.h"
+#include "Background.h"
+#include "BinaryData.h"
 
 namespace knokk
 {
 struct KitNote { int t = 0, len = 6, iv = 0; bool slide = false; int swoop = 0; };
 struct KitPattern { juce::String name, genre, type; double bpm = 140; int bars = 1, tonic = 0; bool minor = true; std::vector<KitNote> notes; };
 
-class KitLibrary
-{
+/// Words that name each genre in a MIDI's folders or file name (round 63), in the order they're tried: a folder
+/// named "UK Drill & UK Grime" is drill, "Trap vs West Coast" is west coast, "new jazz" is plugg, "trapsoul" R&B.
+struct GenreWords { const char* genre; const char* words[7]; };
+static const GenreWords kGenreWords[] = {
+    { "Drill", { "drill", "cactus", "uk", "ukdrill", "nydrill", "pop smoke", "popsmoke" } },
+    { "Baton Rouge", { "baton rouge", "batonrouge", "louisiana" } },
+    { "Plugg", { "plugg", "pluggnb", "new jazz", "newjazz" } },
+    { "Memphis", { "memphis" } },
+    { "Phonk", { "phonk", "drift" } },
+    { "Rage", { "rage", "whole lotta red", "opium" } },
+    { "Detroit", { "detroit", "flint", "michigan" } },
+    { "West Coast", { "west coast", "westcoast", "bay area", "g funk", "gfunk" } },
+    { "Jersey Club", { "jersey", "jersey club" } },
+    { "Reggaeton", { "reggaeton", "dembow", "perreo" } },
+    { "Latin", { "midilatino", "latin", "urbano" } },
+    { "Afrobeats", { "afro", "afrobeat", "afrobeats", "amapiano", "afroswing" } },
+    { "Dancehall", { "dancehall" } },
+    { "Grime", { "grime" } },
+    { "Garage", { "garage", "ukg", "2step", "2 step" } },
+    { "Tech House", { "tech house", "techhouse" } },
+    { "House", { "house" } },
+    { "Techno", { "techno" } },
+    { "Trance", { "trance" } },
+    { "Drum & Bass", { "dnb", "drum and bass", "drum n bass", "drumnbass", "jungle" } },
+    { "Dubstep", { "dubstep", "riddim" } },
+    { "Future Bass", { "future bass", "futurebass" } },
+    { "R&B", { "rnb", "r and b", "trapsoul" } },
+    { "Lo-Fi", { "lofi", "lo fi" } },
+    { "Boom Bap", { "boom bap", "boombap" } },
+    { "Funk", { "funk" } },
+    { "Disco", { "disco" } },
+    { "Soul", { "soul" } },
+    { "Gospel", { "gospel" } },
+    { "Jazz", { "jazz" } },
+    { "Ambient", { "ambient" } },
+    { "Rock & Metal", { "rock", "metal" } },
+    { "Country", { "country" } },
+    { "Synthwave", { "synthwave", "retrowave" } },
+    { "??? Fusion", { "fusion" } },
+    { "Pop", { "pop" } },
+    { "Hip Hop", { "hip hop", "hiphop" } },
+    { "Trap", { "trap", "hoodtrap", "atlanta", "dark and aggressive", "sad and emo", "new wave" } },
+};
+static constexpr int kNumGenreWords = (int) (sizeof (kGenreWords) / sizeof (kGenreWords[0]));
+
+class KitLibrary{
 public:
     // never destroyed while the DLL unloads (a reading thread can't be waited for there); shutdown() stops it when
     // the last KNOKKIN closes
     static KitLibrary& get() { static KitLibrary* k = new KitLibrary(); return *k; }
     void shutdown()
     {
+        // asked to stop and waited for a moment only: a folder read that is still finishing ends by itself (round 63)
         stop.store (true);
-        if (worker && worker->joinable()) worker->join();
-        worker.reset();
-        stop.store (false);
+        if (waitIdle (busy, 1500)) stop.store (false);
         std::lock_guard<std::mutex> g (m);
         if (! loaded) started = false;   // read again next time
     }
 
     static juce::File settingsDir() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("EightFoldAudio"); }
     static juce::File foldersFile() { return settingsDir().getChildFile ("knokkin-midi-folders.txt"); }
-    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits-v3.txt"); }   // v3: slide notes both ways, kick rhythms
+    static juce::File cacheFile() { return settingsDir().getChildFile ("knokkin-kits-v4.txt"); }   // v3: slide notes both ways, kick rhythms; v4: genres by the deepest folder, KNOKKIN originals (round 63)
 
     juce::StringArray folders() const
     {
@@ -51,6 +96,25 @@ public:
         rescan();
     }
 
+    /// KNOKKIN ORIGINALS (round 63): KNOKKIN's own bass and 808 MIDI patterns for every genre, 12 each, unpacked into
+    /// Documents/KNOKKIN/MIDI Kits/KNOKKIN Originals/<genre> the first time (or when a newer set ships) and added to
+    /// the MIDI folders, so they're read with the person's own kits and can be dragged into the DAW.
+    static juce::File originalsDir() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("KNOKKIN").getChildFile ("MIDI Kits").getChildFile ("KNOKKIN Originals"); }
+    static constexpr const char* kOriginalsVersion = "r63-456";
+    static bool originalsInstalled() { return originalsDir().getChildFile ("version.txt").loadFileAsString().trim() == kOriginalsVersion; }
+    void installOriginals()
+    {
+        if (originalsInstalled()) return;
+        auto dir = originalsDir();
+        if (! dir.createDirectory()) return;
+        juce::MemoryInputStream mi (BinaryData::originals_zip, (size_t) BinaryData::originals_zipSize, false);
+        juce::ZipFile z (mi);
+        if (z.getNumEntries() == 0 || ! z.uncompressTo (dir, true).wasOk()) return;
+        dir.getChildFile ("version.txt").replaceWithText (kOriginalsVersion);
+        auto a = folders();
+        if (! a.contains (dir.getFullPathName())) { a.add (dir.getFullPathName()); settingsDir().createDirectory(); foldersFile().replaceWithText (a.joinIntoString ("\n")); }
+    }
+
     /// Load the summary (or read the folders the first time) without blocking the caller.
     void ensureLoaded()
     {
@@ -58,12 +122,13 @@ public:
         if (started) return;
         started = true;
         auto cache = cacheFile();
-        if (cache.existsAsFile() && cache.getLastModificationTime() >= foldersFile().getLastModificationTime()) { loadCache (cache); loaded = true; return; }
+        if (originalsInstalled() && cache.existsAsFile() && cache.getLastModificationTime() >= foldersFile().getLastModificationTime()) { loadCache (cache); loaded = true; return; }
+        if (cache.existsAsFile()) { loadCache (cache); loaded = true; }   // what was read before, while the folders are read again
         startScan();
     }
 
     void rescan() { std::lock_guard<std::mutex> g (m); started = true; loaded = false; startScan(); }
-    void scanNow() { auto p = scan (folders()); std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; started = true; saveCache(); }
+    void scanNow() { installOriginals(); auto p = scan (folders()); std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; started = true; saveCache(); }
 
     bool ready() const { std::lock_guard<std::mutex> g (m); return loaded; }
     bool scanning() const { return busy.load(); }
@@ -75,7 +140,7 @@ public:
     {
         if (g == "Baton Rouge") return "Baton Rouge";   // its own sound (round 53): trap kits would not be it
         if (g == "Detroit") return "Detroit";           // its own bounce (round 54)
-        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Phonk" || g == "Jersey Club") return "Trap";
+        if (g == "Trap" || g == "Rage" || g == "Plugg" || g == "Phonk" || g == "Memphis" || g == "Jersey Club") return "Trap";
         if (g == "Drill" || g == "Grime") return "Drill";
         if (g == "Hip Hop" || g == "Boom Bap" || g == "Lo-Fi" || g == "West Coast") return "Hip Hop";
         if (g == "R&B" || g == "Soul" || g == "Gospel" || g == "Pop" || g == "Afrobeats") return "R&B";
@@ -184,34 +249,43 @@ public:
 
     static juce::String guessGenre (const juce::String& path, double bpm, const juce::String& type)
     {
+        auto named = namedGenre (path);
+        if (named.isNotEmpty()) return named;
+        if (bpm < 100 && bpm >= 70) return type == "BASS" ? "R&B" : "Hip Hop";
+        if (bpm < 70) return "R&B";
+        return "Trap";
+    }
+
+    /// The genre a MIDI's labels, folders or file name give it, or nothing.
+    static juce::String namedGenre (const juce::String& path)
+    {
         {
             auto file = juce::File (path).getFileNameWithoutExtension().toLowerCase();
             auto& l = labels();
             for (int i = 0; i < l.size(); ++i) if (file.contains (l.getAllKeys()[i])) return l.getAllValues()[i];
         }
         auto p = path.toLowerCase().replace ("/", "\\");
-        auto has = [&] (const char* w) { return p.contains (w); };
-        if (has ("drill") || has ("cactus") || has ("\\uk") || (has ("jaystacksbeats") && has ("bonus"))) return "Drill";   // the vault's bonus: UK and NY drill songs
-        if (has ("baton rouge")) return "Baton Rouge";
-        if (has ("new jazz")) return "Plugg";
-        if (has ("midilatino")) return "Latin";
-        if (has ("memphis")) return "Phonk";
-        if (has ("rage") || has ("whole lotta red")) return "Rage";
-        if (has ("west coast")) return "West Coast";
-        if (has ("r&b") || has ("rnb")) return "R&B";
-        if (has ("lo-fi") || has ("lofi")) return "Lo-Fi";
-        if (has ("\\latin") || has ("reggaeton")) return "Latin";
-        if (has ("\\pop\\")) return "Pop";
-        if (has ("jersey")) return "Jersey Club";
-        if (has ("phonk")) return "Phonk";
-        if (has ("plugg")) return "Plugg";
-        if (has ("detroit")) return "Detroit";
-        if (has ("boom bap")) return "Boom Bap";
-        if (has ("hip hop") || has ("hiphop")) return "Hip Hop";
-        if (has ("trap") || has ("atlanta") || has ("dark & aggressive") || has ("sad & emo") || has ("new wave")) return "Trap";
-        if (bpm < 100 && bpm >= 70) return type == "BASS" ? "R&B" : "Hip Hop";
-        if (bpm < 70) return "R&B";
-        return "Trap";
+        if (p.contains ("jaystacksbeats") && p.contains ("bonus")) return "Drill";   // the vault's bonus: UK and NY drill songs
+        // round 63: the genre a MIDI's own folders name, the deepest first (a Trap folder inside a "Trap vs West Coast"
+        // kit is trap), then its file name; whole words only, so "garage" is never rage. KNOKKIN's own originals sit
+        // in a folder named after their genre.
+        auto parts = juce::StringArray::fromTokens (p, "\\", "");
+        juce::StringArray order;
+        for (int i = parts.size() - 2; i >= 0; --i) order.add (parts[i]);
+        order.add (juce::File (path).getFileNameWithoutExtension().toLowerCase());
+        for (auto& c : order)
+        {
+            for (int g = 0; g < kNumGenreWords; ++g) if (c.trim() == juce::String (kGenreWords[g].genre).toLowerCase()) return kGenreWords[g].genre;
+            juce::String norm = " ";
+            for (auto ch : c.replace ("r&b", "rnb").replace ("&", " and ").replace ("lo-fi", "lofi").replace ("hip-hop", "hiphop"))
+                norm << (juce::CharacterFunctions::isLetterOrDigit (ch) ? juce::String::charToString (ch) : juce::String (" "));
+            norm << " ";
+            while (norm.contains ("  ")) norm = norm.replace ("  ", " ");
+            for (int g = 0; g < kNumGenreWords; ++g)
+                for (auto* w : kGenreWords[g].words)
+                    if (w != nullptr && norm.contains (" " + juce::String (w) + " ")) return kGenreWords[g].genre;
+        }
+        return {};
     }
 
     /// Windows refuses paths over 260 characters unless they're written in its long form (\?\D:\...): deep
@@ -326,6 +400,15 @@ public:
             if (! out.notes.empty() && out.notes.back().t == t) continue;
             out.notes.push_back ({ t, len, mono[i].p - base, slide, std::clamp (monoSwoop[i], -24, 36) });
         }
+        // round 63: a pack that names no genre goes by how it plays: on the 1/3 beat with slides at drill tempo is
+        // drill; fast (168 BPM and up) with no slide or slide note at all is the Detroit bounce
+        if (namedGenre (f.getFullPathName()).isEmpty() && out.notes.size() >= 4)
+        {
+            int third = 0, slides = 0;
+            for (auto& n : out.notes) { if (n.t % 8 == 0 && n.t % 12 != 0) ++third; if (n.slide || n.swoop != 0) ++slides; }
+            if (out.bpm >= 135 && out.bpm <= 150 && third * 10 >= (int) out.notes.size() * 3 && slides > 0) out.genre = "Drill";
+            else if (out.bpm >= 168 && out.bpm <= 195 && slides == 0) out.genre = "Detroit";
+        }
         return out.notes.size() >= 2;
     }
 
@@ -334,9 +417,7 @@ private:
     std::vector<KitPattern> pats;
     bool started = false, loaded = false;
     std::atomic<bool> busy { false }, stop { false };
-    std::unique_ptr<std::thread> worker;
-
-    ~KitLibrary() { if (worker && worker->joinable()) worker->join(); }
+    std::atomic<bool> again { false };
 
     std::vector<KitPattern> scan (const juce::StringArray& dirs)
     {
@@ -360,16 +441,23 @@ private:
         return v;
     }
 
-    void startScan()   // called with the lock held
+    /// Called with the lock held; never waits. A scan asked for while one runs makes that one read the folders again.
+    void startScan()
     {
-        if (busy.load()) return;
-        if (worker && worker->joinable()) worker->join();
+        stop.store (false);
+        if (busy.load()) { again.store (true); return; }
         busy.store (true);
-        auto dirs = folders();
-        worker = std::make_unique<std::thread> ([this, dirs]
+        startDetached ([this]
         {
-            auto p = scan (dirs);
-            if (! stop.load()) { std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; saveCache(); }
+            do
+            {
+                again.store (false);
+                installOriginals();
+                auto p = scan (folders());
+                if (stop.load()) break;
+                std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; saveCache();
+            }
+            while (again.load() && ! stop.load());
             busy.store (false);
         });
     }

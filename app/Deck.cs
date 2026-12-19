@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 
 namespace Subline;
 
@@ -53,13 +53,17 @@ public sealed partial class MainForm
         // top row: the name, the disc slot, the release button
         using (var f = F(12, true)) Spaced(g, Logo.Brand, f, Hex("#e9ebee"), 54, 77, .22f, 1);
         using (var f = F(6, true)) Spaced(g, "STEREO DECK · 8FA · 808 DSP", f, A(Accent, .9), 55, 93, .18f, 1);
-        var slot = new RectangleF(304, 84, 236, 5);
+        var slot = new RectangleF(304, 84, 88, 5);
         using (var p = Round(slot, 2.5f))
         {
             using var br = new SolidBrush(Color.Black); g.FillPath(br, p);
             using var pen = new Pen(Color.FromArgb(70, 255, 255, 255), .7f); g.DrawLine(pen, slot.X + 3, slot.Bottom + .8f, slot.Right - 3, slot.Bottom + .8f);
         }
-        using (var f = F(5.5f, true)) Spaced(g, "BASS BOOST · LOUDNESS · SUB OUT", f, A(Color.White, .35), slot.X + slot.Width / 2, 93, .2f);
+        using (var f = F(5.5f, true)) Spaced(g, "SUB OUT", f, A(Color.White, .35), slot.X + slot.Width / 2, 93, .2f);
+        // the deck's own UNDO / REDO / RESET (round 63, as the plug-in): every knob, button and effect on this page
+        DeckButton(g, "deckundo", new RectangleF(400, 76, 46, 20), "UNDO", false, 6.4f);
+        DeckButton(g, "deckredo", new RectangleF(450, 76, 46, 20), "REDO", false, 6.4f);
+        DeckButton(g, "deckreset", new RectangleF(500, 76, 48, 20), "RESET", false, 6.4f);
         var rel = new RectangleF(684, 78, 30, 16);
         DeckButton(g, null, rel, "REL", false, 5.5f);
         // RANDOM rolls the whole deck (tone, filter, legato, the nine effects); LOCK keeps it as it is (round 37)
@@ -226,6 +230,73 @@ public sealed partial class MainForm
     }
 
     bool deckLock;
+
+    // ------------------------------------------------------------------ the deck's undo (round 63, as the plug-in)
+    readonly List<double[]> deckUndo = new(), deckRedo = new();
+    double[] deckSeen, deckFrom, deckDefault; bool deckMoving; int deckSettle;
+
+    double[] DeckNow()
+    {
+        var v = new List<double>(minis.Select(m => m.Val)) { engine.FilterType, engine.Legato };
+        foreach (var sl in engine.Fx.Slots) { v.Add(sl.On ? 1 : 0); v.Add(sl.Level); v.AddRange(sl.P); }
+        return v.ToArray();
+    }
+
+    void DeckApply(double[] v)
+    {
+        int k = 0;
+        foreach (var m in minis) if (k < v.Length) m.Val = v[k++];
+        if (k < v.Length) engine.FilterType = (int)v[k++];
+        if (k < v.Length) engine.Legato = (int)v[k++];
+        foreach (var sl in engine.Fx.Slots)
+        {
+            if (k < v.Length) sl.On = v[k++] > .5;
+            if (k < v.Length) sl.Level = v[k++];
+            for (int j = 0; j < sl.P.Length && k < v.Length; ++j) sl.P[j] = v[k++];
+        }
+        SyncMinis(); deckSeen = DeckNow(); deckMoving = false; Invalidate();
+    }
+
+    /// <summary>A few times a second: a deck change that has stopped moving becomes one undo step.</summary>
+    void DeckWatch()
+    {
+        if (minis.Count == 0) return;
+        var now = DeckNow();
+        deckDefault ??= now;
+        if (deckSeen == null) { deckSeen = now; return; }
+        if (!now.SequenceEqual(deckSeen)) { if (!deckMoving) { deckFrom = deckSeen; deckMoving = true; } deckSeen = now; deckSettle = 0; return; }
+        if (deckMoving && ++deckSettle >= 2)
+        {
+            deckMoving = false;
+            if (!deckFrom.SequenceEqual(now)) { deckUndo.Add(deckFrom); if (deckUndo.Count > 100) deckUndo.RemoveAt(0); deckRedo.Clear(); }
+        }
+    }
+
+    void DeckUndo()
+    {
+        DeckWatch();
+        if (deckMoving) { deckMoving = false; if (!deckFrom.SequenceEqual(DeckNow())) { deckUndo.Add(deckFrom); deckRedo.Clear(); } }
+        if (deckUndo.Count == 0) { status = "Nothing on the deck to undo"; Invalidate(); return; }
+        deckRedo.Add(DeckNow()); var v = deckUndo[^1]; deckUndo.RemoveAt(deckUndo.Count - 1); DeckApply(v);
+        status = $"Deck: undone ({deckUndo.Count} more)";
+    }
+
+    void DeckRedo()
+    {
+        if (deckRedo.Count == 0) { status = "Nothing on the deck to redo"; Invalidate(); return; }
+        deckUndo.Add(DeckNow()); var v = deckRedo[^1]; deckRedo.RemoveAt(deckRedo.Count - 1); DeckApply(v);
+        status = "Deck: redone";
+    }
+
+    /// <summary>Every deck knob, button and effect back to how KNOKKIN starts (UNDO brings yours back).</summary>
+    void DeckReset()
+    {
+        DeckWatch();
+        var before = DeckNow();
+        if (deckDefault != null && !before.SequenceEqual(deckDefault)) { deckUndo.Add(before); deckRedo.Clear(); DeckApply(deckDefault); }
+        status = "Deck reset: tone, filter, ADSR and every effect as KNOKKIN starts (UNDO brings yours back)";
+        Invalidate();
+    }
 
     /// <summary>The stereo deck's RANDOM: every tone knob, the filter, legato and the nine effects rolled within musical
     /// ranges (the same rule as the plug-in). LOCK keeps the deck as it is.</summary>

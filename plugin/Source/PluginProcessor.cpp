@@ -240,20 +240,26 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             bool sl = (ln->flags[(size_t) h.idx] & 1) != 0 && patNote >= 0;
             const int M = knokk::kMidiShift;   // MIDI out sits in the exported octave (on key in FL Studio)
             if (patNote >= 0 && ! sl) { evs.push_back ({ at, 0, patNote, false, 0 }); out.addEvent (juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, patNote + M)), at); }
-            int vel = ln->vel (h.idx), sw = ln->swoop (h.idx);
+            int vel = ln->vel (h.idx);
             evs.push_back ({ at, 1, note, sl, vel, ln->pan (h.idx) });
             out.addEvent (juce::MidiMessage::noteOn (1, juce::jlimit (0, 127, note + M), (juce::uint8) juce::jlimit (1, 127, vel)), at);
-            if (sw != 0 && note + sw >= 0 && note + sw <= 127)
-            {
-                // the slide note (FL Studio's): the 808 starts on its note and glides to the slide note's pitch over
-                // 1/12 of a beat, then stays there; out as MIDI the way FL writes slide notes
-                double glide = knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm);
-                evs.push_back ({ at, 4, note + sw, false, vel });
-                out.addEvent (juce::MidiMessage::noteOn (1, juce::jlimit (0, 127, note + sw + M), (juce::uint8) juce::jlimit (1, 127, vel)), at);
-                out.addEvent (juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, note + sw + M)), std::min (n - 1, at + std::max (1, (int) (glide * sr))));
-            }
             if (sl && patNote >= 0 && patNote != note) out.addEvent (juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, patNote + M)), at);
             patNote = note; releaseAt = h.k + std::max<int> (1, ln->holds[(size_t) h.idx]);
+        }
+        // slide notes, FL Studio's way (round 63): where one starts, the 808 that's sounding glides to its pitch over
+        // the slide note's length and stays there until the note ends; out as MIDI as FL writes slide notes
+        for (long long k = (long long) std::ceil (t0 - 1e-9); k < t1; ++k)
+        {
+            int idx = (int) (((k % ln->ticks) + ln->ticks) % ln->ticks);
+            int s = ln->slideNoteAt (idx);
+            if (s < 0 || ln->muted (s) || patNote != ln->notes[(size_t) s]) continue;
+            int target = ln->notes[(size_t) s] + ln->swoop (s);
+            if (target < 0 || target > 127) continue;
+            int at = std::clamp ((int) ((k - t0) / tps), 0, n - 1), lenT = ln->slideLen (s);
+            double glide = lenT * 60.0 / std::max (40.0, bpm) / knokk::BEAT;
+            evs.push_back ({ at, 4, target, false, lenT });
+            out.addEvent (juce::MidiMessage::noteOn (1, juce::jlimit (0, 127, target + knokk::kMidiShift), (juce::uint8) juce::jlimit (1, 127, ln->vel (s))), at);
+            out.addEvent (juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, target + knokk::kMidiShift)), std::min (n - 1, at + std::max (1, (int) (glide * sr))));
         }
         lastTickEnd = t1;
         playTickNow.store (std::fmod (t1, (double) ln->ticks));
@@ -281,7 +287,7 @@ void KnokkinProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             const auto& v = evs[e++];
             if (v.kind == 1) engine.noteOn (v.note, v.slide, v.vel / 100.0, -1, v.pan / 64.0);
-            else if (v.kind == 4) engine.slideTo (v.note, knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm));
+            else if (v.kind == 4) engine.slideTo (v.note, std::max (1, v.vel) * 60.0 / std::max (40.0, bpm) / knokk::BEAT);
             else if (v.kind == 2) { bool legatoIn = engine.playingNote() >= 0 && engine.slide > 0; engine.noteOn (v.note, legatoIn, juce::jlimit (0.2, 1.27, v.vel / 100.0)); }
             else if (v.kind == 3 && v.note < 0) engine.allOff();
             else engine.noteOff (v.note);
@@ -536,7 +542,7 @@ void KnokkinProcessor::finishLine (knokk::Line& l) const
         int len = std::min (std::max (q / 2, (int) std::round (hold / (double) q) * q), l.ticks - s2);
         if (o.notes[(size_t) s2] && o.holds[(size_t) s2] >= len) continue;
         o.notes[(size_t) s2] = l.notes[(size_t) t]; o.flags[(size_t) s2] = (uint8_t) ((l.flags[(size_t) t] & 1) | 2); o.holds[(size_t) s2] = (uint8_t) std::clamp (len, 1, 255);
-        o.swoops[(size_t) s2] = l.swoops[(size_t) t]; o.vels[(size_t) s2] = l.vels[(size_t) t]; o.pans[(size_t) s2] = l.pans[(size_t) t];
+        o.swoops[(size_t) s2] = l.swoops[(size_t) t]; o.vels[(size_t) s2] = l.vels[(size_t) t]; o.pans[(size_t) s2] = l.pans[(size_t) t]; o.swoopAt[(size_t) s2] = l.swoopAt[(size_t) t]; o.swoopLen[(size_t) s2] = l.swoopLen[(size_t) t];
     }
     l = o;
 }
@@ -700,7 +706,12 @@ void KnokkinProcessor::refreshUserSounds()
     juce::String keep; int us = userSound.load();
     { auto old = userList(); if (old && us >= 0 && us < (int) old->size()) keep = juce::String ((*old)[(size_t) us].category) + "|" + juce::String ((*old)[(size_t) us].name); }
     auto now = lib.sounds();
-    { const juce::SpinLock::ScopedLockType l (userLock); userShared = now; }
+    {
+        // the list the audio thread may still hold is let go here, on the screen's thread, never there (round 63)
+        const juce::SpinLock::ScopedLockType l (userLock);
+        if (userShared && userShared != now) userRetired.push_back (userShared);
+        userShared = now;
+    }
     userSeen = lib.version.load();
     if (userPending.isNotEmpty()) { keep = userPending; }
     if (keep.isEmpty()) { if (us >= 0 && (! now || us >= (int) now->size())) userSound.store (-1); return; }
@@ -714,6 +725,12 @@ void KnokkinProcessor::timerCallback()
 {
     if (capturing.load()) liveListen();
     if (knokk::UserSounds::get().version.load() != userSeen) refreshUserSounds();
+    deckWatch();
+    {
+        const juce::SpinLock::ScopedLockType l (userLock);
+        if (userShared != userAudio) return;   // the audio thread hasn't taken the new list yet
+    }
+    for (auto it = userRetired.begin(); it != userRetired.end();) it = it->use_count() == 1 ? userRetired.erase (it) : it + 1;
 }
 
 static bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b, double rate)
@@ -746,7 +763,8 @@ juce::File KnokkinProcessor::writeWavFile()
         int at = (int) ((t + (t % 12 == 6 ? swing : 0)) * spt);
         bool sl = (ln->flags[(size_t) t] & 1) && cur >= 0;
         evs.push_back ({ at, 1, nn, sl, ln->vel (t) });
-        if (int sw = ln->swoop (t); sw != 0 && nn + sw >= 0 && nn + sw <= 127) evs.push_back ({ at, 4, nn + sw, false, ln->vel (t) });
+        if (int sw = ln->swoop (t); sw != 0 && nn + sw >= 0 && nn + sw <= 127 && ln->slideNoteAt (t + ln->slideStart (t)) == t)
+            evs.push_back ({ (int) ((t + ln->slideStart (t)) * spt), 4, nn + sw, false, ln->slideLen (t) });
         evs.push_back ({ (int) ((t + std::max<int> (1, ln->holds[(size_t) t])) * spt), 0, nn, false, 0 });
         cur = nn;
     }
@@ -757,7 +775,7 @@ juce::File KnokkinProcessor::writeWavFile()
         int at = std::clamp (v.at, 0, total);
         if (at > pos) { e.render (b.getWritePointer (0) + pos, b.getWritePointer (1) + pos, at - pos); pos = at; }
         if (v.kind == 1) e.noteOn (v.note, v.slide, v.vel / 100.0);
-        else if (v.kind == 4) e.slideTo (v.note, knokk::kSwoopBeats * 60.0 / std::max (40.0, bpm));
+        else if (v.kind == 4) e.slideTo (v.note, std::max (1, v.vel) * 60.0 / std::max (40.0, bpm) / knokk::BEAT);
         else e.noteOff (v.note);
     }
     if (pos < total) e.render (b.getWritePointer (0) + pos, b.getWritePointer (1) + pos, total - pos);
@@ -1019,9 +1037,11 @@ void KnokkinProcessor::notesToLine (const std::vector<knokk::NeuralNote>& notesI
     int bars = barChoices[choice], ticks = bars * knokk::TPB;
     if (auto* prm = params.getParameter ("bars")) prm->setValueNotifyingHost (prm->convertTo0to1 ((float) choice));
     auto l = std::make_shared<knokk::Line> (ticks);
+    const bool trip = knokk::tripletGenre (kGenres[std::clamp (genre(), 0, kNumGenres - 1)].name);
     for (auto& n : notes)
     {
-        int t = (int) std::round (n.start * tps / 3) * 3, len = std::max (3, (int) std::round ((n.end - n.start) * tps / 3) * 3);
+        // on the grid, as Bayse puts what it hears (round 63): the 16ths, and the 1/3 beat in drill and Jersey club
+        int t = knokk::gridTick (n.start * tps, trip), len = std::max (trip ? 4 : 6, knokk::gridTick (n.end * tps, trip) - t);
         if (t < 0 || t >= ticks) continue;
         int p = n.pitch; while (p > knokk::HIGH + 12) p -= 12; while (p < knokk::LOW) p += 12;   // into the 808's register
         l->notes[(size_t) t] = (uint8_t) p; l->flags[(size_t) t] = 2; l->holds[(size_t) t] = (uint8_t) std::min (255, len);
@@ -1276,6 +1296,7 @@ int KnokkinProcessor::soundForGenre (int g) const
         { "Synthwave", "BASS", { "Analog Saw", "Fat Pulse", "Ladder Saw" } }, { "Rage", "808", { "Magma Core", "Furnace", "Avalanche", "Sinkhole" } },
         { "Plugg", "808", { "Long Haul", "Marble", "Onyx", "Quartz" } }, { "Detroit", "808", { "Flint", "Gravel", "Concrete", "Iron Horn" } },
         { "Boom Bap", "BASS", { "Round Body", "Deep Sine", "Dub Sub" } }, { "Baton Rouge", "808", { "Avalanche", "Fault Line", "Magma Core", "Iron Horn", "Furnace" } },   // long, distorted 808s that glide (round 53)
+        { "Memphis", "808", { "Oxblood", "Furnace", "Iron Horn", "Gravel" } },   // dark, heavy Memphis 808s (round 63)
     };
     const auto& b = bank();
     std::string name = kGenres[std::clamp (g, 0, kNumGenres - 1)].name;
@@ -1304,6 +1325,7 @@ void KnokkinProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::MemoryBlock mb;
     mb.append (l->notes.data(), l->notes.size()); mb.append (l->flags.data(), l->flags.size()); mb.append (l->holds.data(), l->holds.size()); mb.append (l->vels.data(), l->vels.size()); mb.append (l->swoops.data(), l->swoops.size()); mb.append (l->pans.data(), l->pans.size());
     state.setProperty ("line", mb.toBase64Encoding(), nullptr);
+    { juce::MemoryBlock sb; sb.append (l->swoopAt.data(), l->swoopAt.size()); sb.append (l->swoopLen.data(), l->swoopLen.size()); state.setProperty ("slides", sb.toBase64Encoding(), nullptr); }   // slide notes' own start and length (round 63)
     state.setProperty ("ticks", l->ticks, nullptr);
     state.setProperty ("seed", (juce::int64) seed, nullptr);
     juce::String kl, bl; for (bool b : knobLock) kl << (b ? "1" : "0"); for (bool b : barLock) bl << (b ? "1" : "0");
@@ -1335,6 +1357,9 @@ void KnokkinProcessor::setStateInformation (const void* data, int sizeInBytes)
         if ((int) mb.getSize() >= ticks * 4) std::copy (p + 3 * ticks, p + 4 * ticks, l->vels.begin());
         if ((int) mb.getSize() >= ticks * 5) for (int i = 0; i < ticks; ++i) l->swoops[(size_t) i] = (int8_t) p[4 * ticks + i];
         if ((int) mb.getSize() == ticks * 6) for (int i = 0; i < ticks; ++i) l->pans[(size_t) i] = (int8_t) p[5 * ticks + i];
+        juce::MemoryBlock sb;
+        if (sb.fromBase64Encoding (state.getProperty ("slides").toString()) && (int) sb.getSize() == ticks * 2)
+        { auto* q = static_cast<const uint8_t*> (sb.getData()); std::copy (q, q + ticks, l->swoopAt.begin()); std::copy (q + ticks, q + 2 * ticks, l->swoopLen.begin()); }
         const juce::SpinLock::ScopedLockType lk (lineLock); line = l;
     }
     seed = (uint32_t) (juce::int64) state.getProperty ("seed", (juce::int64) seed);
@@ -1372,4 +1397,79 @@ int KnokkinProcessor::loadCarPick()
     auto n = carPickFile().loadFileAsString().trim();
     for (int i = 0; i < (int) carBodies().size(); ++i) if (n.isNotEmpty() && carBodies()[(size_t) i].name == n) return i;
     return -1;
+}
+
+// ------------------------------------------------------------------------------------------------ the deck's undo
+
+const juce::StringArray& KnokkinProcessor::deckIds()
+{
+    static const juce::StringArray ids = []
+    {
+        juce::StringArray a { "unison", "detune", "spread", "unilevel", "growl", "sub", "fm", "swing", "filter", "cutoff", "reso", "legato", "attack", "decay", "sustain", "release" };
+        const auto& defs = knokk::FxRack::paramDefs();
+        for (int i = 0; i < knokk::FxRack::kSlots; ++i)
+        {
+            juce::String id = "fx" + juce::String (i);
+            a.add (id); a.add (id + "lvl");
+            for (size_t j = 0; j < defs[(size_t) i].size(); ++j) a.add (id + "p" + juce::String ((int) j));
+        }
+        return a;
+    }();
+    return ids;
+}
+
+std::vector<float> KnokkinProcessor::deckNow() const
+{
+    std::vector<float> v; v.reserve ((size_t) deckIds().size());
+    for (auto& id : deckIds()) if (auto* p = params.getRawParameterValue (id)) v.push_back (p->load()); else v.push_back (0);
+    return v;
+}
+
+void KnokkinProcessor::deckApply (const std::vector<float>& v)
+{
+    for (int i = 0; i < deckIds().size() && i < (int) v.size(); ++i) setParam (deckIds()[i], v[(size_t) i]);
+    deckSeen = deckNow(); deckMoving = false;
+}
+
+/// On the timer: a deck change that has stopped moving becomes one undo step.
+void KnokkinProcessor::deckWatch()
+{
+    auto now = deckNow();
+    if (deckSeen.empty()) { deckSeen = now; return; }
+    if (now != deckSeen) { if (! deckMoving) { deckFrom = deckSeen; deckMoving = true; } deckSeen = now; deckSettle = 0; return; }
+    if (deckMoving && ++deckSettle >= 2)
+    {
+        deckMoving = false;
+        if (deckFrom != now) { deckUndoS.push_back (deckFrom); if (deckUndoS.size() > 100) deckUndoS.erase (deckUndoS.begin()); deckRedoS.clear(); }
+    }
+}
+
+void KnokkinProcessor::deckUndo()
+{
+    deckWatch();
+    if (deckMoving) { deckMoving = false; if (deckFrom != deckNow()) { deckUndoS.push_back (deckFrom); deckRedoS.clear(); } }
+    if (deckUndoS.empty()) { statusText = "Nothing on the deck to undo"; return; }
+    deckRedoS.push_back (deckNow());
+    deckApply (deckUndoS.back()); deckUndoS.pop_back();
+    statusText = "Deck: undone (" + juce::String ((int) deckUndoS.size()) + " more)";
+}
+
+void KnokkinProcessor::deckRedo()
+{
+    if (deckRedoS.empty()) { statusText = "Nothing on the deck to redo"; return; }
+    deckUndoS.push_back (deckNow());
+    deckApply (deckRedoS.back()); deckRedoS.pop_back();
+    statusText = "Deck: redone";
+}
+
+/// Every deck knob, button and effect back to how KNOKKIN starts (one undo step: UNDO brings it back).
+void KnokkinProcessor::deckReset()
+{
+    auto before = deckNow();
+    for (auto& id : deckIds())
+        if (auto* p = params.getParameter (id)) p->setValueNotifyingHost (p->getDefaultValue());
+    auto after = deckNow();
+    if (after != before) { deckUndoS.push_back (before); if (deckUndoS.size() > 100) deckUndoS.erase (deckUndoS.begin()); deckRedoS.clear(); }
+    deckSeen = after; deckMoving = false;
+    statusText = "Deck reset: tone, filter, ADSR and every effect as KNOKKIN starts (UNDO brings yours back)";
 }

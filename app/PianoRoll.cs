@@ -12,7 +12,9 @@ namespace Subline;
 public sealed partial class MainForm
 {
     enum RollTool { Draw, Paint, Select, Slice, Erase, Mute, Zoom, Play }   // FL: P B E C D T Z Y
-    enum RDrag { None, Move, Resize, Paint, Rubber, Slice, Erase, Mute, Lane, Scroll, ZoomBox, Scrub, LaneRubber, LaneGroup }
+    enum RDrag { None, Move, Resize, Paint, Rubber, Slice, Erase, Mute, Lane, Scroll, ZoomBox, Scrub, LaneRubber, LaneGroup, SlideMove, SlideLen, PendingDraw, RulerPick, RulerSel }
+    bool slideDraw;   // FL Studio's slide toggle (round 63): a note drawn over a note becomes its slide note
+    MouseButtons pendingButton;
     List<(PNote n, double v)> laneOrig = new();   // round 58: the highlighted bars' values when a group drag starts
     // FL's note properties box (double-click a note), as the plug-in: velocity, pan, fine, slide note, porta, mute, start, length
     PNote propsNote; List<PNote> propsBefore;
@@ -20,7 +22,7 @@ public sealed partial class MainForm
     static readonly string[] PropRows = { "VELOCITY", "PAN", "FINE", "SLIDE NOTE", "PORTA (SLIDE IN)", "MUTE", "START", "LENGTH" };
     int lastScrubStart = -1;
 
-    static readonly (string Name, int Ticks)[] Snaps = { ("NONE", 1), ("1/32", 3), ("1/16 T", 4), ("1/16", 6), ("1/8 T", 8), ("1/8", 12), ("1/4", 24), ("1/2", 48), ("BAR", 96) };
+    static readonly (string Name, int Ticks)[] Snaps = { ("NONE", 1), ("1/32", 3), ("1/6 BEAT", 4), ("1/16", 6), ("1/3 BEAT", 8), ("1/8", 12), ("1/4", 24), ("1/2", 48), ("BAR", 96) };
     static readonly (string Name, int[] Iv)[] Stamps =
     {
         ("OFF", new[] { 0 }), ("OCTAVE", new[] { 0, 12 }), ("POWER", new[] { 0, 7 }), ("MAJOR", new[] { 0, 4, 7 }), ("MINOR", new[] { 0, 3, 7 }),
@@ -87,6 +89,9 @@ public sealed partial class MainForm
     void RollEnter()
     {
         EnsurePoly();
+        // drill and Jersey club open on FL Studio's 1/3 beat (triplet 8ths), the rest on the 16ths (round 63)
+        bool trip = Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)].Name is "Drill" or "Jersey Club";
+        if (trip && snapIndex == 3) snapIndex = 4; else if (!trip && snapIndex == 4) snapIndex = 3;
         viewTicks = line.Ticks > 4 * Gen.TPB ? 4 * Gen.TPB : line.Ticks; scrollT = 0;
         FocusPitches();
     }
@@ -129,6 +134,27 @@ public sealed partial class MainForm
     {
         if (redo.Count == 0) { status = "Nothing to redo"; return; }
         undo.Push(line.Clone()); line = redo.Pop(); if (editing) EnsurePoly(); PushEngine(); status = "Redone";
+    }
+
+    /// <summary>A slide note's own box: where its glide starts, how long it lasts, at the pitch it glides to.</summary>
+    RectangleF SlideRect(PNote n)
+    {
+        float h = rowH - 1.6f, x = Tx(n.Start + n.SwAt);
+        return new RectangleF(x, Py(n.Pitch + n.Swoop) + .6f, Math.Max(Math.Max(h * .9f + 4, 9), Tx(n.Start + n.SwAt + Math.Max(1, n.SwLen)) - x - .8f), h);
+    }
+
+    /// <summary>The note whose slide note is under the mouse (edge: on its right end, its length).</summary>
+    PNote SlideAt(PointF p, out bool edge)
+    {
+        edge = false;
+        if (!Grid.Contains(p)) return null;
+        for (int i = Notes.Count - 1; i >= 0; --i)
+        {
+            var n = Notes[i]; if (n.Swoop == 0 || n.Mute) continue;
+            var r = SlideRect(n); r.Inflate(0, .5f);
+            if (r.Contains(p)) { edge = r.Width > 10 && p.X >= r.Right - 3; return n; }
+        }
+        return null;
     }
 
     PNote NoteAt(PointF p, out bool edge)
@@ -267,11 +293,10 @@ public sealed partial class MainForm
         {
             if (n.Swoop == 0 || n.Mute) continue;
             int sp = n.Pitch + n.Swoop; if (sp < 0 || sp > 127) continue;
-            float x = Tx(n.Start), y = Py(sp) + .6f, h = rowH - 1.6f;
-            float w = Math.Max(Math.Max(h * .9f + 4, 9), Tx(n.Start + 2) - x);
+            var sr = SlideRect(n); float x = sr.X, y = sr.Y, h = sr.Height, w = sr.Width;
             if (x > Grid.Right || x + w < Grid.X || y > Grid.Bottom || y + h < Grid.Y) continue;
             var col = Mix(NoteColor(n), Color.White, .35);
-            using (var lp = new Pen(A(col, .55), 1f) { DashStyle = DashStyle.Dot }) g.DrawLine(lp, x + 1, Py(n.Pitch) + rowH / 2, x + 1, y + h / 2);
+            using (var lp = new Pen(A(col, .65), 1f)) g.DrawBezier(lp, x, Py(n.Pitch) + rowH / 2, x + w * .35f, Py(n.Pitch) + rowH / 2, x + w * .5f, y + h / 2, x + w, y + h / 2);
             using (var p = Round(new RectangleF(x, y, w, h), Math.Min(2f, h / 3)))
             {
                 using var sb = new SolidBrush(A(col, .92)); g.FillPath(sb, p);
@@ -602,7 +627,8 @@ public sealed partial class MainForm
         using (var cb = new SolidBrush(paintColor == 0 ? Accent : NoteColors[(paintColor - 1) % NoteColors.Length])) g.FillEllipse(cb, x + cw - 12, 72.5f, 7, 7);
         x += cw + 3;
         string sc = "SCALE · " + ScaleLabel + " ▾"; float scw = Wd(sc);
-        Chip(g, "pr:scale", new RectangleF(x, 66, scw, 20), sc, scaleOpen || scaleLock, font: 7.2f);
+        Chip(g, "pr:scale", new RectangleF(x, 66, scw, 20), sc, scaleOpen || scaleLock, font: 7.2f); x += scw + 3;
+        { string sl = "SLIDE NOTE ◢"; float slw = Wd(sl); Chip(g, "pr:slidedraw", new RectangleF(x, 66, slw, 20), sl, slideDraw, font: 7.2f); }   // FL's slide toggle
 
         float right = 736;
         foreach (var (id, label) in new[] { ("pr:done", "DONE"), ("pr:redo", "REDO"), ("pr:undo", "UNDO") })
@@ -646,6 +672,7 @@ public sealed partial class MainForm
             case "fit": viewTicks = line.Ticks; scrollT = 0; FocusPitches(); break;
             case "rows": keyRows = !keyRows; break;
             case "ghost": ghostChords = !ghostChords; break;
+            case "slidedraw": slideDraw = !slideDraw; if (slideDraw) tool = RollTool.Draw; status = slideDraw ? "SLIDE NOTE on (FL Studio's slide toggle): draw over a note and the 808 glides to that pitch from there" : "SLIDE NOTE off: new notes are normal notes"; break;
             case "scale": scaleOpen = !scaleOpen; break;
             case "sclose": scaleOpen = false; break;
             case "lock": scaleLock = !scaleLock; status = scaleLock ? $"IN SCALE: new and moved notes stay in {PcName(CurRoot)} {CurScale.Name}" : "IN SCALE off: any note can be drawn"; break;
@@ -826,8 +853,9 @@ public sealed partial class MainForm
         { rdrag = RDrag.Scroll; RollMouseMove(); Capture = true; return; }
         if (Ruler.Contains(m))
         {
-            double t = Math.Clamp(SnapFloor(TickAt(m.X)), 0, line.Ticks - 1);
-            engine.StartAt(t); status = $"Playing from bar {(int)t / Gen.TPB + 1} · SPACE stops"; Invalidate(); return;
+            // round 63: a drag along the ruler highlights every note in that time (Shift adds); a click plays from there
+            rubberBase = shift ? Notes.Where(n => n.Sel).ToHashSet() : new HashSet<PNote>();
+            rdrag = RDrag.RulerPick; Capture = true; return;
         }
         if (Keys88.Contains(m)) { lastAuditioned = -1; Audition(PitchAt(m.Y)); return; }
         if (LaneR.Contains(m))
@@ -870,6 +898,19 @@ public sealed partial class MainForm
             rdrag = RDrag.Rubber; Capture = true; return;
         }
 
+        // a slide note answers first: FL Studio keeps it a note of its own (drag it in time and pitch, drag its end for
+        // the glide length, right-click deletes it)
+        if (tool is RollTool.Draw or RollTool.Paint or RollTool.Select && !ctrl)
+        {
+            var sh = SlideAt(m, out bool sEdge);
+            if (sh != null)
+            {
+                if (e.Button == MouseButtons.Right) { Touch(); sh.Swoop = 0; Commit("Slide note deleted"); return; }
+                foreach (var n in Notes) n.Sel = false; sh.Sel = true;
+                dragNote = sh; dragOrig = new() { (sh, sh.SwAt, sh.Swoop, sh.SwLen) };
+                rdrag = sEdge ? RDrag.SlideLen : RDrag.SlideMove; Capture = true; Audition(sh.Pitch + sh.Swoop); lastAuditioned = sh.Pitch + sh.Swoop; return;
+            }
+        }
         if (e.Button == MouseButtons.Right) { rdrag = RDrag.Erase; Capture = true; RollMouseMove(); return; }
         switch (tool)
         {
@@ -896,7 +937,34 @@ public sealed partial class MainForm
             if (!ctrl) foreach (var n in Notes) n.Sel = false;
             rdrag = RDrag.Rubber; Capture = true; return;
         }
-        // draw / paint on empty space: a new note (or chord) at the snapped spot, then it follows the mouse
+        if (slideDraw && tool == RollTool.Draw && !shift)
+        {
+            // FL Studio's slide toggle: drawn over a note that plays there, it becomes that note's slide note
+            int ts = Math.Clamp(SnapFloor(downTick), 0, line.Ticks - 1), ps = Fit(downPitch);
+            var under = Notes.Where(n => !n.Mute && ts >= n.Start && ts < n.End).OrderBy(n => n.Pitch).FirstOrDefault();
+            if (under == null) { status = "A slide note glides the note playing under it: draw it over a note (SLIDE NOTE is on)"; Invalidate(); return; }
+            if (ps == under.Pitch) { status = "Draw the slide note above or below its note: the 808 glides to that pitch"; Invalidate(); return; }
+            Touch();
+            under.Swoop = Math.Clamp(ps - under.Pitch, -24, 36); under.SwAt = Math.Clamp(ts - under.Start, 0, Math.Max(0, under.Len - 1));
+            under.SwLen = Math.Clamp(Math.Min(Math.Max(2, Snaps[snapIndex].Ticks), under.End - ts), 1, 255);
+            foreach (var n in Notes) n.Sel = false; under.Sel = true;
+            dragNote = under; dragOrig = new() { (under, under.SwAt, under.Swoop, under.SwLen) };
+            rdrag = RDrag.SlideMove; Capture = true; Audition(ps); lastAuditioned = ps;
+            Commit($"Slide note: {Gen.NoteName(under.Pitch, loop.Key)} glides to {Gen.NoteName(ps, loop.Key)} · drag it to move, drag its end for the glide");
+            return;
+        }
+        if (tool == RollTool.Draw && !shift)
+        {
+            // round 63: a click on empty space draws (on release); a drag from empty space highlights, like the lane below
+            rubberBase = new HashSet<PNote>(); pendingButton = e.Button;
+            rdrag = RDrag.PendingDraw; Capture = true; return;
+        }
+        DrawAt();
+    }
+
+    /// <summary>Draw / paint on empty space: a new note (or chord) at the snapped spot, then it follows the mouse.</summary>
+    void DrawAt()
+    {
         foreach (var n in Notes) n.Sel = false;
         int t0 = Math.Clamp(SnapFloor(downTick), 0, line.Ticks - 1);
         Touch();
@@ -948,6 +1016,38 @@ public sealed partial class MainForm
         var m = mouse;
         switch (rdrag)
         {
+            case RDrag.PendingDraw:
+                if (Math.Abs(m.X - rDown.X) > 4 || Math.Abs(m.Y - rDown.Y) > 4) { foreach (var n in Notes) n.Sel = false; rdrag = RDrag.Rubber; goto case RDrag.Rubber; }
+                break;
+            case RDrag.RulerPick:
+                if (Math.Abs(m.X - rDown.X) > 4) { if (rubberBase.Count == 0) foreach (var n in Notes) n.Sel = false; rdrag = RDrag.RulerSel; goto case RDrag.RulerSel; }
+                break;
+            case RDrag.RulerSel:
+            {
+                double ta = TickAt(Math.Min(rDown.X, m.X)), tb = TickAt(Math.Max(rDown.X, m.X));
+                foreach (var n in Notes) n.Sel = rubberBase.Contains(n) || (n.End > ta && n.Start <= tb);
+                status = $"{Notes.Count(n => n.Sel)} notes highlighted in that time";
+                break;
+            }
+            case RDrag.SlideMove:
+            case RDrag.SlideLen:
+            {
+                if (dragNote == null || dragOrig.Count == 0) break;
+                var (sn, at0, sw0, len0) = dragOrig[0];
+                Touch();
+                if (rdrag == RDrag.SlideMove)
+                {
+                    int dt = SnapRound(TickAt(m.X) - TickAt(rDown.X));
+                    sn.SwAt = Math.Clamp(at0 + dt, 0, Math.Max(0, sn.Len - 1));
+                    int p = Fit(Math.Clamp(PitchAt(m.Y), PMin, PMax));
+                    if (p != sn.Pitch) sn.Swoop = Math.Clamp(p - sn.Pitch, -24, 36);
+                    if (sn.Pitch + sn.Swoop != lastAuditioned) { lastAuditioned = sn.Pitch + sn.Swoop; Audition(lastAuditioned); }
+                }
+                else sn.SwLen = Math.Clamp(SnapRound(TickAt(m.X)) - (sn.Start + sn.SwAt), 1, 255);
+                status = $"Slide note: {Gen.NoteName(sn.Pitch, loop.Key)} glides to {Gen.NoteName(sn.Pitch + sn.Swoop, loop.Key)}, {sn.SwAt} ticks in, over {sn.SwLen} ticks";
+                line.SyncFromPoly(); PushEngine();
+                break;
+            }
             case RDrag.Scroll:
             {
                 double frac = (m.X - ScrollR.X) / ScrollR.Width;
@@ -1074,6 +1174,12 @@ public sealed partial class MainForm
         }
         else if (rdrag == RDrag.Rubber && Math.Abs(mouse.X - rDown.X) < 3 && Math.Abs(mouse.Y - rDown.Y) < 3 && (ModifierKeys & Keys.Control) != 0 && rubberBase.Count == 0)
         { foreach (var n in Notes) n.Sel = false; status = "Nothing selected"; }   // FL: Ctrl+click on empty space deselects
+        if (rdrag == RDrag.PendingDraw) { rdrag = RDrag.None; DrawAt(); rdrag = RDrag.None; Capture = false; dragOrig.Clear(); Invalidate(); return; }
+        if (rdrag == RDrag.RulerPick)
+        {
+            double t = Math.Clamp(SnapFloor(TickAt(rDown.X)), 0, line.Ticks - 1);
+            engine.StartAt(t); status = $"Playing from bar {(int)t / Gen.TPB + 1} · SPACE stops · drag along the ruler to highlight a time";
+        }
         var was = rdrag;
         rdrag = RDrag.None; Capture = false; dragOrig.Clear();
         if (dragChanged || was == RDrag.Slice) Commit();

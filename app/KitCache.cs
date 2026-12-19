@@ -2,7 +2,7 @@ namespace Subline;
 
 /// <summary>
 /// The person's own MIDI kits, as the plug-in reads them (KitLibrary.h): the plug-in keeps what it read from the MIDI
-/// folders in %APPDATA%\EightFoldAudio\knokkin-kits-v3.txt, one pattern a line: name|genre|type|bpm|bars|home|minor|
+/// folders in %APPDATA%\EightFoldAudio\knokkin-kits-v4.txt, one pattern a line: name|genre|type|bpm|bars|home|minor|
 /// notes, each note "tick,length,interval from home,slide,slide note" on the 96-ticks-a-bar grid. The desktop app reads
 /// the same list, so KITS, and the rhythms under COMPLEX and CREATIVE, are the same in both.
 /// </summary>
@@ -12,7 +12,7 @@ public static class KitCache
     public sealed class Pattern { public string Name = "", Genre = "", Type = ""; public double Bpm; public int Bars = 1, Tonic; public bool Minor; public List<Note> Notes = new(); }
 
     static List<Pattern> all;
-    public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EightFoldAudio", "knokkin-kits-v3.txt");
+    public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EightFoldAudio", "knokkin-kits-v4.txt");
 
     public static List<Pattern> All
     {
@@ -50,7 +50,7 @@ public static class KitCache
     {
         "Baton Rouge" => "Baton Rouge",   // its own sound (round 53), as the plug-in
         "Detroit" => "Detroit",           // its own bounce (round 54)
-        "Trap" or "Rage" or "Plugg" or "Phonk" or "Jersey Club" => "Trap",
+        "Trap" or "Rage" or "Plugg" or "Phonk" or "Memphis" or "Jersey Club" => "Trap",
         "Drill" or "Grime" => "Drill",
         "Hip Hop" or "Boom Bap" or "Lo-Fi" or "West Coast" => "Hip Hop",
         "R&B" or "Soul" or "Gospel" or "Pop" or "Afrobeats" => "R&B",

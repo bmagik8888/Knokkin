@@ -29,7 +29,17 @@ struct Line
     int ticks = 0;
     std::vector<uint8_t> notes, flags, holds, vels;   // vels 0 = the default 100
     std::vector<int8_t> swoops, pans;
-    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t), swoops ((size_t) t), pans ((size_t) t) {}
+    std::vector<uint8_t> swoopAt, swoopLen;   // round 63, FL Studio's way: where the slide note starts (ticks after the note) and how long it glides (0 = 2 ticks)
+    explicit Line (int t = 0) : ticks (t), notes ((size_t) t), flags ((size_t) t), holds ((size_t) t), vels ((size_t) t), swoops ((size_t) t), pans ((size_t) t), swoopAt ((size_t) t), swoopLen ((size_t) t) {}
+    int slideStart (int t) const { return t >= 0 && t < (int) swoopAt.size() ? swoopAt[(size_t) t] : 0; }
+    int slideLen (int t) const { int v = t >= 0 && t < (int) swoopLen.size() ? swoopLen[(size_t) t] : 0; return v > 0 ? v : 2; }
+    /// The note whose slide note starts at tick t (the 808 glides to the slide note's pitch from there), or -1.
+    int slideNoteAt (int t) const
+    {
+        for (int s = t; s >= 0 && s > t - 256; --s)
+            if (notes[(size_t) s] != 0) return swoops[(size_t) s] != 0 && s + slideStart (s) == t && slideStart (s) < std::max (1, (int) holds[(size_t) s]) ? s : -1;
+        return -1;
+    }
     int pan (int t) const { return t >= 0 && t < (int) pans.size() ? pans[(size_t) t] : 0; }
     bool empty() const { for (auto n : notes) if (n) return false; return true; }
     int vel (int t) const { int v = t >= 0 && t < (int) vels.size() ? vels[(size_t) t] : 0; return v > 0 ? v : 100; }
@@ -41,9 +51,22 @@ struct Line
         vels[(size_t) to] = from < (int) o.vels.size() ? o.vels[(size_t) from] : 0;
         swoops[(size_t) to] = from < (int) o.swoops.size() ? o.swoops[(size_t) from] : 0;
         pans[(size_t) to] = from < (int) o.pans.size() ? o.pans[(size_t) from] : 0;
+        swoopAt[(size_t) to] = from < (int) o.swoopAt.size() ? o.swoopAt[(size_t) from] : 0;
+        swoopLen[(size_t) to] = from < (int) o.swoopLen.size() ? o.swoopLen[(size_t) from] : 0;
     }
 };
 
+/// The genres written on FL Studio's "1/3 beat" grid (triplet 8ths, 8 ticks apart) as well as the 16ths (round 63).
+inline bool tripletGenre (const std::string& name) { return name == "Drill" || name == "Jersey Club"; }
+/// A heard time (in ticks) on the grid: the nearest 16th, or the nearest 1/3 beat when the genre uses it and the time
+/// sits clearly closer to it.
+inline int gridTick (double tk, bool triplet)
+{
+    int s16 = (int) std::lround (tk / 6) * 6;
+    if (! triplet) return std::max (0, s16);
+    int s3 = (int) std::lround (tk / 8) * 8;
+    return std::max (0, std::abs (tk - s3) + .5 < std::abs (tk - s16) ? s3 : s16);
+}
 /// How long a slide note lasts, in beats: FL's "1/3 step" (1/12 of a beat), the length his are drawn with.
 constexpr double kSwoopBeats = 1.0 / 12;
 
@@ -158,7 +181,7 @@ inline const Style* styleFor (int genre)
     const std::string n = kGenres[std::clamp (genre, 0, kNumGenres - 1)].name;
     if (n == "Baton Rouge") return &baton;
     if (n == "Detroit") return &detroit;
-    if (n == "Trap" || n == "Rage" || n == "Plugg" || n == "Phonk") return &trap;
+    if (n == "Trap" || n == "Rage" || n == "Plugg" || n == "Phonk" || n == "Memphis") return &trap;
     if (n == "Drill") return &drill;
     if (n == "Hip Hop" || n == "Boom Bap") return &boombap;
     if (n == "West Coast") return &westc;
@@ -578,11 +601,11 @@ inline std::vector<uint8_t> midiFile (const Line& line, double bpm, int shift = 
         int off = std::min (end * Q + (intoSlide ? 2 : -2), line.ticks * Q - 1);
         if (int sw = line.swoop (t); sw != 0 && n + sw >= 0 && n + sw <= 127)
         {
-            // the slide note: short (1/12 of a beat), starting with the note and overlapping it, as FL Studio writes
-            // slide notes to MIDI and as his drill files have them
-            int sl = std::max (2, (int) std::round (kSwoopBeats * 96));
-            ev.push_back ({ t * Q, 2, 0x90, (uint8_t) (n + sw), (uint8_t) std::clamp (line.vel (t), 1, 127) });
-            ev.push_back ({ std::min (t * Q + sl, line.ticks * Q - 1), 0, 0x80, (uint8_t) (n + sw), 0 });
+            // the slide note, as FL Studio writes slide notes to MIDI: its own note at the pitch the 808 glides to,
+            // overlapping the note, from where it starts for as long as it glides
+            int at = t + line.slideStart (t), sl = line.slideLen (t) * Q;
+            ev.push_back ({ at * Q, 2, 0x90, (uint8_t) (n + sw), (uint8_t) std::clamp (line.vel (t), 1, 127) });
+            ev.push_back ({ std::min (at * Q + sl, line.ticks * Q - 1), 0, 0x80, (uint8_t) (n + sw), 0 });
         }
         ev.push_back ({ t * Q, 1, 0x90, (uint8_t) n, (uint8_t) std::clamp (line.vel (t), 1, 127) });
         ev.push_back ({ std::max (t * Q + 1, off), 0, 0x80, (uint8_t) n, 0 });

@@ -50,7 +50,7 @@ double frames() { return juce::Time::getMillisecondCounterHiRes() / 1000.0 * 60.
 namespace
 {
 struct SnapDef { const char* name; int ticks; };
-const SnapDef kSnaps[] = { { "NONE", 1 }, { "1/32", 3 }, { "1/16 T", 4 }, { "1/16", 6 }, { "1/8 T", 8 }, { "1/8", 12 }, { "1/4", 24 }, { "1/2", 48 }, { "BAR", 96 } };
+const SnapDef kSnaps[] = { { "NONE", 1 }, { "1/32", 3 }, { "1/6 BEAT", 4 }, { "1/16", 6 }, { "1/3 BEAT", 8 }, { "1/8", 12 }, { "1/4", 24 }, { "1/2", 48 }, { "BAR", 96 } };
 const int kPMin = 12, kPMax = 72;
 }
 
@@ -79,7 +79,7 @@ std::vector<PNote> LineView::notes() const
     auto ln = proc.currentLine(); std::vector<PNote> v;
     for (int t = 0; t < ln->ticks; ++t)
         if (int n = ln->notes[(size_t) t])
-            v.push_back ({ t, juce::jlimit (1, ln->ticks - t, std::max (1, (int) ln->holds[(size_t) t])), n, ln->vel (t), (ln->flags[(size_t) t] & 1) != 0, ln->muted (t), ln->swoop (t), ln->pan (t) });
+            v.push_back ({ t, juce::jlimit (1, ln->ticks - t, std::max (1, (int) ln->holds[(size_t) t])), n, ln->vel (t), (ln->flags[(size_t) t] & 1) != 0, ln->muted (t), ln->swoop (t), ln->pan (t), ln->slideStart (t), ln->slideLen (t) });
     return v;
 }
 
@@ -110,6 +110,12 @@ void LineView::commit (std::vector<PNote> ns, const juce::String& message)
         l->vels[(size_t) n.start] = (uint8_t) juce::jlimit (1, 127, n.vel);
         l->swoops[(size_t) n.start] = (int8_t) (n.pitch + n.swoop <= 127 && n.pitch + n.swoop >= 0 ? juce::jlimit (-24, 36, n.swoop) : 0);
         l->pans[(size_t) n.start] = (int8_t) juce::jlimit (-64, 63, n.pan);
+        if (l->swoops[(size_t) n.start] != 0)
+        {
+            // the slide note starts inside its note (FL Studio: a slide note glides whatever plays under it)
+            l->swoopAt[(size_t) n.start] = (uint8_t) juce::jlimit (0, std::max (0, std::min (254, len - 1)), n.swAt);
+            l->swoopLen[(size_t) n.start] = (uint8_t) juce::jlimit (1, 255, n.swLen);
+        }
     }
     proc.setLine (l);
     proc.generated = false;
@@ -174,6 +180,26 @@ void LineView::zoom (double factor, float aroundX)
     clamp(); repaint();
 }
 
+juce::Rectangle<float> LineView::slideRect (const PNote& n) const
+{
+    float x = tx (n.start + n.swAt), w = std::max (5.f, tx (n.start + n.swAt + n.swLen) - x - .8f);
+    return { x, py (n.pitch + n.swoop) + .6f, w, rowH - 1.6f };
+}
+
+/// A slide note under the mouse: the index of the note it belongs to, `edge` when on its right end (its length).
+int LineView::slideAt (const std::vector<PNote>& ns, juce::Point<float> p, bool& edge) const
+{
+    edge = false;
+    if (! grid().contains (p)) return -1;
+    for (int i = (int) ns.size() - 1; i >= 0; --i)
+    {
+        auto& n = ns[(size_t) i]; if (n.swoop == 0) continue;
+        auto r = slideRect (n).expanded (0, .5f);
+        if (r.contains (p)) { edge = r.getWidth() > 7 && p.x >= r.getRight() - 3; return i; }
+    }
+    return -1;
+}
+
 int LineView::noteAt (const std::vector<PNote>& ns, juce::Point<float> p, bool& edge) const
 {
     edge = false;
@@ -193,7 +219,8 @@ juce::String LineView::toolHint() const
 {
     switch (tool)
     {
-        case Draw:   return "CLICK DRAWS - RIGHT-DRAG DELETES - CTRL+DRAG SELECTS - SHIFT+DRAG COPIES - DOUBLE-CLICK SLIDE NOTE";
+        case Draw:   return slideDraw ? "SLIDE NOTE ON: DRAW OVER A NOTE - THE 808 GLIDES TO THAT PITCH THERE - DRAG ITS END FOR THE GLIDE"
+                            : "CLICK DRAWS - DRAG ON EMPTY HIGHLIGHTS - RIGHT-DRAG DELETES - SHIFT+DRAG COPIES - DOUBLE-CLICK PROPERTIES";
         case Paint:  return "DRAG TO PAINT - RIGHT-DRAG DELETES";
         case Select: return "DRAG A BOX - CTRL ADDS - DRAG THE SELECTION TO MOVE IT";
         case Slice:  return "DRAG DOWN THROUGH NOTES TO CUT THEM";
@@ -214,6 +241,12 @@ juce::String LineView::nameOf (int n) const
 juce::String LineView::info() const
 {
     auto ns = notes(); bool edge;
+    if (int s = slideAt (ns, hoverPos, edge); s >= 0)
+    {
+        auto& n = ns[(size_t) s];
+        return "SLIDE NOTE" + face::DOT() + nameOf (n.pitch) + U (" \xe2\x86\x92 ") + nameOf (n.pitch + n.swoop) + face::DOT() + "STARTS " + juce::String (n.swAt) + " TICKS IN" + face::DOT() + "GLIDE " + juce::String (n.swLen) + " TICKS"
+               + face::DOT() + "DRAG TO MOVE - DRAG THE END - RIGHT-CLICK DELETES";
+    }
     int i = noteAt (ns, hoverPos, edge);
     if (i >= 0)
     {
@@ -296,16 +329,17 @@ void LineView::paint (juce::Graphics& g)
             }
             if (n.swoop != 0 && ! n.mute)
             {
-                // the slide note, as FL Studio draws it: a short note at the pitch the 808 glides to, with the slide
-                // triangle, and a faint bend from the note up (or down) to it
-                float sy = py (n.pitch + n.swoop) + .6f, sw = std::max (4.f, tx (n.start + 2) - x);
+                // the slide note, as FL Studio draws it: its own note at the pitch the 808 glides to, where the glide
+                // starts and as long as it lasts, with the slide triangle, and a faint bend from the note into it
+                auto sr = slideRect (n); float sx = sr.getX(), sy = sr.getY(), sw = sr.getWidth();
                 if (sy + h > G.getY() && sy < G.getBottom())
                 {
-                    juce::Path bend; bend.startNewSubPath (x + 1, y + h / 2); bend.quadraticTo (x + sw * .2f, sy + h / 2, x + sw, sy + h / 2);
-                    g.setColour (A (juce::Colours::white, .35)); g.strokePath (bend, juce::PathStrokeType (1.f));
-                    fillRoundV (g, R (x, sy, sw, h), rad, mix (pal.accent, juce::Colours::white, .3), mix (pal.accent, juce::Colours::black, .2));
-                    strokeRound (g, R (x, sy, sw, h), rad, A (juce::Colours::white, .7), .8f);
-                    if (h >= 5) { juce::Path tri; float tw = std::min (sw - 1, h * .7f); tri.addTriangle (x + sw - tw, sy + h - 1, x + sw - 1, sy + h - 1, x + sw - 1, sy + 1.5f); g.setColour (A (juce::Colours::black, .7)); g.fillPath (tri); }
+                    juce::Path bend; bend.startNewSubPath (sx, y + h / 2); bend.quadraticTo (sx + sw * .35f, y + h / 2, sx + sw, sy + h / 2);
+                    g.setColour (A (juce::Colours::white, .45)); g.strokePath (bend, juce::PathStrokeType (1.f));
+                    bool hvS = sr.contains (hoverPos);
+                    fillRoundV (g, sr, rad, mix (pal.accent2, juce::Colours::white, hvS ? .45 : .25), mix (pal.accent2, juce::Colours::black, .2));
+                    strokeRound (g, sr, rad, A (juce::Colours::white, hvS ? 1. : .75), on ? 1.3f : .8f);
+                    if (h >= 5) { juce::Path tri; float tw = std::min (sw - 1, h * .75f); tri.addTriangle (sx + sw - tw, sy + h - 1, sx + sw - 1, sy + h - 1, sx + sw - 1, sy + 1.5f); g.setColour (A (juce::Colours::black, .75)); g.fillPath (tri); }
                 }
             }
             if (n.slide && ! n.mute) { juce::Path tri; tri.addTriangle (x + 2, y + 1.5f, x + 2 + h * .55f, y + h / 2, x + 2, y + h - 1.5f); g.setColour (A (juce::Colours::white, .85)); g.fillPath (tri); }
@@ -575,15 +609,28 @@ void LineView::mouseDown (const juce::MouseEvent& e)
         // FL: Ctrl+drag (or a double-click and drag) on the ruler picks a time range; a plain click moves the play
         // position (KNOKKIN's own clock in the standalone app; in a DAW its transport sets the position)
         if (ctrl || e.getNumberOfClicks() > 1) { drag = RulerSel; if (! shift) sel.clear(); repaint(); return; }
-        if (juce::JUCEApplicationBase::isStandaloneApp())
-        { proc.playFrom (snapFloor (tickAtX (down.x), freeSnap) / (double) knokk::BEAT); proc.statusText = "Playing from bar " + juce::String (snapFloor (tickAtX (down.x), freeSnap) / knokk::TPB + 1); }
-        else proc.statusText = "Your DAW sets the play position: click its own timeline";
-        repaint(); return;
+        // round 63: a plain drag along the ruler highlights every note in that time (fast, like the lane below);
+        // a click without moving sets the play position (mouseUp)
+        drag = RulerPick; anchor = shift ? 1 : 0; return;
     }
     if (! grid().contains (down)) return;
     downTick = (int) tickAtX (down.x); downPitch = pitchAt (down.y); pasteAt = snapFloor (downTick, freeSnap);
     bool edge = false; int hit = noteAt (ns, down, edge);
     bool leftEdge = hit >= 0 && ! edge && tx (ns[(size_t) hit].start + ns[(size_t) hit].len) - tx (ns[(size_t) hit].start) > 12 && down.x - tx (ns[(size_t) hit].start) < 3;
+    // a slide note answers first: FL Studio keeps it a note of its own (drag it to move it in time and pitch, drag its
+    // end to set how long the glide takes, right-click deletes it)
+    {
+        bool sEdge = false; int sHit = (tool == Draw || tool == Paint || tool == Select) && ! ctrl ? slideAt (ns, down, sEdge) : -1;
+        if (sHit >= 0)
+        {
+            auto n = ns[(size_t) sHit];
+            snapshot();
+            if (right) { ns[(size_t) sHit].swoop = 0; commit (ns, "Slide note deleted"); drag = EraseD; changed = true; return; }
+            anchor = n.start; drag = sEdge ? SlideLen : SlideMove; lastPaint = n.pitch + n.swoop; changed = false;
+            if (! sel.count (n.start)) { sel.clear(); sel.insert (n.start); }
+            audition (n.pitch + n.swoop); repaint(); return;
+        }
+    }
     if (tool == ZoomT)
     {
         if (right) { fit(); return; }
@@ -634,6 +681,24 @@ void LineView::mouseDown (const juce::MouseEvent& e)
             }
             if (right) { snapshot(); drag = EraseD; return; }   // FL: right-drag over empty space deletes what it crosses
             if (tool == Paint) { snapshot(); drag = PaintD; lastPaint = -1; muteTo = false; mouseDrag (e); return; }
+            if (slideDraw && ! shift)
+            {
+                // FL Studio's slide toggle: a note drawn over a note that plays there becomes its slide note; the 808
+                // glides from that note to this pitch where it starts, over its length
+                int t = snapFloor (downTick, freeSnap), at = -1;
+                for (size_t i = 0; i < ns.size(); ++i) if (t >= ns[i].start && t < ns[i].start + ns[i].len) at = (int) i;
+                if (at < 0) { proc.statusText = "A slide note glides the note playing under it: draw it over a note (SLIDE NOTE is on)"; repaint(); return; }
+                auto& m = ns[(size_t) at];
+                int p = fitPitch (downPitch);
+                if (p == m.pitch) { proc.statusText = "Draw the slide note above or below its note: the 808 glides to that pitch"; repaint(); return; }
+                snapshot();
+                m.swoop = juce::jlimit (-24, 36, p - m.pitch); m.swAt = juce::jlimit (0, std::max (0, m.len - 1), t - m.start);
+                m.swLen = juce::jlimit (1, 255, std::min (std::max (2, snapTicks()), m.start + m.len - t));
+                commit (ns, "Slide note: " + nameOf (m.pitch) + " glides to " + nameOf (m.pitch + m.swoop) + " - drag it to move, drag its end for the glide length");
+                before = notes(); anchor = m.start; drag = SlideMove; changed = true; lastPaint = p; audition (p);
+                return;
+            }
+            if (! shift) { snapshot(); drag = PendingDraw; return; }   // round 63: a click draws (mouseUp), a drag highlights
             {
                 snapshot();
                 PNote n; n.start = snapFloor (downTick, freeSnap); n.len = shift ? std::max (1, snapTicks()) : lastLen; n.pitch = fitPitch (downPitch); n.vel = 100;
@@ -676,6 +741,33 @@ void LineView::mouseDrag (const juce::MouseEvent& e)
             for (auto& n : before) if (n.start == anchor) { int p = fitPitch (n.pitch + dp); if (p != lastPaint) { audition (p); lastPaint = p; } }
             proc.statusText = (copyDrag ? "Copy " : "Move ") + juce::String (dt >= 0 ? "+" : "") + juce::String (dt) + " ticks, " + (dp >= 0 ? "+" : "") + juce::String (dp) + " semitones"
                             + (lockPitch ? " (pitch kept)" : lockTime ? " (time kept)" : "");
+            return;
+        }
+        case PendingDraw:
+            if (hoverPos.getDistanceFrom (down) > 4) { if (! undoS.empty()) undoS.pop_back(); sel.clear(); drag = Rubber; }
+            repaint(); return;
+        case RulerPick:
+            if (std::abs (hoverPos.x - down.x) > 4) { if (anchor == 0) sel.clear(); drag = RulerSel; }
+            repaint(); return;
+        case SlideMove:
+        case SlideLen:
+        {
+            std::vector<PNote> out = before; PNote* m = nullptr; int orig = 0;
+            for (auto& n : out) if (n.start == anchor) { m = &n; orig = n.swAt; }
+            if (m == nullptr) return;
+            bool free = freeSnap || e.mods.isAltDown();
+            if (drag == SlideMove)
+            {
+                int dt = snapRound (tickAtX (hoverPos.x), free) - snapRound (tickAtX (down.x), free);
+                m->swAt = juce::jlimit (0, std::max (0, m->len - 1), orig + dt);
+                int p = fitPitch (pitchAt (hoverPos.y));
+                if (p != m->pitch) m->swoop = juce::jlimit (-24, 36, p - m->pitch);
+            }
+            else m->swLen = juce::jlimit (1, 255, snapRound (tickAtX (hoverPos.x), free) - (m->start + m->swAt));
+            juce::String msg = "Slide note: " + nameOf (m->pitch) + " glides to " + nameOf (m->pitch + m->swoop) + ", " + juce::String (m->swAt) + " ticks in, over " + juce::String (m->swLen) + " ticks";
+            int target = m->pitch + m->swoop;
+            commit (out, msg); changed = true;
+            if (drag == SlideMove && target != lastPaint) { lastPaint = target; audition (target); }
             return;
         }
         case DrawLen:
@@ -849,9 +941,21 @@ void LineView::mouseUp (const juce::MouseEvent&)
         if (set > 0) commit (ns, juce::String (laneMode == 0 ? "Velocity" : "Pan") + " ramp over " + juce::String (set) + " notes");
         else if (! undoS.empty()) undoS.pop_back();
     }
+    else if (drag == PendingDraw)
+    {
+        // a click on empty space draws a note there (a drag would have highlighted)
+        PNote n; n.start = snapFloor (downTick, freeSnap); n.len = lastLen; n.pitch = fitPitch (downPitch); n.vel = 100;
+        ns.push_back (n); sel.clear(); sel.insert (n.start);
+        commit (ns, "Added " + nameOf (n.pitch)); audition (n.pitch);
+    }
+    else if (drag == RulerPick)
+    {
+        if (juce::JUCEApplicationBase::isStandaloneApp())
+        { proc.playFrom (snapFloor (tickAtX (down.x), freeSnap) / (double) knokk::BEAT); proc.statusText = "Playing from bar " + juce::String (snapFloor (tickAtX (down.x), freeSnap) / knokk::TPB + 1) + " - drag along the ruler to highlight a time"; }
+        else proc.statusText = "Your DAW sets the play position: click its own timeline (drag along this ruler to highlight a time)";
+    }
     else if (drag == Hand || drag == KeyZoom) setMouseCursor (juce::MouseCursor::NormalCursor);
-    else if (drag != None && drag != Scroll && drag != Scrub && ! changed && ! undoS.empty()) undoS.pop_back();   // nothing changed: no undo step
-    drag = None; lastPaint = -1; copyDrag = false; repaint();
+    else if (drag != None && drag != Scroll && drag != Scrub && ! changed && ! undoS.empty()) undoS.pop_back();   // nothing changed: no undo step    drag = None; lastPaint = -1; copyDrag = false; repaint();
     if (auto* p = getParentComponent()) p->repaint();
 }
 
@@ -1127,7 +1231,13 @@ void LineView::op (const juce::String& id)
             else if (id == "up" || id == "down" || id == "octup" || id == "octdown") { n.pitch = juce::jlimit (kPMin, kPMax, n.pitch + (id == "up" ? 1 : id == "down" ? -1 : id == "octup" ? 12 : -12)); msg = "Transposed to " + nameOf (n.pitch); }
             else if (id == "left" || id == "right") { n.start = juce::jlimit (0, ticks - 1, n.start + (id == "left" ? -snap : snap)); msg = "Nudged by " + juce::String (snapName (snapIndex)); }
             else if (id == "slide") { n.slide = ! n.slide; msg = n.slide ? "Slides in" : "No slide"; }
-            else if (id == "swoop") { n.swoop = n.swoop != 0 ? 0 : 12; msg = n.swoop ? "Slide note: the 808 glides up an octave as the note starts (FL Studio slide note)" : "No slide note"; }
+            else if (id == "swoop")
+            {
+                // a slide note on the note's last quarter, an octave down to where it ends (the drill drop): drag it
+                // anywhere over the note, up or down, and stretch it, as in FL Studio
+                if (n.swoop != 0) { n.swoop = 0; msg = "No slide note"; }
+                else { n.swoop = -12; n.swLen = std::max (2, std::min (12, n.len / 4)); n.swAt = std::max (0, n.len - n.swLen); msg = "Slide note: the 808 glides down an octave at the end of the note - drag it to move it, drag its end for the glide (FL Studio slide notes)"; }
+            }
             else if (id == "mute") { n.mute = ! n.mute; msg = n.mute ? "Muted" : "Unmuted"; }
             else if (id == "humanize") { n.vel = juce::jlimit (30, 127, n.vel + rnd.nextInt (31) - 15); if (n.len > 3) n.len = std::max (1, n.len + rnd.nextInt (5) - 2); msg = "Humanized velocity and length"; }
             else if (id == "random") { n.pitch = fitPitch (n.pitch + rnd.nextInt (11) - 5); msg = "Randomized the notes (in the scale, same rhythm)"; }
@@ -2143,7 +2253,7 @@ void KnokkinEditor::drawYours (juce::Graphics& g, R tr)
             }
             float tx = thumb.getRight() + 6, tw = r.getRight() - tx - 4;
             float fs = rowH >= 30 ? 9.f : 7.5f;
-            spaced (g, fit (packs[(size_t) i].name, fs, true, tw), fs, true, on ? juce::Colours::white : hex (0xdbdcde), tx, r.getY() + (rowH >= 30 ? r.getHeight() / 2 - fs - 1 : (r.getHeight() - fs) / 2 - 1), .04f, 1);
+            spaced (g, fit (packs[(size_t) i].display, fs, true, tw), fs, true, on ? juce::Colours::white : hex (0xdbdcde), tx, r.getY() + (rowH >= 30 ? r.getHeight() / 2 - fs - 1 : (r.getHeight() - fs) / 2 - 1), .04f, 1);
             if (rowH >= 30) spaced (g, packs[(size_t) i].type + DOT() + juce::String (packs[(size_t) i].count) + (packs[(size_t) i].count == 1 ? " SOUND" : " SOUNDS"), 6.5f, true, A (hue, .9), tx, r.getCentreY() + 2, .1f, 1);
             btn ("yourspack" + juce::String (i), r);
         }
@@ -2248,11 +2358,11 @@ void KnokkinEditor::yoursCommand (const juce::String& id)
         auto next = t[(t.indexOf (pack.type) + 1) % t.size()];
         lib.setPackType (pack.name, next);
         proc.refreshUserSounds();
-        proc.statusText = pack.name + " plays as " + next + (next == "DONK" || next == "REESE" ? " (an octave up, like the bank's)" : "");
+        proc.statusText = pack.display + " plays as " + next + (next == "DONK" || next == "REESE" ? " (an octave up, like the bank's)" : "");
     }
     else if (id == "yoursart")
     {
-        chooser = std::make_unique<juce::FileChooser> ("Pick the artwork for " + pack.name, pack.folder, "*.png;*.jpg;*.jpeg");
+        chooser = std::make_unique<juce::FileChooser> ("Pick the artwork for " + pack.display, pack.folder, "*.png;*.jpg;*.jpeg");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, name = pack.name] (const juce::FileChooser& fc)
         {
             auto f = fc.getResult();
@@ -2264,12 +2374,12 @@ void KnokkinEditor::yoursCommand (const juce::String& id)
     }
     else if (id == "yoursremove")
     {
-        if (! removeArmed) { removeArmed = true; proc.statusText = "Press REMOVE again to take " + pack.name + " out of YOUR SOUNDS (your own files stay where they are)"; return; }
+        if (! removeArmed) { removeArmed = true; proc.statusText = "Press REMOVE again to take " + pack.display + " out of YOUR SOUNDS (your own files stay where they are)"; return; }
         removeArmed = false;
         if (usingYours() && lib.packOf (proc.userSound.load()) == yourPack) proc.chooseBankSound (sound());
         lib.removePack (pack.name);
         yourPack = 0; yourPage = 0;
-        proc.statusText = "Removing " + pack.name + "...";
+        proc.statusText = "Removing " + pack.display + "...";
     }
 }
 
@@ -2531,10 +2641,14 @@ void KnokkinEditor::drawDeck (juce::Graphics& g)
     }
     spaced (g, "KNOKKIN'", 12, true, hex (0xe9ebee), 54, 77, .22f, 1);
     spaced (g, "STEREO DECK" + DOT() + "8FA" + DOT() + "808 DSP", 6, true, A (T.accent, .9), 55, 93, .18f, 1);
-    R slot (304, 84, 236, 5);
+    R slot (304, 84, 88, 5);
     fillRound (g, slot, 2.5f, juce::Colours::black);
     g.setColour (juce::Colour ((juce::uint8) 255, 255, 255, (juce::uint8) 70)); g.fillRect (slot.getX() + 3, slot.getBottom() + .5f, slot.getWidth() - 6, .7f);
-    spaced (g, "BASS BOOST" + DOT() + "LOUDNESS" + DOT() + "SUB OUT", 5.5f, true, A (juce::Colours::white, .35), slot.getCentreX(), 93, .2f);
+    spaced (g, "SUB OUT", 5.5f, true, A (juce::Colours::white, .35), slot.getCentreX(), 93, .2f);
+    // the deck's own UNDO / REDO / RESET (round 63): every knob, button and effect on this page
+    deckButton (g, "deckundo", R (400, 76, 46, 20), "UNDO", false, 6.4f);
+    deckButton (g, "deckredo", R (450, 76, 46, 20), "REDO", false, 6.4f);
+    deckButton (g, "deckreset", R (500, 76, 48, 20), "RESET", false, 6.4f);
     deckButton (g, {}, R (684, 78, 30, 16), "REL", false, 5.5f);
     // RANDOM rolls the whole deck (tone, filter, legato, the nine effects); LOCK keeps it as it is
     R dr (552, 76, 74, 20), dl (630, 76, 50, 20);
@@ -2717,7 +2831,8 @@ void KnokkinEditor::drawRollPage (juce::Graphics& g)
     juce::String sn = "SNAP" + DOT() + LineView::snapName (rv.snapIndex); float sw = wd (sn, 7.2f, 14);
     chip (g, "pr:snap", R (x, 66, sw, 20), sn, false, false, 7.2f); x += sw + 3;
     juce::String sc2 = "SCALE" + DOT() + keyName (proc.key()).toUpperCase(); float scw = wd (sc2, 7.2f, 14);
-    chip (g, "pr:scale", R (x, 66, scw, 20), sc2, rv.inScale, false, 7.2f);
+    chip (g, "pr:scale", R (x, 66, scw, 20), sc2, rv.inScale, false, 7.2f); x += scw + 3;
+    { juce::String sl = U ("SLIDE NOTE \xe2\x97\xa2"); float slw = wd (sl, 7.2f, 14); chip (g, "pr:slidedraw", R (x, 66, slw, 20), sl, rv.slideDraw, false, 7.2f); }   // FL's slide toggle
     float right = 736;
     for (auto [id, label] : { std::pair { "pr:done", "DONE" }, { "pr:redo", "REDO" }, { "pr:undo", "UNDO" } })
     { float w = wd (label, 7.2f, 14); right -= w; chip (g, id, R (right, 66, w, 20), label, juce::String (id) == "pr:done", true, 7.2f); right -= 3; }
@@ -3059,7 +3174,12 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         proc.body = ((proc.body < 0 ? bodyIndex() : proc.body) + (right ? n - 1 : 1)) % n;
         proc.statusText = "Body: " + carBodies()[(size_t) proc.body].name + DOT() + carBodies()[(size_t) proc.body].about + DOT() + "kept when you change theme (RESET: the theme's own car)";        KnokkinProcessor::saveCarPick (proc.body);
     }
-    else if (id == "editroll") { setPage (roll); rollView.fit(); rollView.grabKeyboardFocus(); proc.statusText = "Piano roll - P draw, B paint, E select, C slice, D delete, T mute - Ctrl+Z undo"; }
+    else if (id == "editroll")
+    {
+        // drill and Jersey club open on FL Studio's 1/3 beat (triplet 8ths), the rest on the 16ths (round 63)
+        bool trip = knokk::tripletGenre (kGenres[juce::jlimit (0, kNumGenres - 1, (int) pv ("genre"))].name);
+        if (trip && rollView.snapIndex == 3) rollView.snapIndex = 4; else if (! trip && rollView.snapIndex == 4) rollView.snapIndex = 3;
+        setPage (roll); rollView.fit(); rollView.grabKeyboardFocus(); proc.statusText = "Piano roll - P draw, B paint, E select, C slice, D delete, T mute - Ctrl+Z undo"; }
     else if (id == "follow")
     {
         if (proc.nnBusy.load()) proc.statusText = "Knokk Finder is still finding the bass line...";
@@ -3067,6 +3187,9 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         else proc.setFollowing (! proc.following);
     }
     else if (id == "deckrandom") proc.randomDeck();
+    else if (id == "deckundo") proc.deckUndo();
+    else if (id == "deckredo") proc.deckRedo();
+    else if (id == "deckreset") proc.deckReset();
     else if (id == "decklock") { proc.deckLock = ! proc.deckLock; proc.statusText = proc.deckLock ? "Stereo deck locked: RANDOM leaves every knob and effect as it is" : "Stereo deck unlocked: RANDOM rolls it"; }
     else if (id.startsWith ("pr:"))
     {
@@ -3083,6 +3206,7 @@ void KnokkinEditor::click (const juce::String& id, bool right)
         else if (c == "keys") { rv.showKeys = ! rv.showKeys; rv.repaint(); }
         else if (c == "rows") rv.keyRows = ! rv.keyRows;
         else if (c == "ghost") rv.ghost = ! rv.ghost;
+        else if (c == "slidedraw") { rv.slideDraw = ! rv.slideDraw; if (rv.slideDraw) rv.tool = LineView::Draw; proc.statusText = rv.slideDraw ? "SLIDE NOTE on (FL Studio's slide toggle): draw over a note and the 808 glides to that pitch from there" : juce::String ("SLIDE NOTE off: new notes are normal notes"); }
         else if (c == "lock" || c == "scale") { rv.inScale = ! rv.inScale; proc.statusText = rv.inScale ? "IN SCALE: new and moved notes stay in " + keyName (proc.key()) : juce::String ("IN SCALE off: any note can be drawn"); }
         rv.repaint();
     }

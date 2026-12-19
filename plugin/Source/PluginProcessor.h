@@ -111,6 +111,13 @@ public:
     // ---- the stereo deck's RANDOM and LOCK
     bool deckLock = false;
     void randomDeck();
+    // the deck's own UNDO / REDO / RESET (round 63): every knob, button and effect of the stereo deck. A change is
+    // kept as one step once it has settled (a knob turn is one step, not every value it passed)
+    void deckUndo();
+    void deckRedo();
+    void deckReset();
+    int deckUndoCount() const { return (int) deckUndoS.size(); }
+    int deckRedoCount() const { return (int) deckRedoS.size(); }
     // ---- each genre's own sound
     int soundForGenre (int g) const;
     // ---- YOUR SOUNDS: the person's own 808s, basses, donks, subs and Reese basses (UserSounds.h)
@@ -227,7 +234,14 @@ private:
     static BusesProperties buses();
     void syncEngine (knokk::Engine& e) const;
     void timerCallback() override;
+    static const juce::StringArray& deckIds();
+    std::vector<float> deckNow() const;
+    void deckApply (const std::vector<float>& v);
+    void deckWatch();
+    std::vector<std::vector<float>> deckUndoS, deckRedoS;
+    std::vector<float> deckSeen, deckFrom; bool deckMoving = false; int deckSettle = 0;
     std::shared_ptr<const std::vector<knokk::Sound>> userShared, userAudio;   // userAudio: the audio thread's own copy
+    std::vector<std::shared_ptr<const std::vector<knokk::Sound>>> userRetired;   // let go on the screen's thread
     mutable juce::SpinLock userLock;
     int userSeen = -1; juce::String userPending;   // a saved choice waiting for the library to be read
     std::vector<uint8_t> lastSavedBytes;

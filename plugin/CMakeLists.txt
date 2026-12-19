@@ -57,7 +57,7 @@ juce_add_plugin(KNOKKIN
     FORMATS ${FORMATS})
 
 file(GLOB KNOKKIN_THEME_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/stage/*.jpg ${CMAKE_CURRENT_SOURCE_DIR}/Resources/stage/*.png)
-juce_add_binary_data(KnokkinData SOURCES Resources/stage.jpg Resources/basic-pitch.onnx Resources/stage/themes.txt Resources/stage/bodies.txt ${KNOKKIN_THEME_FILES})
+juce_add_binary_data(KnokkinData SOURCES Resources/stage.jpg Resources/basic-pitch.onnx Resources/stage/themes.txt Resources/stage/bodies.txt Resources/originals.zip ${KNOKKIN_THEME_FILES})
 
 # NEURAL NOTE runs Spotify's Basic Pitch network in ONNX Runtime (MIT). Only its C header is compiled in; the library
 # itself is downloaded here and copied next to the plug-in, and the plug-in loads it when Neural Note is first used.
@@ -78,7 +78,7 @@ elseif(APPLE)
     file(GLOB_RECURSE ORT_LIB ${ORT_DIR}/*/lib/libonnxruntime.${ORT_VER}.dylib)
 endif()
 
-set(KNOKKIN_SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Loopback.cpp)
+set(KNOKKIN_SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Loopback.cpp Source/Background.cpp)
 target_sources(KNOKKIN PRIVATE ${KNOKKIN_SOURCES})
 target_compile_definitions(KNOKKIN PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_include_directories(KNOKKIN PRIVATE ThirdParty/onnxruntime/include)

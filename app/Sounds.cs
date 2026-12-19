@@ -29,6 +29,7 @@ public sealed class Sound
     {
         var list = new List<Sound>();
         if (!File.Exists(LinksFile)) return list;
+        var used = new HashSet<string>();
         string[] exts = { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg" };
         bool Bassy(string s) { s = s.ToLowerInvariant(); return s.Contains("808") || s.Contains("bass") || s.Contains("sub") || s.Contains("reese"); }
         foreach (var line in File.ReadAllLines(LinksFile).Select(l => l.Trim()).Where(l => l.Length > 0).Distinct())
@@ -44,14 +45,19 @@ public sealed class Sound
                 if (!Bassy(System.IO.Path.GetFileName(line))) files = files.Where(f => Bassy(System.IO.Path.GetFileName(f)));
             }
             else continue;
-            string parent = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(dir) ?? "").Trim('!', '@', '#', '$', ' ');
-            string pack = (parent + " - " + System.IO.Path.GetFileName(dir)).Trim(' ', '-');
             string folderType = Bassy(System.IO.Path.GetFileName(dir)) ? System.IO.Path.GetFileName(dir).ToLowerInvariant() : "";
-            foreach (var f in files.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(400))
+            var sorted = files.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(400).ToList();
+            if (sorted.Count == 0) continue;
+            // round 63: KNOKKIN's own names, as the plug-in (UserSounds.h SoundNames): the pack's and producer's stay hidden
+            string packType = SoundNames.GuessType(System.IO.Path.GetFileName(dir) + " " + System.IO.Path.GetFileName(sorted[0]));
+            string word = SoundNames.Word(File.Exists(line) ? line : dir, used);
+            string pack = word + " " + SoundNames.Plural(packType);
+            int k = 0;
+            foreach (var f in sorted)
             {
                 string probe = (folderType + " " + System.IO.Path.GetFileName(f)).ToLowerInvariant();
                 string cat = probe.Contains("reese") ? "REESE" : probe.Contains("sub") ? "SUB" : probe.Contains("808") ? "808" : probe.Contains("bass") ? "BASS" : "808";
-                list.Add(new Sound { Name = System.IO.Path.GetFileNameWithoutExtension(f), Path = f, Linked = true, Loaded = false, Pack = pack, Category = cat,
+                list.Add(new Sound { Name = $"{word} {SoundNames.Single(packType)} {++k:00}", Path = f, Linked = true, Loaded = false, Pack = pack, Category = cat,
                                      Root = cat is "808" or "SUB" ? 24 : 36, Data = new float[8] });
             }
         }
@@ -59,6 +65,44 @@ public sealed class Sound
     }
 
     // ------------------------------------------------------------------ stock 808s (all made here from numbers)
+
+    /// <summary>KNOKKIN's own names for the person's sounds (round 63), the same rule as the plug-in: each pack a word
+    /// picked by its folder (FNV-1a of the lower-case path), its sounds that word, the type and a number.</summary>
+    public static class SoundNames
+    {
+        static readonly string[] Words = { "Obsidian", "Thunder", "Velvet", "Granite", "Midnight", "Crimson", "Shadow", "Titan", "Cobalt", "Ember", "Onyx", "Phantom",
+            "Vortex", "Basalt", "Inferno", "Glacier", "Monsoon", "Tremor", "Eclipse", "Rumble", "Nova", "Venom", "Quake", "Static", "Haze", "Iron", "Smoke", "Steel",
+            "Storm", "Blaze", "Frost", "Magma", "Raven", "Cyclone", "Bedrock", "Avalanche", "Eruption", "Gravity", "Hollow", "Kingpin", "Lowrider", "Marble", "Nebula",
+            "Outlaw", "Pressure", "Rogue", "Sable", "Torque", "Undertow", "Viper", "Warlord", "Zenith", "Atlas", "Bandit", "Canyon", "Dynamo", "Echo", "Falcon",
+            "Ghost", "Harbor", "Jaguar", "Legend", "Mirage", "Reign" };
+        static readonly string[] Roman = { "", "", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" };
+        public static uint Fnv(string s)
+        {
+            uint h = 2166136261u;
+            foreach (byte c in System.Text.Encoding.UTF8.GetBytes(s.ToLowerInvariant().Replace('/', '\\'))) { h ^= c; h *= 16777619u; }
+            return h;
+        }
+        public static string Word(string folder, HashSet<string> used)
+        {
+            string w = Words[Fnv(folder) % (uint)Words.Length], d = w;
+            for (int k = 2; used != null && used.Contains(d); ++k) d = w + " " + (k < Roman.Length ? Roman[k] : k.ToString());
+            used?.Add(d);
+            return d;
+        }
+        public static string GuessType(string s)
+        {
+            s = s.ToLowerInvariant();
+            return s.Contains("reese") ? "REESE" : s.Contains("donk") ? "DONK" : s.Contains("sub") ? "SUB" : s.Contains("808") ? "808" : s.Contains("bass") ? "BASS" : "808";
+        }
+        public static string Plural(string t) => t switch { "BASS" => "Bass", "SUB" => "Subs", "DONK" => "Donks", "REESE" => "Reese", _ => "808s" };
+        public static string Single(string t) => t switch { "BASS" => "Bass", "SUB" => "Sub", "DONK" => "Donk", "REESE" => "Reese", _ => "808" };
+        /// <summary>One of the person's own files added on its own: its folder's word, the type and a number from the file.</summary>
+        public static string ForFile(string path)
+        {
+            string dir = System.IO.Path.GetDirectoryName(path) ?? "", t = GuessType(System.IO.Path.GetFileName(path));
+            return $"{Word(dir, null)} {Single(t)} {Fnv(System.IO.Path.GetFileName(path)) % 99 + 1:00}";
+        }
+    }
 
     /// <summary>An 808: sine body with a pitch drop, optional second harmonic, saturation ("grit") and a click.</summary>
     public static Sound Make808(string name, double drop, double dropMs, double decay, double grit, double click, double sub2, double detune)

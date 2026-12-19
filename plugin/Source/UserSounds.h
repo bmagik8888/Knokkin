@@ -11,13 +11,43 @@
 #include <mutex>
 #include <functional>
 #include <map>
+#include <deque>
+#include <set>
 #include "Dsp.h"
+#include "Background.h"
 
 namespace knokk
 {
 /// linked: a folder of the person's own (knokkin-sound-folders.txt) read where it is, each sound loaded when first
 /// chosen (round 58: 1,500 drum-kit 808s and basses are too many to copy or hold in memory)
-struct UserPack { juce::String name, type; juce::File folder, artwork; int first = 0, count = 0; bool linked = false; };
+/// display: the name KNOKKIN shows (round 63: a KNOKKIN name of its own, never the pack's or producer's; `name` stays
+/// the key its settings are kept under)
+struct UserPack { juce::String name, type; juce::File folder, artwork; int first = 0, count = 0; bool linked = false; juce::String display; };
+
+/// KNOKKIN's own names for the person's sounds (round 63), the same in the desktop app (Sounds.cs SoundNames): each
+/// pack gets a word picked by its folder (FNV-1a of the lower-case path), and its sounds that word, the type and a
+/// number: "Obsidian 808s" holds "Obsidian 808 01", "Obsidian 808 02"...
+struct SoundNames
+{
+    static const juce::StringArray& words()
+    {
+        static const juce::StringArray w { "Obsidian", "Thunder", "Velvet", "Granite", "Midnight", "Crimson", "Shadow", "Titan", "Cobalt", "Ember", "Onyx", "Phantom",
+            "Vortex", "Basalt", "Inferno", "Glacier", "Monsoon", "Tremor", "Eclipse", "Rumble", "Nova", "Venom", "Quake", "Static", "Haze", "Iron", "Smoke", "Steel",
+            "Storm", "Blaze", "Frost", "Magma", "Raven", "Cyclone", "Bedrock", "Avalanche", "Eruption", "Gravity", "Hollow", "Kingpin", "Lowrider", "Marble", "Nebula",
+            "Outlaw", "Pressure", "Rogue", "Sable", "Torque", "Undertow", "Viper", "Warlord", "Zenith", "Atlas", "Bandit", "Canyon", "Dynamo", "Echo", "Falcon",
+            "Ghost", "Harbor", "Jaguar", "Legend", "Mirage", "Reign" };
+        return w;
+    }
+    static uint32_t fnv (const juce::String& s)
+    {
+        uint32_t h = 2166136261u;
+        for (auto c : s.toLowerCase().replaceCharacter ('/', '\\').toStdString()) { h ^= (uint8_t) c; h *= 16777619u; }
+        return h;
+    }
+    static juce::String plural (const juce::String& t) { return t == "BASS" ? "Bass" : t == "SUB" ? "Subs" : t == "DONK" ? "Donks" : t == "REESE" ? "Reese" : "808s"; }
+    static juce::String single (const juce::String& t) { return t == "BASS" ? "Bass" : t == "SUB" ? "Sub" : t == "DONK" ? "Donk" : t == "REESE" ? "Reese" : "808"; }
+    static juce::String roman (int k) { static const char* r[] = { "", "", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }; return k < 11 ? juce::String (r[k]) : juce::String (k); }
+};
 
 class UserSounds
 {
@@ -33,8 +63,9 @@ public:
     bool loading() const { return busy.load(); }
     int packOf (int sound) const { std::lock_guard<std::mutex> g (m); for (int i = 0; i < (int) packList.size(); ++i) if (sound >= packList[(size_t) i].first && sound < packList[(size_t) i].first + packList[(size_t) i].count) return i; return -1; }
 
-    void ensureLoaded() { std::lock_guard<std::mutex> g (m); if (started) return; started = true; startLoad(); }
-    void shutdown() { stop.store (true); if (worker && worker->joinable()) worker->join(); worker.reset(); stop.store (false); }
+    void ensureLoaded() { std::lock_guard<std::mutex> g (m); if (started && (busy.load() || (list && ! list->empty()))) return; started = true; startLoad(); }
+    /// Asked to stop, waited for a moment only (round 63: never long enough to freeze the host).
+    void shutdown() { stop.store (true); waitIdle (busy, 1500); }
 
     /// Copy audio files into a pack (a new one named after their folder, or `packName`), then read the library again.
     /// Runs in the background; takeMessage() says how it went.
@@ -135,7 +166,7 @@ public:
             {
                 auto a = links(); a.removeString (linkedFolder.getFullPathName());
                 linksFile().replaceWithText (a.joinIntoString ("\n"));
-                return "Unlinked " + pack + " (your files stay where they are)";
+                return juce::String ("Unlinked the pack (your files stay where they are)");
             });
             return;
         }
@@ -143,7 +174,7 @@ public:
         {
             root().getChildFile (pack).deleteRecursively();
             auto meta = readMeta(); meta.remove (juce::StringRef (pack)); writeMeta (meta);
-            return "Removed " + pack + " from YOUR SOUNDS";
+            return juce::String ("Removed the pack from YOUR SOUNDS");
         });
     }
 
@@ -182,7 +213,9 @@ private:
 public:
     std::atomic<int> version { 0 };   // goes up whenever the list changes
 private:
-    std::unique_ptr<std::thread> worker;
+    std::mutex qm;                                    // the jobs waiting, and whether a thread works through them
+    std::deque<std::function<juce::String()>> jobs;
+    bool working = false;
 
     static juce::String exts() { return "wav;aif;aiff;flac;mp3;ogg"; }
     static juce::File metaFile() { return root().getChildFile ("library.txt"); }
@@ -201,18 +234,32 @@ private:
     juce::String message;
     void startLoad() { background ([] { return juce::String(); }); }
 
-    /// One job at a time, then the library is read again: the screen never waits for files to be copied or read.
+    /// Jobs wait in a queue and one thread works through them, reading the library again after each: the screen never
+    /// waits for files to be copied or read, nor for an earlier job to end (round 63).
     void background (std::function<juce::String()> job)
     {
-        if (worker && worker->joinable()) worker->join();
-        busy.store (true);
-        worker = std::make_unique<std::thread> ([this, job]
         {
-            auto msg = job();
-            auto r = loadAll();
-            if (! stop.load()) { std::lock_guard<std::mutex> g (m); list = r.first; packList = r.second; art.clear(); if (msg.isNotEmpty()) message = msg; }
-            ++version;
-            busy.store (false);
+            std::lock_guard<std::mutex> g (qm);
+            jobs.push_back (std::move (job));
+            stop.store (false);
+            if (working) return;
+            working = true; busy.store (true);
+        }
+        startDetached ([this]
+        {
+            for (;;)
+            {
+                std::function<juce::String()> next;
+                {
+                    std::lock_guard<std::mutex> g (qm);
+                    if (jobs.empty() || stop.load()) { jobs.clear(); working = false; busy.store (false); return; }
+                    next = std::move (jobs.front()); jobs.pop_front();
+                }
+                auto msg = next();
+                auto r = loadAll();
+                if (! stop.load()) { std::lock_guard<std::mutex> g (m); list = r.first; packList = r.second; art.clear(); if (msg.isNotEmpty()) message = msg; }
+                ++version;
+            }
         });
     }
 
@@ -292,6 +339,18 @@ private:
             }
             p.count = (int) v->size() - p.first;
             packsOut.push_back (p);
+        }
+        // KNOKKIN's own names for every pack and its sounds (round 63): the producer's and pack's names stay hidden
+        std::set<juce::String> used;
+        for (auto& p : packsOut)
+        {
+            auto h = SoundNames::fnv (p.folder.getFullPathName());
+            juce::String w = SoundNames::words()[(int) (h % (uint32_t) SoundNames::words().size())], disp = w;
+            for (int k = 2; used.count (disp) > 0; ++k) disp = w + " " + SoundNames::roman (k);
+            used.insert (disp);
+            p.display = disp + " " + SoundNames::plural (p.type);
+            for (int i = 0; i < p.count; ++i)
+                (*v)[(size_t) (p.first + i)].name = (disp + " " + SoundNames::single (p.type) + " " + juce::String (i + 1).paddedLeft ('0', 2)).toStdString();
         }
         return { v, packsOut };
     }

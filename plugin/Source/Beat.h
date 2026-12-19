@@ -53,14 +53,26 @@ inline BeatInfo hearKicks (const std::vector<float>& a, double rate, double bpm,
     out.onsets = (int) peaks.size(); out.strength = top;
     if (peaks.empty()) return out;
     // the delay: the shift that brings the kicks onto the 16ths (the first kick counts most: beats start on one)
-    double six = 60.0 / bpm / 4, best = -1e9, lo = -.02, hi = maxDelay;
-    // a longer possible delay (the computer's own sound comes back late): the first kick, on the one, sets it
-    if (maxDelay > .09 && peaks.front().first <= maxDelay + .02) { lo = peaks.front().first - .02; hi = peaks.front().first + .02; }
-    for (double off = lo; off <= hi; off += .001)
+    // round 63: the 16ths alone can't tell a delay from one a 16th longer, so the beats and the bar line count too
+    // (kicks land on beats far more than between them, and the strongest on the one): the shift that puts the most
+    // kick on the 16ths, the beats and the bar lines wins, searched every 0.5 ms
+    double six = 60.0 / bpm / 4, beat = six * 4, bar = beat * 4, best = -1e9, lo = -.02, hi = maxDelay;
+    for (double off = lo; off <= hi + 1e-9; off += .0005)
     {
         double sc = 0;
-        for (size_t k = 0; k < peaks.size(); ++k) sc += std::cos (2 * pi * (peaks[k].first - off) / six) * peaks[k].second * (k == 0 ? 3 : 1);
+        for (size_t k = 0; k < peaks.size(); ++k)
+        {
+            double t = peaks[k].first - off;
+            sc += (std::cos (2 * pi * t / six) + .8 * std::cos (2 * pi * t / beat) + .5 * std::cos (2 * pi * t / bar)) * peaks[k].second * (k == 0 ? 2 : 1);
+        }
         if (sc > best) { best = sc; out.offset = off; }
+    }
+    // the first kick on the bar line it was captured from (within 20 ms) is the surest of all
+    if (maxDelay > .09 && peaks.front().first <= maxDelay + .02 && std::abs (peaks.front().first - out.offset) > .02)
+    {
+        double t0 = peaks.front().first, sc = 0, sc0 = 0;
+        for (auto& [t, s] : peaks) { sc += std::cos (2 * pi * (t - out.offset) / six) * s; sc0 += std::cos (2 * pi * (t - t0) / six) * s; }
+        if (sc0 >= sc * .9) out.offset = t0;
     }
     const double tickS = 60.0 / bpm / BEAT;
     std::vector<int> hits;

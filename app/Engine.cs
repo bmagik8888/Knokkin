@@ -37,7 +37,7 @@ public sealed class Engine
 
     Line line; double bpm = 140; float[] loopAudio; int bars = 4;
     double pos;   // samples since the start of the loop
-    struct Ev { public double At; public int Note, Hold, Swoop; public bool Slide, Chord; public float Vel, Pan, Fine; }
+    struct Ev { public double At; public int Note, Hold, Swoop; public bool Slide, Chord, Glide; public float Vel, Pan, Fine; public double GlideSec; }   // Glide: a slide note starting here (round 63)
     Ev[] events = Array.Empty<Ev>(); int nextEv; double builtSwing = -1;
     public double PlayTick => line == null ? 0 : pos / SamplesPerTick % line.Ticks;
     double SamplesPerTick => SampleRate * 60.0 / bpm / 24;
@@ -91,8 +91,12 @@ public sealed class Engine
             foreach (var n in line.Poly.Where(n => !n.Mute && n.Start >= 0 && n.Start < line.Ticks).OrderBy(n => n.Start).ThenBy(n => n.Pitch))
             {
                 double at = n.Start * spt + (n.Start % 12 == 6 ? Swing / 100 * 3 * spt : 0);
+                bool chord = Math.Abs(at - prevAt) < 0.5;
                 list.Add(new Ev { At = at, Note = n.Pitch, Slide = n.Slide, Hold = Math.Max(1, (int)(n.Len * spt)), Vel = Math.Clamp(n.Vel, 1, 127) / 100f,
-                    Pan = n.Pan / 100f, Fine = n.Fine, Chord = Math.Abs(at - prevAt) < 0.5, Swoop = n.Swoop });
+                    Pan = n.Pan / 100f, Fine = n.Fine, Chord = chord });
+                // the slide note, FL Studio's way: from where it starts, the 808 glides to its pitch over its length
+                if (!chord && n.Swoop != 0 && n.Pitch + n.Swoop is >= 0 and <= 127)
+                    list.Add(new Ev { At = at + Math.Clamp(n.SwAt, 0, Math.Max(0, n.Len - 1)) * spt + 0.5, Note = n.Pitch + n.Swoop, Fine = n.Fine, Glide = true, GlideSec = Math.Max(1, n.SwLen) * spt / SampleRate });
                 prevAt = at;
             }
         }
@@ -102,8 +106,12 @@ public sealed class Engine
                 if (line.Notes[t] == 0) continue;
                 double at = t * spt + (t % 12 == 6 ? Swing / 100 * 3 * spt : 0);
                 int hold = (line.Flags[t] & 2) != 0 ? (int)(line.Holds[t] * spt) : int.MaxValue;
-                list.Add(new Ev { At = at, Note = line.Notes[t], Slide = (line.Flags[t] & 1) != 0, Hold = hold, Vel = (line.Vel?[t] ?? 100) / 100f, Swoop = line.Swoop?[t] ?? 0 });
+                list.Add(new Ev { At = at, Note = line.Notes[t], Slide = (line.Flags[t] & 1) != 0, Hold = hold, Vel = (line.Vel?[t] ?? 100) / 100f });
+                int sw = line.Swoop[t];
+                if (sw != 0 && line.Notes[t] + sw is >= 0 and <= 127)
+                    list.Add(new Ev { At = at + line.SwAt[t] * spt + 0.5, Note = line.Notes[t] + sw, Glide = true, GlideSec = line.SlideLen(t) * spt / SampleRate });
             }
+        list = list.OrderBy(x => x.At).ToList();   // stable: a chord's lead note stays first
         events = list.ToArray(); builtSwing = Swing;
         nextEv = 0; double p = line == null ? 0 : pos % (line.Ticks * spt);
         while (nextEv < events.Length && events[nextEv].At < p) nextEv++;
@@ -265,13 +273,9 @@ public sealed class Engine
                     while (nextEv < events.Length && events[nextEv].At <= p)
                     {
                         var e = events[nextEv++];
-                        if (e.Chord) TriggerChord(e.Note, e.Hold, e.Vel, e.Pan, e.Fine);
-                        else
-                        {
-                            Trigger(e.Note, e.Slide, e.Hold, e.Vel, e.Pan, e.Fine);
-                            // the slide note: glide to its pitch over 1/12 of a beat and stay there
-                            if (e.Swoop != 0 && e.Note + e.Swoop is >= 0 and <= 127) SlideTo(e.Note + e.Swoop, e.Fine, Line.SwoopBeats * 60 / bpm);
-                        }
+                        if (e.Glide) SlideTo(e.Note, e.Fine, e.GlideSec);   // a slide note: the 808 glides there and stays
+                        else if (e.Chord) TriggerChord(e.Note, e.Hold, e.Vel, e.Pan, e.Fine);
+                        else Trigger(e.Note, e.Slide, e.Hold, e.Vel, e.Pan, e.Fine);
                     }
                     if (LoopAudioOn && loopAudio != null && audioLen > 0)
                     {
