@@ -283,7 +283,14 @@ public sealed partial class MainForm : Form
     void Rewrite()
     {
         // a line the detector heard in a capture stays as heard until NEW LINE writes a fresh one
-        if (followBass && heard != null && heard.Ticks == loop.Bars * Gen.TPB) { line = heard.Clone(); Finish(line); if (editing) line.Poly ??= line.ToNotes(); PushEngine(); return; }
+        if (followBass && heard != null && heard.Ticks == loop.Bars * Gen.TPB)
+        {
+            // round 64, as the plug-in: a heard line answers ROLLS, SLIDE and DENSITY too (from the line as heard)
+            line = heard.Clone();
+            var gdh = Gen.Genres[Math.Clamp(genreIndex, 0, Gen.Genres.Length - 1)];
+            lastKnobs = Knobs.Apply(line, loop, K("stops").Val, K("rolls").Val, K("slide").Val, seed, gdh.Roll, gdh.Slide, gdh.Slide > 0);
+            Finish(line); if (editing) line.Poly ??= line.ToNotes(); PushEngine(); return;
+        }
         if (blank) { line = new Line(Math.Max(1, loop.Bars) * Gen.TPB); PushEngine(); return; }
         // as the plug-in: KITS writes one of the person's patterns as it is; COMPLEX and CREATIVE write the genre over a
         // real rhythm (a captured beat's kick when it's followed, else one of the genre's kits); SUB a clean sub
@@ -1843,7 +1850,14 @@ public sealed partial class MainForm : Form
             float dy = dragY0 - mouse.Y;
             double fine = (ModifierKeys & Keys.Shift) != 0 ? .2 : 1;
             var k = knobs.FirstOrDefault(x => x.Id == dragId);
-            if (k != null) { k.Val = Math.Round(Math.Clamp(dragV0 + dy * (k.Max - k.Min) / 160 * fine, k.Min, k.Max)); if (k.Id == "drive" || k.Id == "slide") PushEngine(); }
+            if (k != null)
+            {
+                double was = k.Val;
+                k.Val = Math.Round(Math.Clamp(dragV0 + dy * (k.Max - k.Min) / 160 * fine, k.Min, k.Max));
+                // round 64, as Bayse: ROLLS, SLIDE and DENSITY rewrite the line while the knob turns, DRIVE sounds at once
+                if (k.Val != was && k.Id is "stops" or "slide" or "rolls") { if (!knobUndone) { undo.Push(line.Clone()); knobUndone = true; } Rewrite(); }
+                else if (k.Id == "drive" || k.Id == "slide") PushEngine();
+            }
             else if (dragId == "tail") { tail = Math.Round(Math.Clamp(dragV0 + dy * .7 * fine, 0, 100)); PushEngine(); }
             else if (dragId == "volume") { volume = Math.Round(Math.Clamp(dragV0 + dy * .2 * fine, -24, 6) * 10) / 10; PushEngine(); }
             else if (dragId == "bpm") bpm = Math.Round(Math.Clamp(dragV0 + dy * .4 * fine, 60, 200));
@@ -2121,10 +2135,12 @@ public sealed partial class MainForm : Form
         if (rdrag != RDrag.None) RollMouseUp();
     }
 
+    bool knobUndone;   // this knob turn already has its undo step (round 64)
     void KnobDone(Knob k)
     {
-        if (k.Id == "stops" || k.Id == "slide" || k.Id == "rolls") { undo.Push(line.Clone()); Rewrite(); }
+        if (k.Id == "stops" || k.Id == "slide" || k.Id == "rolls") { if (!knobUndone) undo.Push(line.Clone()); Rewrite(); }
         else PushEngine();
+        knobUndone = false;
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)

@@ -317,6 +317,96 @@ G["Synthwave"] = dict(bpm=(80, 118), minor=True, type="Bass", glide=0, swoop=0, 
 G["Fusion"] = dict(bpm=(80, 170), minor=True, type="808", glide=.25, swoop=.1, sw=[12, 7], mix=True,
     progs=[[0, 6, 1, 7], [0, 8, 3, 10], [0, 5, 1, 4], [0, 3, 8, 7]], rhythms=[], words=["Wild Card", "Crossfade", "Hybrid", "Mashup", "Genre Bend", "No Rules", "Collage", "Patchwork", "Shapeshift", "Melting Pot", "Remix Brain", "Odd One"])
 
+# ---------------------------------------------------------------------------------------------------------------
+# Round 64, the person's request: six genres studied again and made over (944 each).
+#
+# PLUGG / PLUGGNB (plugg&b: plugg's sparse, bouncy 808 under R&B chords - bright major 7ths and 9ths, lydian and
+# dorian colour; written at 140-160, felt half-time). The 808 holds long under each chord, glides smoothly between
+# chord tones (3rds, 5ths, 7ths), pops up an octave on a 16th before beat 3 or at the end of the bar, and leaves
+# space for the bells. Major and minor keys both.
+G["Plugg"] = dict(bpm=(140, 160), minor="mix", type="808", glide=.5, swoop=.12, sw=[12, 7, 5], seventh=True,
+    progs=[[0, 9, 2, 7], [5, 4, 2, 0], [0, 4, 9, 5], [0, 5, 9, 7], [0, 8, 3, 10], [0, 10, 8, 3], [0, 3, 10, 5], [5, 7, 9, 0]],
+    rhythms=[h((0, 36, "R"), (42, 6, "O"), (48, 30, "5"), (84, 12, "R")),
+             h((0, 18, "R"), (18, 42, "R"), (60, 24, "3"), (84, 12, "O")),
+             h((0, 60, "R"), (60, 24, "7"), (84, 12, "U")),
+             h((0, 24, "R"), (36, 12, "O"), (48, 48, "5")),
+             h((0, 42, "R"), (42, 6, "R"), (48, 18, "3"), (66, 30, "5")),
+             h((0, 66, "R"), (66, 6, "O"), (72, 24, "R")),
+             h((0, 30, "R"), (30, 6, "O"), (36, 36, "R"), (72, 12, "7"), (84, 12, "5"))],
+    words=["Pink Clouds", "Lavender Haze", "Rose Quartz", "Candy Rain", "Late Night Text", "Soft Glow", "Angel Wings", "Velvet Sky", "Heartbeat", "Daydream", "Cotton Candy", "Moonlit"])
+
+# MEMPHIS (the 90s Memphis underground: dark horror-core, 808 kicks as the bass with long booming tails, cowbells,
+# triplet flows; first written at 65-80 BPM, here at double time). The 808 follows a busy syncopated kick, stays
+# on the root, steps to the flat second (phrygian) and the minor third, drops an octave for weight; hardly slides.
+G["Memphis"] = dict(bpm=(130, 160), minor=True, type="808", glide=.06, swoop=0, sw=[], phryg=True,
+    progs=[[0, 1, 0, 1], [0, 0, 1, 0], [0, 3, 1, 0], [0, 1, 3, 1], [0, 0, 8, 7], [0, 8, 1, 0], [0, 0, 0, 1]],
+    rhythms=[h((0, 18, "R"), (18, 18, "R"), (36, 24, "R"), (60, 36, "R")),
+             h((0, 36, "R"), (36, 12, "R"), (48, 18, "R"), (66, 30, "2")),
+             h((0, 24, "R"), (24, 24, "R"), (60, 12, "R"), (72, 24, "R")),
+             h((0, 48, "R"), (48, 12, "R"), (66, 18, "R"), (84, 12, "L")),
+             h((0, 12, "R"), (18, 18, "R"), (36, 12, "R"), (48, 24, "3"), (78, 18, "R")),
+             h((0, 30, "R"), (30, 6, "R"), (36, 36, "R"), (72, 12, "R"), (84, 12, "2"))],
+    words=["Ghost Cowbell", "Three Six", "Midnight Mask", "Dark Bluff", "Smoke Tape", "Orange Mound", "Underground Tape", "Cassette Ghost", "Black Ice", "Hollow Hill", "Night Prowl", "Southside Fog"])
+
+# R&B (90s and 2000s R&B and today's trap-soul, 60-90 BPM): a warm bass under extended chords (ii-V-I, IVmaj7 -
+# iii7 - vi7, minor 9ths): long tied notes, the next chord's root pushed in early on the "and" of 4, ghost 16ths,
+# chromatic approach notes and walk-ups, smooth glides in trap-soul. 808 or electric bass, major and minor.
+G["R&B"] = dict(bpm=(60, 90), minor="mix", types=["808", "Bass"], type="808", glide=.35, swoop=.04, sw=[12], seventh=True, walk=False,
+    progs=[[2, 7, 0, 9], [5, 4, 9, 2], [0, 9, 2, 7], [0, 4, 5, 7], [0, 8, 3, 10], [0, 5, 10, 3], [0, 3, 5, 7], [5, 7, 3, 0]],
+    rhythms=[h((0, 42, "R"), (42, 6, "A"), (48, 42, "R"), (90, 6, "U")),
+             h((0, 66, "R"), (66, 6, "5"), (72, 18, "R"), (90, 6, "X")),
+             h((0, 30, "R"), (36, 6, "3"), (42, 6, "5"), (48, 36, "R"), (84, 12, "7")),
+             h((0, 48, "R"), (48, 12, "O"), (60, 36, "R")),
+             h((0, 18, "R"), (18, 6, "R"), (24, 24, "5"), (54, 6, "R"), (60, 30, "3"), (90, 6, "A")),
+             h((0, 36, "R"), (36, 12, "5"), (48, 24, "O"), (72, 18, "7"), (90, 6, "A"))],
+    words=["Slow Wine", "Velvet Room", "After Hours", "Candle Light", "Rose Petals", "Late Call", "Silk Sheets", "Drive Slow", "Pillow Talk", "Midnight Love", "Honey", "Body Language"])
+
+# JERSEY CLUB (Newark: the "bed squeak" five-kick pattern - boom, boom, boom-boom-boom - at 130-145 BPM, the last
+# three often in triplets (FL's 1/3 beat), chopped vocals; today's drill-club too). The 808 hits short with the
+# kicks, jumps the octave on the fast ones, and answers itself across two bars.
+G["Jersey Club"] = dict(bpm=(130, 145), minor=True, type="808", glide=.06, swoop=.1, sw=[12], trip=True,
+    progs=[[0, 5, 0, 3], [0, 8, 3, 10], [0, 0, 5, 3], [0, 10, 8, 7], [0, 3, 0, 10]],
+    rhythms=[h((0, 8, "R"), (24, 8, "R"), (48, 8, "R"), (64, 8, "R"), (80, 8, "O")),
+             h((0, 6, "R"), (24, 6, "R"), (48, 6, "R"), (66, 6, "R"), (78, 6, "O")),
+             h((0, 8, "R"), (24, 8, "R"), (48, 8, "R"), (60, 6, "R"), (72, 8, "R")),
+             h((0, 8, "R"), (16, 8, "R"), (24, 8, "R"), (48, 8, "R"), (56, 8, "O"), (64, 8, "R"), (72, 8, "R")),
+             h((0, 8, "R"), (24, 8, "R"), (40, 8, "O"), (48, 8, "R"), (64, 8, "R"), (88, 8, "R")),
+             h((0, 8, "R"), (8, 8, "R"), (16, 8, "O"), (48, 8, "R"), (64, 8, "R"), (80, 8, "R"))],
+    words=["Bed Squeak", "Newark Bounce", "Club Run", "Brick City", "Kick Back", "Party Pack", "Bounce Back", "Shake It", "Jersey Move", "Run It Up", "Late Jam", "Dance Floor"])
+
+# BOOM BAP (90s New York: Premier, Pete Rock, Large Professor; sampled and filtered jazz and soul basslines,
+# 85-95 BPM). The bass locks with a dusty kick (on 1, the "a" of 2, the "and" of 3), short and round, on roots,
+# fifths and flat sevenths, a chromatic walk into the next chord, whole beats left empty; jazzy minor 7ths.
+G["Boom Bap"] = dict(bpm=(85, 95), minor=True, type="Bass", glide=0, swoop=0, sw=[], seventh=True,
+    progs=[[0, 5, 3, 7], [0, 0, 5, 7], [0, 8, 5, 7], [0, 3, 5, 3], [0, 10, 8, 7], [0, 5, 0, 10]],
+    rhythms=[h((0, 12, "R"), (42, 6, "R"), (60, 12, "5"), (84, 6, "A")),
+             h((0, 18, "R"), (30, 6, "R"), (48, 12, "R"), (66, 12, "7"), (84, 6, "A")),
+             h((0, 12, "R"), (24, 12, "5"), (48, 12, "O"), (72, 12, "7")),
+             h((0, 24, "R"), (48, 6, "R"), (54, 12, "R"), (78, 6, "3")),
+             h((0, 36, "R"), (60, 24, "5")),
+             h((0, 12, "R"), (18, 6, "R"), (48, 12, "R"), (66, 6, "5"), (78, 12, "A"))],
+    words=["Dusty Crate", "Vinyl Dig", "Basement", "MPC Soul", "Brooklyn", "Chopped", "Sample Hunt", "Breakbeat", "Old School", "Wax Poetic", "Grimy", "Soul Clap"])
+
+# BATON ROUGE and NEW ORLEANS BOUNCE (Louisiana): two families. Baton Rouge street rap (140-180, half-time feel):
+# long legato 808s in a two-bar call and answer, on the one. Bounce: the Triggerman ("Drag Rap") and Brown beats -
+# a syncopated 3-3-2 kick with call-and-response, about 95-105 BPM - written here at double time (190-210) so the
+# 808 follows that kick on the 8ths. Neither slides, glides or sits on the 1/3 beat (the person's own MIDI).
+G["Baton Rouge"] = dict(bpm=(140, 180), minor=True, type="808", glide=0, swoop=0, sw=[], call=True,
+    progs=[[0, 0, 8, 7], [0, 8, 5, 7], [0, 10, 8, 10], [0, 3, 8, 7], [0, 0, 5, 7], [0, 5, 3, 7]],
+    rhythms=[h((0, 46, "R"), (48, 22, "R"), (72, 22, "R")),
+             h((0, 22, "R"), (24, 22, "R"), (60, 10, "5"), (72, 22, "R")),
+             h((0, 70, "R"), (72, 22, "O")),
+             h((0, 34, "R"), (36, 10, "R"), (48, 46, "R")),
+             h((0, 22, "R"), (24, 46, "R"), (72, 22, "7"))],
+    families=[dict(share=.5, bpm=(190, 210), rhythms=[
+             h((0, 34, "R"), (36, 34, "R"), (72, 22, "R")),
+             h((0, 34, "R"), (36, 22, "R"), (60, 10, "R"), (72, 22, "O")),
+             h((0, 22, "R"), (36, 10, "R"), (48, 22, "R"), (72, 10, "R"), (84, 10, "R")),
+             h((0, 34, "R"), (36, 10, "5"), (48, 34, "R"), (84, 10, "R")),
+             h((0, 22, "R"), (24, 10, "R"), (36, 34, "R"), (72, 22, "R"))])],
+    words=["Plank Road", "Red Stick", "Triggerman", "Drag Rap", "Brown Beat", "Bayou Night", "Second Line", "Magnolia", "Calliope", "Third Ward", "Ninth Ward", "Front Porch"])
+
+COUNT = {g: 944 for g in ("Plugg", "Memphis", "R&B", "Jersey Club", "Boom Bap", "Baton Rouge")}
 GENRE_NAME = {"Fusion": "??? Fusion"}
 
 
@@ -408,9 +498,12 @@ def make(genre, idx, rng):
         rhythms = [r for k in rng.sample(others, 2) for r in G[k]["rhythms"]]
     else:
         rhythms = g["rhythms"]
+    bpm_range = g["bpm"]
+    for fam in g.get("families", []):
+        if rng.random() < fam["share"]: rhythms, bpm_range = fam["rhythms"], fam["bpm"]
     key_pc = rng.randrange(12)
-    minor = g["minor"]
-    bpm = rng.randint(*g["bpm"])
+    minor = g["minor"] if g["minor"] != "mix" else rng.random() < .55
+    bpm = rng.randint(*bpm_range)
     prog = make_prog(g, rng)
     plan = bar_plan(rng, len(rhythms))
     if g.get("call"): plan = [plan[0], plan[1], plan[0], rng.randrange(len(rhythms))]   # Baton Rouge: call, answer, call, answer
@@ -530,17 +623,19 @@ def main():
         label = GENRE_NAME.get(genre, genre)
         flabel = label.replace("?", "").strip()
         seen, made, tries = set(), 0, 0
-        while made < per and tries < per * 200:
+        want = COUNT.get(genre, per)
+        while made < want and tries < want * 200:
             tries += 1
             key_pc, minor, bpm, notes, slides = make(genre, made, rng)
             sig = cache_notes(0, [[n[0], n[1], n[2] - key_pc, n[3]] for n in notes], [[s[0], s[1], s[2] - key_pc, s[3]] for s in slides])
             if sig in seen: continue
             seen.add(sig)
             word = g["words"][made % len(g["words"])]
-            name = "KNOKKIN %s %04d - %s - %s%s %d BPM %s" % (flabel, made + 1, word, KEYS[key_pc], "min" if minor else "maj", bpm, g["type"])
+            typ = rng.choice(g["types"]) if "types" in g else g["type"]
+            name = "KNOKKIN %s %04d - %s - %s%s %d BPM %s" % (flabel, made + 1, word, KEYS[key_pc], "min" if minor else "maj", bpm, typ)
             with open(os.path.join(folder, name + ".mid"), "wb") as f:
                 f.write(midi_bytes(notes + slides, bpm, name))
-            lines.append("%s|%s|%s|%d|4|%d|%d|%s" % (name, label, TYPE_OF[g["type"]], bpm, key_pc, 1 if minor else 0, cache_notes(key_pc, notes, slides)))
+            lines.append("%s|%s|%s|%d|4|%d|%d|%s" % (name, label, TYPE_OF[typ], bpm, key_pc, 1 if minor else 0, cache_notes(key_pc, notes, slides)))
             made += 1
         total += made
         print(genre, made, "unique of", tries, "tries")

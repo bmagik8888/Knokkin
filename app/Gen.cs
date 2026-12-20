@@ -595,7 +595,7 @@ public static class Gen
         ["Plugg"]        = (140, 160, 150, "Airy bells and sparse, long 808 notes; the speed hides in the hats."),
         ["Detroit"]      = (170, 190, 180, "Written fast (170-190): a 3-3-2 bounce on the dotted quarter, one long 808 a chord, no slides."),
         ["Boom Bap"]     = (85, 95, 90,   "Dusty sampled drums with a hard snare on 2 and 4; the bass stays simple and steady."),
-        ["Baton Rouge"]  = (140, 180, 162, "Louisiana street rap, written fast: long legato 808s in a two-bar call and answer, no slides."),
+        ["Baton Rouge"]  = (140, 210, 162, "Louisiana: Baton Rouge street rap and New Orleans bounce (the Triggerman beat, written double time), legato 808s, no slides."),
         ["??? Fusion"]   = (80, 170, 128, "Anything goes: genres mixed together, so any tempo can work."),
         ["Memphis"]      = (125, 160, 140, "Dark Memphis rap: cowbells and a heavy, ringing 808 that bounces on the kick in a phrygian minor."),
     };

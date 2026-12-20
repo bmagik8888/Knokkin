@@ -45,7 +45,7 @@ public static class KitCache
     /// plug-in does) and added to the MIDI folders, so they can be dragged into the DAW. In the background.</summary>
     static void InstallOriginals()
     {
-        const string version = "r64-900";
+        const string version = "r64b-944";
         string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KNOKKIN", "MIDI Kits", "KNOKKIN Originals");
         string zip = Path.Combine(AppContext.BaseDirectory, "assets", "originals.zip");
         try { if (!File.Exists(zip) || (File.Exists(Path.Combine(dir, "version.txt")) && File.ReadAllText(Path.Combine(dir, "version.txt")).Trim() == version)) return; } catch { return; }

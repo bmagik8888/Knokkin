@@ -54,7 +54,10 @@ public:
     // ---- the line
     void knokk (bool newSeed = true);
     void clearLine();
-    void setLine (std::shared_ptr<knokk::Line> l) { knokk::relink (*l); const juce::SpinLock::ScopedLockType lk (lineLock); line = std::move (l); }
+    void setLine (std::shared_ptr<knokk::Line> l) { if (! keepKnobBase) knobBase.reset(); knokk::relink (*l); const juce::SpinLock::ScopedLockType lk (lineLock); line = std::move (l); }
+    void knobsMoved();                 // ROLLS, SLIDE, DENSITY moved: the line follows at once (round 64)
+    std::shared_ptr<knokk::Line> knobBase;   // the person's own line before the knobs worked on it
+    std::array<float, 3> knobSeen { -1, -1, -1 }; bool keepKnobBase = false;
     std::shared_ptr<const knokk::Line> currentLine() const { const juce::SpinLock::ScopedLockType l (lineLock); return line; }
     int theme() const { return juce::jlimit (0, (int) pluginThemes().size() - 1, (int) params.getRawParameterValue ("theme")->load()); }
     int genre() const;

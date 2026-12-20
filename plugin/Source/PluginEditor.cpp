@@ -411,9 +411,12 @@ void LineView::paint (juce::Graphics& g)
         }
         if (drag == LaneRubber)
         {
+            // a box, as in the notes above (round 64): the values inside it are highlighted; a flat one takes the time
             float x0 = std::min (down.x, hoverPos.x), x1 = std::max (down.x, hoverPos.x);
-            g.setColour (A (pal.accent, .14)); g.fillRect (x0, L.getY(), x1 - x0, L.getHeight());
-            g.setColour (A (pal.accent, .9)); g.drawRect (R (x0, L.getY(), x1 - x0, L.getHeight()), 1);
+            float y0 = juce::jlimit (L.getY(), L.getBottom(), std::min (down.y, hoverPos.y)), y1 = juce::jlimit (L.getY(), L.getBottom(), std::max (down.y, hoverPos.y));
+            if (y1 - y0 < 4) { y0 = L.getY(); y1 = L.getBottom(); }
+            g.setColour (A (pal.accent, .14)); g.fillRect (x0, y0, x1 - x0, y1 - y0);
+            g.setColour (A (pal.accent, .9)); g.drawRect (R (x0, y0, x1 - x0, y1 - y0), 1);
         }
         if (drag == LaneLine) line (g, down.x, down.y, hoverPos.x, hoverPos.y, juce::Colours::white, 1.4f);
     }
@@ -580,6 +583,7 @@ void LineView::mouseDown (const juce::MouseEvent& e)
     if (laneTab().contains (down)) { laneMode = 1 - laneMode; proc.statusText = laneMode == 0 ? "Control lane: VELOCITY (F switches)" : "Control lane: PAN - up is right, down is left, the line is centre (F switches)"; repaint(); return; }
     if (lane().contains (down))
     {
+        auto L = lane();
         if (ctrl || tool == Select) { if (! shift) sel.clear(); drag = LaneRubber; repaint(); return; }
         if (e.mods.isAltDown() && ! right)
         {
@@ -591,12 +595,18 @@ void LineView::mouseDown (const juce::MouseEvent& e)
         }
         // FL / MPC: the bars can be highlighted and moved together (round 58). A plain drag where no note is starts a
         // highlight across the lane; a drag on a highlighted bar moves every highlighted value by the same amount.
+        // round 64: like the notes above, a drag that doesn't start on a bar's value dot highlights (VEL and PAN alike);
+        // a drag on a dot sets the values, and on a highlighted dot moves all the highlighted ones together
         if (! right)
         {
-            int t = (int) tickAtX (down.x), best = -1; double bd = 1e9;
-            for (size_t i = 0; i < ns.size(); ++i) { double d = std::abs (ns[i].start - t); if (t >= ns[i].start && t < ns[i].start + ns[i].len) d = 0; if (d < bd) { bd = d; best = (int) i; } }
-            bool near = best >= 0 && bd < snapTicks() * 2 + 6;
-            if (! near) { if (! shift) sel.clear(); drag = LaneRubber; repaint(); return; }
+            float base = L.getBottom() - 3, span = L.getHeight() - 6;
+            int best = -1; float bd = 1e9f;
+            for (size_t i = 0; i < ns.size(); ++i)
+            {
+                float dx = std::abs (tx (ns[i].start) - down.x), dy = std::abs (base - span * laneValue (ns[i]) / 127.f - down.y);
+                if (dx <= 5 && dy <= 8 && dx + dy < bd) { bd = dx + dy; best = (int) i; }
+            }
+            if (best < 0) { if (! shift) sel.clear(); drag = LaneRubber; repaint(); return; }
             if (sel.size() > 1 && sel.count (ns[(size_t) best].start)) { snapshot(); drag = LaneGroup; return; }
         }
         snapshot();
@@ -898,7 +908,14 @@ void LineView::mouseUp (const juce::MouseEvent&)
     else if (drag == RulerSel || drag == LaneRubber)
     {
         double t0 = tickAtX (std::min (down.x, hoverPos.x)), t1 = tickAtX (std::max (down.x, hoverPos.x));
-        for (auto& n : ns) if (n.start + n.len > t0 && n.start <= t1) sel.insert (n.start);
+        auto L = lane(); float base = L.getBottom() - 3, span = L.getHeight() - 6;
+        float y0 = std::min (down.y, hoverPos.y), y1 = std::max (down.y, hoverPos.y);
+        bool box = drag == LaneRubber && y1 - y0 >= 4;
+        for (auto& n : ns)
+        {
+            float vy = base - span * laneValue (n) / 127.f;
+            if (box ? (n.start >= t0 - 1 && n.start <= t1 && vy >= y0 - 3 && vy <= y1 + 3) : (n.start + n.len > t0 && n.start <= t1)) sel.insert (n.start);
+        }
         proc.statusText = juce::String ((int) sel.size()) + " notes selected" + (drag == LaneRubber ? " - drag a highlighted bar to move them all, right-drag for a ramp" : " in that time");
     }
     else if (drag == ZoomBox)
@@ -1333,6 +1350,7 @@ void KnokkinEditor::resized()
 
 void KnokkinEditor::timerCallback()
 {
+    if (dragId.isEmpty()) proc.knobsMoved();   // a DAW's automation of ROLLS, SLIDE or DENSITY moves the line at once too
     if (proc.theme() != shownTheme)
     {
         shownTheme = proc.theme();
@@ -2933,6 +2951,7 @@ void KnokkinEditor::mouseDrag (const juce::MouseEvent& e)
             else { proc.internalBpm.store (std::round (v)); proc.statusText = "Tempo " + juce::String ((int) std::round (v)) + " BPM"; }
         }
         else proc.setParam (param, param == "volume" ? std::round (v * 10) / 10 : std::round (v));
+        if (param == "rolls" || param == "slide" || param == "density") proc.knobsMoved();   // the line follows while the knob turns (round 64)
         repaint();
         return;
     }
@@ -2945,7 +2964,7 @@ void KnokkinEditor::mouseUp (const juce::MouseEvent& e)
     {
         juce::String param = dragId.startsWith ("knob:") || dragId.startsWith ("mini:") ? dragId.substring (5) : dragId;
         if (param != "bpm") if (auto* prm = proc.params.getParameter (param)) prm->endChangeGesture();
-        if (param == "rolls" || param == "slide" || param == "density") proc.rewrite();
+        if (param == "rolls" || param == "slide" || param == "density") proc.knobsMoved();
         if (param == "bpm" && proc.generated && ! proc.isRunning()) proc.rewrite();
         dragId = {};
         repaint();
@@ -2968,7 +2987,7 @@ void KnokkinEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
         float lo = m ? m->lo : 0, hi = m ? m->hi : param.endsWith ("lvl") ? 150 : 100;
         proc.setParam (param, juce::jlimit (lo, hi, pv (param.toRawUTF8()) + dir * (param.endsWith ("lvl") ? 5 : 1)));
         if (param.endsWith ("lvl")) proc.statusText = juce::String (knokk::FxRack::names()[param.substring (2, 3).getIntValue()]) + " level " + juce::String ((int) pv (param.toRawUTF8())) + "%";
-        if (param == "rolls" || param == "slide" || param == "density") proc.rewrite();
+        if (param == "rolls" || param == "slide" || param == "density") proc.knobsMoved();
     }
     else if (id == "bars") proc.setBars ((int) pv ("bars") + dir);
     else if (page == themes) themePage = std::max (0, themePage - dir);

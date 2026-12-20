@@ -456,7 +456,7 @@ public sealed partial class MainForm
         bool anySel = Notes.Any(n => n.Sel);
         // the highlight, shaded across the lane (round 58), and the band being dragged
         foreach (var n in Notes.Where(n => n.Sel)) { using var hb = new SolidBrush(A(Accent, .12)); g.FillRectangle(hb, Tx(n.Start), LaneR.Y, Math.Max(2, Tx(n.End) - Tx(n.Start)), LaneR.Height); }
-        if (rdrag == RDrag.LaneRubber) { float x0 = Math.Min(rDown.X, mouse.X), x1 = Math.Max(rDown.X, mouse.X); using var rb = new SolidBrush(A(Accent, .16)); g.FillRectangle(rb, x0, LaneR.Y, x1 - x0, LaneR.Height); using var rp = new Pen(A(Accent, .9)); g.DrawRectangle(rp, x0, LaneR.Y, x1 - x0, LaneR.Height); }
+        if (rdrag == RDrag.LaneRubber) { float x0 = Math.Min(rDown.X, mouse.X), x1 = Math.Max(rDown.X, mouse.X), y0 = Math.Clamp(Math.Min(rDown.Y, mouse.Y), LaneR.Y, LaneR.Bottom), y1 = Math.Clamp(Math.Max(rDown.Y, mouse.Y), LaneR.Y, LaneR.Bottom); if (y1 - y0 < 4) { y0 = LaneR.Y; y1 = LaneR.Bottom; } using var rb = new SolidBrush(A(Accent, .16)); g.FillRectangle(rb, x0, y0, x1 - x0, y1 - y0); using var rp = new Pen(A(Accent, .9)); g.DrawRectangle(rp, x0, y0, x1 - x0, y1 - y0); }
         foreach (var n in Notes.OrderBy(n => n.Sel))
         {
             float x = Tx(n.Start);
@@ -868,8 +868,11 @@ public sealed partial class MainForm
             }
             // FL / MPC (round 58): Ctrl or Shift, or a drag where no note is, highlights bars across the lane (Shift adds);
             // a drag on a highlighted bar moves every highlighted value by the same amount; otherwise the bar under the mouse
-            double tol = 4 * VT / Grid.Width, tc = TickAt(m.X);
-            var nearest = Notes.Where(n => Math.Abs(n.Start - tc) <= tol || (tc >= n.Start && tc < n.End)).OrderBy(n => Math.Abs(n.Start - tc)).FirstOrDefault();
+            // round 64: like the notes above, a drag that doesn't start on a bar's value dot highlights (a box); on a dot
+            // it sets the values, and on a highlighted dot it moves all the highlighted ones together
+            var nearest = Notes.Select(n => (n, d: Math.Abs(Tx(n.Start) - m.X) + Math.Abs(LaneR.Bottom - 3 - (float)LaneValue(n) * (LaneR.Height - 7) - m.Y)))
+                .Where(x => Math.Abs(Tx(x.n.Start) - m.X) <= 5 && Math.Abs(LaneR.Bottom - 3 - (float)LaneValue(x.n) * (LaneR.Height - 7) - m.Y) <= 8)
+                .OrderBy(x => x.d).Select(x => x.n).FirstOrDefault();
             if (ctrl || shift || nearest == null)
             {
                 rubberBase = shift ? Notes.Where(n => n.Sel).ToHashSet() : new HashSet<PNote>();
@@ -1063,7 +1066,13 @@ public sealed partial class MainForm
             case RDrag.LaneRubber:
             {
                 double ta = TickAt(Math.Min(rDown.X, m.X)), tb = TickAt(Math.Max(rDown.X, m.X));
-                foreach (var n in Notes) n.Sel = rubberBase.Contains(n) || (n.End > ta && n.Start <= tb);
+                float y0 = Math.Min(rDown.Y, m.Y), y1 = Math.Max(rDown.Y, m.Y);
+                bool box = y1 - y0 >= 4;
+                foreach (var n in Notes)
+                {
+                    float vy = LaneR.Bottom - 3 - (float)LaneValue(n) * (LaneR.Height - 7);
+                    n.Sel = rubberBase.Contains(n) || (box ? n.Start >= ta - 1 && n.Start <= tb && vy >= y0 - 3 && vy <= y1 + 3 : n.End > ta && n.Start <= tb);
+                }
                 status = $"{Notes.Count(n => n.Sel)} notes highlighted · drag a highlighted bar to move them all";
                 break;
             }

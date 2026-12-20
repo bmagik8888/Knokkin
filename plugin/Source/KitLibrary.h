@@ -100,7 +100,7 @@ public:
     /// Documents/KNOKKIN/MIDI Kits/KNOKKIN Originals/<genre> the first time (or when a newer set ships) and added to
     /// the MIDI folders, so they're read with the person's own kits and can be dragged into the DAW.
     static juce::File originalsDir() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("KNOKKIN").getChildFile ("MIDI Kits").getChildFile ("KNOKKIN Originals"); }
-    static constexpr const char* kOriginalsVersion = "r64-900";   // 900 a genre (round 64)
+    static constexpr const char* kOriginalsVersion = "r64b-944";   // 900 a genre, 944 in the six remade in round 64b
     static bool originalsInstalled() { return originalsDir().getChildFile ("version.txt").loadFileAsString().trim() == kOriginalsVersion; }
     void installOriginals()
     {

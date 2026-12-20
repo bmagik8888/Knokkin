@@ -389,6 +389,7 @@ void KnokkinProcessor::randomizeKnobs()
 
 void KnokkinProcessor::writeLine()
 {
+    knobSeen = { params.getRawParameterValue ("rolls")->load(), params.getRawParameterValue ("slide")->load(), params.getRawParameterValue ("density")->load() };
     int g = genre(), k = key(), nb = bars();
     auto loop = knokk::stock (k % 12, k < 12, nb, g, shownBpm());
     if (following && hasHeard && ! heardLoop.chords.empty())
@@ -549,8 +550,31 @@ void KnokkinProcessor::finishLine (knokk::Line& l) const
 
 void KnokkinProcessor::rewrite()
 {
-    if (! generated) return;
-    writeLine();
+    knobSeen = { params.getRawParameterValue ("rolls")->load(), params.getRawParameterValue ("slide")->load(), params.getRawParameterValue ("density")->load() };
+    if (generated) { writeLine(); return; }
+    // round 64: a line of the person's own (edited, loaded, captured) answers the knobs too, as Bayse's does: they
+    // work on the line as it was before the first knob move, so turning a knob back brings it back
+    auto cur = currentLine();
+    if (cur->empty()) return;
+    if (! knobBase || knobBase->ticks != cur->ticks) knobBase = std::make_shared<knokk::Line> (*cur);
+    knokk::Line l (*knobBase);
+    int g = genre(), k = key();
+    auto loop = knokk::stock (k % 12, k < 12, std::max (1, l.ticks / knokk::TPB), g, shownBpm());
+    if (following && hasHeard && ! heardLoop.chords.empty()) { loop.keyPc = heardLoop.keyPc; loop.keyMinor = heardLoop.keyMinor; }
+    const auto& gd = kGenres[std::clamp (g, 0, kNumGenres - 1)];
+    const auto* st = knokk::styleFor (g);
+    lastKnobs = knokk::applyKnobs (l, loop, knobSeen[2], knobSeen[0], knobSeen[1], seed, gd.roll, gd.slide, st == nullptr || st->slide > 0);
+    keepKnobBase = true;
+    setLine (std::make_shared<knokk::Line> (l));
+    keepKnobBase = false;
+}
+
+/// ROLLS, SLIDE or DENSITY moved (the screen, the mouse wheel, the DAW's automation): the line follows at once.
+void KnokkinProcessor::knobsMoved()
+{
+    std::array<float, 3> now { params.getRawParameterValue ("rolls")->load(), params.getRawParameterValue ("slide")->load(), params.getRawParameterValue ("density")->load() };
+    if (knobSeen[0] < 0) { knobSeen = now; return; }   // the values a session opened with
+    if (now != knobSeen) rewrite();
 }
 
 void KnokkinProcessor::toggleBarLock (int b)
@@ -725,6 +749,7 @@ void KnokkinProcessor::timerCallback()
 {
     if (capturing.load()) liveListen();
     if (knokk::UserSounds::get().version.load() != userSeen) refreshUserSounds();
+    knobsMoved();
     deckWatch();
     {
         const juce::SpinLock::ScopedLockType l (userLock);
