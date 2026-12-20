@@ -20,10 +20,56 @@ public static class KitCache
         {
             if (all != null) return all;
             all = new List<Pattern>();
+            try { if (File.Exists(FilePath)) Parse(File.ReadAllLines(FilePath), all); } catch { }
+            // KNOKKIN ORIGINALS (round 64): the plug-in's own 900 a genre, shipped with this app too, so the app has them
+            // even before the plug-in has read anything (and never twice)
             try
             {
-                if (!File.Exists(FilePath)) return all;
-                foreach (var line in File.ReadAllLines(FilePath))
+                string zp = Path.Combine(AppContext.BaseDirectory, "assets", "originals.zip");
+                if (File.Exists(zp))
+                {
+                    var have = new HashSet<string>(all.Where(p => p.Name.StartsWith("KNOKKIN ", StringComparison.Ordinal)).Select(p => p.Name));
+                    using var za = System.IO.Compression.ZipFile.OpenRead(zp); var en = za.GetEntry("originals.txt");
+                    using var rd = new StreamReader(en.Open());
+                    var lines = new List<string>(); string l; while ((l = rd.ReadLine()) != null) if (!have.Contains(l.Split('|')[0])) lines.Add(l);
+                    Parse(lines, all);
+                }
+            }
+            catch { }
+            InstallOriginals();
+            return all;
+        }
+    }
+
+    /// <summary>The originals' MIDI files, unpacked once into Documents\KNOKKIN\MIDI Kits\KNOKKIN Originals (as the
+    /// plug-in does) and added to the MIDI folders, so they can be dragged into the DAW. In the background.</summary>
+    static void InstallOriginals()
+    {
+        const string version = "r64-900";
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KNOKKIN", "MIDI Kits", "KNOKKIN Originals");
+        string zip = Path.Combine(AppContext.BaseDirectory, "assets", "originals.zip");
+        try { if (!File.Exists(zip) || (File.Exists(Path.Combine(dir, "version.txt")) && File.ReadAllText(Path.Combine(dir, "version.txt")).Trim() == version)) return; } catch { return; }
+        Task.Run(() =>
+        {
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.CreateDirectory(dir);
+                System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir, true);
+                File.WriteAllText(Path.Combine(dir, "version.txt"), version);
+                string folders = Path.Combine(Path.GetDirectoryName(FilePath)!, "knokkin-midi-folders.txt");
+                var list = File.Exists(folders) ? File.ReadAllLines(folders).Select(x => x.Trim()).Where(x => x.Length > 0).ToList() : new List<string>();
+                if (!list.Contains(dir, StringComparer.OrdinalIgnoreCase)) { list.Add(dir); Directory.CreateDirectory(Path.GetDirectoryName(folders)!); File.WriteAllLines(folders, list); }
+            }
+            catch { }
+        });
+    }
+
+    static void Parse(IEnumerable<string> source, List<Pattern> all)
+    {
+        {
+            {
+                foreach (var line in source)
                 {
                     var c = line.Split('|');
                     if (c.Length < 8) continue;
@@ -40,8 +86,6 @@ public static class KitCache
                     if (p.Notes.Count >= 2) all.Add(p);
                 }
             }
-            catch { }
-            return all;
         }
     }
 

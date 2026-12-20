@@ -100,12 +100,13 @@ public:
     /// Documents/KNOKKIN/MIDI Kits/KNOKKIN Originals/<genre> the first time (or when a newer set ships) and added to
     /// the MIDI folders, so they're read with the person's own kits and can be dragged into the DAW.
     static juce::File originalsDir() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("KNOKKIN").getChildFile ("MIDI Kits").getChildFile ("KNOKKIN Originals"); }
-    static constexpr const char* kOriginalsVersion = "r63-456";
+    static constexpr const char* kOriginalsVersion = "r64-900";   // 900 a genre (round 64)
     static bool originalsInstalled() { return originalsDir().getChildFile ("version.txt").loadFileAsString().trim() == kOriginalsVersion; }
     void installOriginals()
     {
         if (originalsInstalled()) return;
         auto dir = originalsDir();
+        dir.deleteRecursively();   // KNOKKIN's own folder: the older set goes, the new one comes in whole
         if (! dir.createDirectory()) return;
         juce::MemoryInputStream mi (BinaryData::originals_zip, (size_t) BinaryData::originals_zipSize, false);
         juce::ZipFile z (mi);
@@ -122,13 +123,13 @@ public:
         if (started) return;
         started = true;
         auto cache = cacheFile();
-        if (originalsInstalled() && cache.existsAsFile() && cache.getLastModificationTime() >= foldersFile().getLastModificationTime()) { loadCache (cache); loaded = true; return; }
-        if (cache.existsAsFile()) { loadCache (cache); loaded = true; }   // what was read before, while the folders are read again
-        startScan();
+        // round 64: even the summary (39,000 patterns) is read on the background thread, never on the host's
+        bool fresh = originalsInstalled() && cache.existsAsFile() && cache.getLastModificationTime() >= foldersFile().getLastModificationTime();
+        startScan (fresh);
     }
 
     void rescan() { std::lock_guard<std::mutex> g (m); started = true; loaded = false; startScan(); }
-    void scanNow() { installOriginals(); auto p = scan (folders()); std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; started = true; saveCache(); }
+    void scanNow() { installOriginals(); auto p = scan (folders()); auto text = serialize (p); { std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; started = true; } writeCache (text); }
 
     bool ready() const { std::lock_guard<std::mutex> g (m); return loaded; }
     bool scanning() const { return busy.load(); }
@@ -422,8 +423,10 @@ private:
     std::vector<KitPattern> scan (const juce::StringArray& dirs)
     {
         std::vector<KitPattern> v;
+        const auto own = originalsDir();
         for (auto& d : dirs)
         {
+            if (juce::File (d) == own || juce::File (d).isAChildOf (own)) continue;   // KNOKKIN ORIGINALS come from the plug-in itself (below)
             juce::File f = longPath (juce::File (d));
             juce::Array<juce::File> files;
             if (f.existsAsFile()) files.add (f);
@@ -435,50 +438,85 @@ private:
                 if (! picked && drumOnly (x.getFileNameWithoutExtension())) continue;
                 KitPattern p;
                 if (readFile (x, p)) v.push_back (std::move (p));
-                if (v.size() >= 20000) return v;
+                if (v.size() >= 100000) return v;
             }
         }
+        if (! stop.load()) { auto o = embeddedOriginals(); v.insert (v.end(), std::make_move_iterator (o.begin()), std::make_move_iterator (o.end())); }
         return v;
     }
 
     /// Called with the lock held; never waits. A scan asked for while one runs makes that one read the folders again.
-    void startScan()
+    void startScan (bool fromCache = false)
     {
         stop.store (false);
         if (busy.load()) { again.store (true); return; }
         busy.store (true);
-        startDetached ([this]
+        startDetached ([this, fromCache]
         {
+            auto cache = cacheFile();
+            if (cache.existsAsFile())
+            {
+                // what was read before, at once; then the folders again unless it is up to date
+                std::vector<KitPattern> p; parseLines (cache.loadFileAsString(), p);
+                { std::lock_guard<std::mutex> g (m); if (! p.empty()) { pats = std::move (p); loaded = true; } }
+                if (fromCache && loaded) { busy.store (false); return; }
+            }
             do
             {
                 again.store (false);
                 installOriginals();
                 auto p = scan (folders());
                 if (stop.load()) break;
-                std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; saveCache();
+                auto text = serialize (p);   // written out before taking the lock: the screen never waits for it
+                { std::lock_guard<std::mutex> g (m); pats = std::move (p); loaded = true; }
+                writeCache (text);
             }
             while (again.load() && ! stop.load());
             busy.store (false);
         });
     }
 
-    void saveCache() const   // with the lock held
+    /// The summary as text, in one pass (round 64: it was built by appending to one string, which copied the whole
+    /// text on every piece - minutes for 39,000 patterns, with the lock held, which could freeze the host).
+    static juce::MemoryBlock serialize (const std::vector<KitPattern>& v)
     {
-        juce::String s;
-        for (auto& p : pats)
+        juce::MemoryOutputStream s (v.size() * 400 + 1024);
+        for (auto& p : v)
         {
-            s << p.name.replaceCharacter ('|', '/') << "|" << p.genre << "|" << p.type << "|" << p.bpm << "|" << p.bars << "|" << p.tonic << "|" << (p.minor ? 1 : 0) << "|";
-            for (auto& n : p.notes) s << n.t << "," << n.len << "," << n.iv << "," << (n.slide ? 1 : 0) << "," << n.swoop << ";";
+            s << p.name.replaceCharacter ('|', '/') << "|" << p.genre << "|" << p.type << "|" << juce::String (p.bpm) << "|" << juce::String (p.bars) << "|" << juce::String (p.tonic) << "|" << (p.minor ? "1" : "0") << "|";
+            for (auto& n : p.notes) s << juce::String (n.t) << "," << juce::String (n.len) << "," << juce::String (n.iv) << "," << (n.slide ? "1" : "0") << "," << juce::String (n.swoop) << ";";
             s << "\n";
         }
+        return s.getMemoryBlock();
+    }
+    static void writeCache (const juce::MemoryBlock& text)
+    {
         settingsDir().createDirectory();
-        cacheFile().replaceWithText (s);
+        cacheFile().replaceWithData (text.getData(), text.getSize());
     }
 
-    void loadCache (const juce::File& f)
+    void loadCache (const juce::File& f) { pats.clear(); parseLines (f.loadFileAsString(), pats); }
+
+    /// KNOKKIN ORIGINALS as the kit reader would read them, written by the generator beside the MIDI files and kept
+    /// in the plug-in (round 64: 34,200 patterns are read in a second instead of opening every file).
+    static std::vector<KitPattern> embeddedOriginals()
     {
-        pats.clear();
-        for (auto& line : juce::StringArray::fromLines (f.loadFileAsString()))
+        std::vector<KitPattern> v;
+        // originals.txt inside the plug-in's originals.zip (its size is known there, so it is read in one go)
+        juce::MemoryInputStream mi (BinaryData::originals_zip, (size_t) BinaryData::originals_zipSize, false);
+        juce::ZipFile z (mi);
+        int i = z.getIndexOfFileName ("originals.txt");
+        if (i < 0) return v;
+        std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i));
+        if (in == nullptr) return v;
+        juce::MemoryBlock mb; in->readIntoMemoryBlock (mb, (juce::pointer_sized_int) z.getEntry (i)->uncompressedSize);
+        parseLines (mb.toString(), v);
+        return v;
+    }
+
+    static void parseLines (const juce::String& text, std::vector<KitPattern>& pats)
+    {
+        for (auto& line : juce::StringArray::fromLines (text))
         {
             auto c = juce::StringArray::fromTokens (line, "|", "");
             if (c.size() < 8) continue;

@@ -43,6 +43,8 @@
     <!-- NEURAL NOTE: Spotify's Basic Pitch model (Apache-2.0), the model NeuralNote v1 ran -->
     <Content Include="assets\**\*.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="assets\**\*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- KNOKKIN ORIGINALS (round 64): the same 34,200 patterns and MIDI files the plug-in carries -->
+    <Content Include="plugin\Resources\originals.zip" Link="assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />

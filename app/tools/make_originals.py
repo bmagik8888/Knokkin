@@ -350,63 +350,147 @@ def pitch_for(role, root, nxt, deg, minor, phryg):
     return root
 
 
+NO_SLIDE = {"Detroit", "Baton Rouge"}                       # never glide, never a slide note, never the 1/3 beat
+OFFBEAT = {"House", "Tech House", "Techno", "Trance"}       # the bass stays off the kick's beats
+WALKS = {"Jazz", "Soul", "Gospel", "Country", "Funk", "Lo-Fi", "R&B"}
+TYPE_OF = {"808": "808", "Bass": "BASS", "Reese Bass": "REESE", "Sub Bass": "SUB"}
+
+
+def bar_plan(rng, n_rhythms):
+    """Which rhythm each of the four bars plays: phrase shapes producers use (AAAB, ABAB, ABAC, AABB...)."""
+    a, b, c = rng.randrange(n_rhythms), rng.randrange(n_rhythms), rng.randrange(n_rhythms)
+    return rng.choice([[a, a, a, b], [a, b, a, b], [a, b, a, c], [a, a, b, b], [a, a, a, a], [a, b, b, a], [a, a, b, c]])
+
+
+def make_prog(g, rng):
+    """The genre's own progressions, or a new one from the degrees its progressions use (always home first)."""
+    if rng.random() < .45: return list(rng.choice(g["progs"]))
+    pool = sorted({d for p in g["progs"] for d in p})
+    p = [0] + [rng.choice(pool) for _ in range(3)]
+    if rng.random() < .35: p[2] = 0                         # back home in bar 3: a two-bar call and answer
+    return p
+
+
+def mutate_bar(hits, genre, g, rng):
+    """One bar's hits, varied the way that genre varies: a hit dropped, a pickup added on the genre's grid, a note
+    moved by one grid step, or a different chord tone. The one stays where it is."""
+    hits = [list(h) for h in hits]
+    trip = g.get("trip")
+    step = 8 if trip and rng.random() < .7 else 6
+    for _ in range(rng.choice([0, 1, 1, 2, 3])):
+        k = rng.random()
+        taken = {h[0] for h in hits}
+        if k < .28 and len(hits) > 2:                       # drop one (never the first hit of the bar)
+            i = rng.randrange(1, len(hits)); hits.pop(i)
+        elif k < .6:                                        # add a pickup or an answer
+            slots = [t for t in range(step, BAR, step) if t not in taken]
+            if genre in OFFBEAT: slots = [t for t in slots if t % Q != 0]
+            if genre == "Jazz": slots = [t for t in slots if t % 12 == 0]
+            if not slots: continue
+            t = rng.choice(slots)
+            hits.append([t, rng.choice([step, step * 2, 12]), rng.choice(["R", "R", "O", "5"] + (["3", "7", "A"] if genre in WALKS else []))])
+        elif k < .8:                                        # move one by a grid step
+            if len(hits) < 2: continue
+            i = rng.randrange(1, len(hits)); nt = hits[i][0] + rng.choice([-step, step])
+            if 0 < nt < BAR and nt not in taken and not (genre in OFFBEAT and nt % Q == 0): hits[i][0] = nt
+        else:                                               # another chord tone
+            if len(hits) < 2: continue
+            i = rng.randrange(1, len(hits))
+            hits[i][2] = rng.choice(["R", "O", "5"] + (["3", "7", "6", "A", "U"] if genre in WALKS else ["O", "R"]))
+    hits.sort(key=lambda h: h[0])
+    return hits
+
+
 def make(genre, idx, rng):
     g = G[genre]
     if g.get("mix"):
         others = [k for k in G if k != "Fusion" and G[k]["rhythms"]]
-        src = [G[rng.choice(others)] for _ in range(2)]
-        rhythms = [rng.choice(src[0]["rhythms"]), rng.choice(src[1]["rhythms"])]
+        rhythms = [r for k in rng.sample(others, 2) for r in G[k]["rhythms"]]
     else:
         rhythms = g["rhythms"]
     key_pc = rng.randrange(12)
     minor = g["minor"]
     bpm = rng.randint(*g["bpm"])
-    prog = g["progs"][idx % len(g["progs"])]
-    r_main = rhythms[idx % len(rhythms)]
-    r_alt = rhythms[(idx * 7 + 3) % len(rhythms)]
-    notes = []   # (start, end, pitch, vel)
+    prog = make_prog(g, rng)
+    plan = bar_plan(rng, len(rhythms))
+    if g.get("call"): plan = [plan[0], plan[1], plan[0], rng.randrange(len(rhythms))]   # Baton Rouge: call, answer, call, answer
+    vary = rng.random() < .8
+    bars_cache = {}
+    notes = []   # [start, end, pitch, vel]
     for bar in range(4):
         deg = prog[bar]
         root = fold(key_pc + deg)
         nxt = fold(key_pc + prog[(bar + 1) % 4])
-        # bars 1-3 the main rhythm, bar 4 the answer (Baton Rouge: a two-bar call and answer)
-        rh = r_main if (bar % 2 == 0 or not g.get("call")) and bar != 3 else r_alt
-        if g.get("call") and bar % 2 == 1: rh = r_alt
+        r = plan[bar]
+        # a repeated rhythm repeats exactly (as a phrase does), the last bar may vary on its own
+        if r in bars_cache and bar != 3: rh = bars_cache[r]
+        else:
+            rh = mutate_bar(rhythms[r], genre, g, rng) if vary else [list(h) for h in rhythms[r]]
+            bars_cache.setdefault(r, rh)
         for (t, ln, role) in rh:
             if g.get("onenote") and role not in ("R", "O"): role = "R"
             p = pitch_for(role, root, nxt, deg, minor, g.get("phryg"))
-            # the walking bass (jazz): the next chord's root is reached by a half step
             if g.get("walk") and role == "A": p = nxt + (1 if rng.random() < .4 else -1)
             s = bar * BAR + t
-            vel = 118 if t == 0 else 104 if t % Q == 0 else 92 + rng.randint(0, 8)
+            vel = 118 if t == 0 else 104 if t % Q == 0 else 90 + rng.randint(0, 10)
             notes.append([s, s + ln, p, vel])
         # trap and rage: an 808 roll on the last beat of bars 2 and 4 now and then
         if g.get("rolls") and bar in (1, 3) and rng.random() < .45:
             notes = [n for n in notes if not (bar * BAR + 72 <= n[0] < bar * BAR + 96)]
-            step = rng.choice([3, 4, 6])
-            for t in range(72, 96, step):
-                notes.append([bar * BAR + t, bar * BAR + t + step, root + (12 if t >= 84 and rng.random() < .5 else 0), 96])
-        # gospel: a run up into the next chord
-        if g.get("runs") and bar == 3:
-            pass
+            stepr = rng.choice([3, 4, 6])
+            for t in range(72, 96, stepr):
+                notes.append([bar * BAR + t, bar * BAR + t + stepr, root + (12 if t >= 84 and rng.random() < .5 else 0), 96])
+        # the walking genres: a walk up into the next chord on the last beat of bar 4, now and then
+        if genre in WALKS and bar == 3 and rng.random() < .35:
+            notes = [n for n in notes if not (bar * BAR + 72 <= n[0] < bar * BAR + 96)]
+            first = fold(key_pc + prog[0])
+            for k, t in enumerate((72, 78, 84, 90)):
+                notes.append([bar * BAR + t, bar * BAR + t + 6, first - 4 + k + (1 if k == 3 else 0), 96])
     notes.sort(key=lambda n: n[0])
-    # monophonic: each note ends by the next one's start (Detroit, Baton Rouge, house... never glide)
+    dedup = []
+    for n in notes:
+        if dedup and dedup[-1][0] == n[0]: continue
+        dedup.append(n)
+    notes = dedup
+    # monophonic: each note ends by the next one's start
     for i in range(len(notes) - 1):
         notes[i][1] = min(notes[i][1], notes[i + 1][0])
         if notes[i][1] <= notes[i][0]: notes[i][1] = notes[i][0] + 1
-    # glides: an overlap into the next note (FL Studio's porta, the way 808 packs write slides), on the grid
-    out_slides = []
-    if g["glide"] > 0:
+    notes[-1][1] = min(notes[-1][1], 4 * BAR)
+    # Detroit and Baton Rouge: long, legato 808s (each rings until the next hit, a hair before it)
+    if genre in NO_SLIDE:
+        for i in range(len(notes) - 1):
+            if rng.random() < .6: notes[i][1] = notes[i + 1][0]
+    glide = 0 if genre in NO_SLIDE else g["glide"]
+    if glide > 0:
         for i in range(len(notes) - 1):
             a, b = notes[i], notes[i + 1]
-            if a[2] != b[2] and a[1] == b[0] and b[0] - a[0] >= 12 and b[1] - b[0] >= 9 and rng.random() < g["glide"]:
+            if a[2] != b[2] and a[1] == b[0] and b[0] - a[0] >= 12 and b[1] - b[0] >= 9 and rng.random() < glide:
                 a[1] = b[0] + 3
-    # slide notes (FL Studio's): a short note at another pitch starting with a long note: the 808 rises or falls to it
-    if g["swoop"] > 0 and g["sw"]:
+    out_slides = []
+    if g["swoop"] > 0 and g["sw"] and genre not in NO_SLIDE:
         for n in notes:
             if n[1] - n[0] >= 18 and rng.random() < g["swoop"]:
                 out_slides.append([n[0], n[0] + 2, n[2] + rng.choice(g["sw"]), n[3]])
-    return key_pc, minor, bpm, notes + out_slides
+    return key_pc, minor, bpm, notes, out_slides
+
+
+def cache_notes(key_pc, notes, slides):
+    """The pattern as KNOKKIN's kit reader turns it into a cache line (KitLibrary.h readFile): ticks, lengths to the
+    next note, intervals above the home note at or below the lowest note, slides in and slide notes."""
+    sw = {s[0]: s[2] for s in slides}
+    mono = sorted(notes, key=lambda n: n[0])
+    lowest = min(n[2] for n in mono)
+    base = lowest - ((lowest - key_pc) % 12 + 12) % 12
+    out = []
+    for i, n in enumerate(mono):
+        end = n[1]
+        if i + 1 < len(mono): end = min(end, mono[i + 1][0])
+        ln = max(1, min(255, end - n[0]))
+        slide = i > 0 and mono[i - 1][1] > n[0] + .75 and mono[i - 1][2] != n[2]
+        swoop = max(-24, min(36, sw[n[0]] - n[2])) if n[0] in sw else 0
+        out.append("%d,%d,%d,%d,%d;" % (n[0], ln, n[2] - base, 1 if slide else 0, swoop))
+    return "".join(out)
 
 
 def midi_bytes(notes, bpm, name):
@@ -436,20 +520,32 @@ def midi_bytes(notes, bpm, name):
 
 def main():
     out = sys.argv[1]
-    per = int(sys.argv[2]) if len(sys.argv) > 2 else 12
-    total = 0
+    per = int(sys.argv[2]) if len(sys.argv) > 2 else 888
+    cache_path = sys.argv[3] if len(sys.argv) > 3 else None
+    total, lines = 0, []
     for genre, g in G.items():
-        rng = random.Random("knokkin-originals-" + genre)
+        rng = random.Random("knokkin-originals-v2-" + genre)
         folder = os.path.join(out, genre)
         os.makedirs(folder, exist_ok=True)
-        for i in range(per):
-            key_pc, minor, bpm, notes = make(genre, i, rng)
-            word = g["words"][i % len(g["words"])]
-            label = GENRE_NAME.get(genre, genre).replace("?", "").strip()
-            fname = "KNOKKIN %s %02d - %s - %s%s %d BPM %s.mid" % (label, i + 1, word, KEYS[key_pc], "min" if minor else "maj", bpm, g["type"])
-            with open(os.path.join(folder, fname), "wb") as f:
-                f.write(midi_bytes(notes, bpm, fname[:-4]))
-            total += 1
+        label = GENRE_NAME.get(genre, genre)
+        flabel = label.replace("?", "").strip()
+        seen, made, tries = set(), 0, 0
+        while made < per and tries < per * 200:
+            tries += 1
+            key_pc, minor, bpm, notes, slides = make(genre, made, rng)
+            sig = cache_notes(0, [[n[0], n[1], n[2] - key_pc, n[3]] for n in notes], [[s[0], s[1], s[2] - key_pc, s[3]] for s in slides])
+            if sig in seen: continue
+            seen.add(sig)
+            word = g["words"][made % len(g["words"])]
+            name = "KNOKKIN %s %04d - %s - %s%s %d BPM %s" % (flabel, made + 1, word, KEYS[key_pc], "min" if minor else "maj", bpm, g["type"])
+            with open(os.path.join(folder, name + ".mid"), "wb") as f:
+                f.write(midi_bytes(notes + slides, bpm, name))
+            lines.append("%s|%s|%s|%d|4|%d|%d|%s" % (name, label, TYPE_OF[g["type"]], bpm, key_pc, 1 if minor else 0, cache_notes(key_pc, notes, slides)))
+            made += 1
+        total += made
+        print(genre, made, "unique of", tries, "tries")
+    if cache_path:
+        with open(cache_path, "w", encoding="utf-8", newline="\n") as f: f.write("\n".join(lines) + "\n")
     print("wrote", total, "patterns in", len(G), "genres")
 
 

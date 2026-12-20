@@ -21,3 +21,4 @@ plugin/build-mac/
 
 # the Avid AAX SDK may not be shared
 plugin/ThirdParty/aax-sdk/
+plugin/Resources/originals/
